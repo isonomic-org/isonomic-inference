@@ -9,9 +9,11 @@
 //! network beyond loopback, the machine's memory, or a GPU.
 
 pub mod fake_server;
+pub mod port;
 pub mod standin;
 pub mod wait;
 
 pub use fake_server::{FakeModelServer, Recorded};
+pub use port::DeadPort;
 pub use standin::{process_gone, read_lines, write_model, write_script, RECORDING_STANDIN};
 pub use wait::{pump_until, wait_for_sleepers, wait_until};

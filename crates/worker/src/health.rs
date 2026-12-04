@@ -64,11 +64,9 @@ mod tests {
         assert!(request.starts_with("GET /health HTTP/1.1\r\n"));
         assert!(request.contains("Authorization: Bearer s3cret\r\n"));
 
-        // A port with nothing listening: allocate one, then close it.
-        let dead = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let dead_addr = dead.local_addr().unwrap();
-        drop(dead);
-        assert!(!probe_http(dead_addr, "/health", None).await);
+        // A port with nothing listening, held so no parallel test takes it.
+        let dead = isonomic_inference_testkit::DeadPort::new();
+        assert!(!probe_http(dead.addr(), "/health", None).await);
     }
 
     #[tokio::test(flavor = "multi_thread")]

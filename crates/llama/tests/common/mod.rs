@@ -60,14 +60,6 @@ impl Rig {
     }
 }
 
-/// A loopback port with nothing listening on it.
-pub fn dead_port() -> u16 {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    drop(listener);
-    port
-}
-
 /// Wait for the supervisor to reach `want`. The clock is not moved; the wait
 /// is bounded only as a safety net.
 pub async fn wait_for_state(sup: &LlamaSupervisor, want: ServiceState) {

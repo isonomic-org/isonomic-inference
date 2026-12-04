@@ -11,9 +11,11 @@ mod common;
 use std::sync::Arc;
 use std::time::Duration;
 
-use common::{dead_port, wait_for_state, Rig, CRASHER, SLEEPER};
+use common::{wait_for_state, Rig, CRASHER, SLEEPER};
 use isonomic_inference_core::FixedGate;
-use isonomic_inference_testkit::{process_gone, pump_until, wait_for_sleepers, wait_until};
+use isonomic_inference_testkit::{
+    process_gone, pump_until, wait_for_sleepers, wait_until, DeadPort,
+};
 use isonomic_llama::{LlamaError, ServiceState, LOG_RING_CAPACITY};
 
 const SECOND: Duration = Duration::from_secs(1);
@@ -228,7 +230,8 @@ async fn start_failure_is_reported_when_child_dies_before_healthy() {
     let rig = Rig::new().await;
     let mut config = rig.config("#!/bin/sh\nexit 1\n");
     // A port with nothing listening so the probe can never succeed.
-    config.port = Some(dead_port());
+    let dead = DeadPort::new();
+    config.port = Some(dead.port());
     let sup = Arc::new(rig.supervisor(config));
     let starting = tokio::spawn({
         let sup = Arc::clone(&sup);
@@ -248,7 +251,8 @@ async fn start_failure_is_reported_when_child_dies_before_healthy() {
 async fn a_worker_that_never_becomes_healthy_is_killed_at_the_start_deadline() {
     let rig = Rig::new().await;
     let mut config = rig.config(SLEEPER);
-    config.port = Some(dead_port());
+    let dead = DeadPort::new();
+    config.port = Some(dead.port());
     config.start_timeout = Duration::from_secs(10);
     let sup = Arc::new(rig.supervisor(config));
     let starting = tokio::spawn({
