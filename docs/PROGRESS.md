@@ -54,6 +54,11 @@ criteria, Files in scope, Out of scope.
   Intel Macs (CPU only), with Qwen3.5 2B or Phi-3 mini as an opt-in;
   Qwen3.5 4B everywhere else. The engine makes the choice.
 
+- Test harness (branch `fix/fake-server`, 4 Dec): stand-in scripts no
+  longer fail with "Text file busy" and dead ports stay reserved
+  (`DeadPort`); the suite is deterministic again, which unblocks the cloud
+  API keys work. Committed locally, not pushed.
+
 ## Next three issues
 
 1. The engine's model gateway calls models through this crate: it needs

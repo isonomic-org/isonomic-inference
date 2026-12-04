@@ -4,6 +4,28 @@ What is actually built, newest first, with every deviation and deferral.
 The spec is [spec.md](spec.md).
 
 
+## 2026-12-04 · Deterministic test harness: no busy stand-ins, no freed ports
+
+- **Two flakes fixed in testkit**, each failing roughly once in 15 full runs:
+  - *"Text file busy" on spawn.* `write_script` opened the stand-in for
+    writing in the test process; a parallel test forking at that moment
+    carried the writable descriptor into its child until the child exec'd,
+    and launching the script then failed with `ETXTBSY`. The body now goes
+    to a staging file and a separate `/bin/cp` process creates the
+    executable, so the test process never holds it open for writing.
+  - *A "dead" port that came back to life.* `dead_port()` bound port 0 and
+    closed it; a parallel test's fake server could take that port and answer
+    the probe, so the start-deadline test hung to its 30 s safety limit.
+    `DeadPort` (testkit) keeps the port bound without listening: connections
+    are refused and no one else can bind it while the guard lives. Used by
+    the lifecycle tests and the worker's health-probe test.
+- No production code, shared contract or wire format changed; nothing needs
+  `needs-master`.
+- Deferred, unchanged: the worker's own port allocation with no port given
+  still has the drop-then-bind window documented in `process.rs`.
+- Checked: 150 runs of the lifecycle tests and 40 full `cargo test` runs,
+  no failures (before: 2 failures in 30 full runs).
+
 ## 2026-11-27 · The model catalogue: 36 models, with row fields
 
 - **36 entries:** 30 chat models and 6 embedding models, single-file weights

@@ -16,12 +16,28 @@ printf '%s\\n' \"$@\" > \"{dir}/args.txt\"\n\
 exec /bin/sleep 3600\n";
 
 /// Write an executable script.
+///
+/// The executable is created by a separate `/bin/cp` process, never opened
+/// for writing in the test process. Otherwise a parallel test that forks
+/// while the file is open would carry the writable descriptor into its child
+/// until that child execs, and running the script in that window fails with
+/// "Text file busy" (`ETXTBSY`). The body goes into a staging file first;
+/// that file is never executed, so a leaked descriptor to it is harmless.
 #[cfg(unix)]
 pub fn write_script(dir: &Path, name: &str, body: &str) -> PathBuf {
     use std::os::unix::fs::PermissionsExt;
     let path = dir.join(name);
+    let staging = dir.join(format!(".{name}.staging"));
     let body = body.replace("{dir}", &dir.display().to_string());
-    std::fs::write(&path, body).unwrap();
+    std::fs::write(&staging, body).unwrap();
+    std::fs::set_permissions(&staging, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let status = std::process::Command::new("/bin/cp")
+        .arg(&staging)
+        .arg(&path)
+        .env_clear()
+        .status()
+        .unwrap();
+    assert!(status.success(), "copying the stand-in script failed");
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
     path
 }
