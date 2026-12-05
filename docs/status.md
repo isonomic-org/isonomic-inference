@@ -4,6 +4,16 @@ What is actually built, newest first, with every deviation and deferral.
 The spec is [spec.md](spec.md).
 
 
+## 2026-12-05 · Architecture review and optimization plan
+
+- **`docs/architecture.md`**: the current architecture, data flow, risks,
+  recommendations and twelve issue-ready next steps. To be copied into the
+  research repository as the inference area's architecture document.
+- Found by reading, no test yet: a crash restart can race a lazy start and
+  launch a second worker (R1). Idle unload ignores a request whose prompt
+  is still being processed (R2). Both are the first two next steps.
+- No code, contract or wire format changed.
+
 ## 2026-12-04 · Deterministic test harness: no busy stand-ins, no freed ports
 
 - **Two flakes fixed in testkit**, each failing roughly once in 15 full runs:

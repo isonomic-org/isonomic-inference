@@ -59,6 +59,11 @@ criteria, Files in scope, Out of scope.
   (`DeadPort`); the suite is deterministic again, which unblocks the cloud
   API keys work. Committed locally, not pushed.
 
+- Architecture review (5 Dec, branch `docs/architecture-review`):
+  `docs/architecture.md`, with a prioritized plan in its section 6. Its
+  items 1 and 2 (the duplicate launch on restart, idle unload during a
+  request) are correctness bugs and should go ahead of the list below.
+
 ## Next three issues
 
 1. The engine's model gateway calls models through this crate: it needs
