@@ -31,7 +31,11 @@ Updated at every issue boundary. A successor session resumes from here.
 | 5 | #33 | Protocol: the responses format, both directions | done, behind the `server` feature |
 | 6 | #36 | Protocol: align with the P1a brief (client trait, parse, server code behind a feature) | done |
 | 7 | #39 | Benchmark every chat model on the Intel test machine | done |
-| 8 | #49 | Tool calls on the local provider: tools, calls, results, streamed fragments | in review |
+| 8 | #49 | Tool calls on the local provider: tools, calls, results, streamed fragments | done (Decision 5) |
+| 9 | #50 | Join tool-call fragments safely | done |
+| 10 | #51 | The 36-model catalogue | done |
+| 11 | #52 | Deterministic test harness | done |
+| 12 | — | Provider stream on the protocol crate; leases; log capture; typed embeddings | committed on `feat/feature-completeness`, not pushed |
 
 Work the issues in this order. Each one is a brief: Context, Acceptance
 criteria, Files in scope, Out of scope.
@@ -54,22 +58,48 @@ criteria, Files in scope, Out of scope.
   Intel Macs (CPU only), with Qwen3.5 2B or Phi-3 mini as an opt-in;
   Qwen3.5 4B everywhere else. The engine makes the choice.
 
-- Test harness (branch `fix/fake-server`, 4 Dec): stand-in scripts no
-  longer fail with "Text file busy" and dead ports stay reserved
-  (`DeadPort`); the suite is deterministic again, which unblocks the cloud
-  API keys work. Committed locally, not pushed.
+- Test harness (#52, merged 4 Dec): stand-in scripts no longer fail with
+  "Text file busy" and dead ports stay reserved (`DeadPort`).
+- 6 Dec, branch `feat/feature-completeness` (local commits, no pull request:
+  that job could not push): the local provider decodes its stream with the
+  protocol crate; `WorkerSupervisor::lease()` keeps the model loaded while a
+  request is in flight; log capture survives any bytes; embeddings are
+  decoded typed and in input order. Details and deviations in
+  `docs/status.md`.
+- Pull request 43 could not be read from that job (no GitHub access). The
+  one unmerged branch of 20 Nov is `docs/public-repo`, which replaces "Repos
+  stay private" in `CLAUDE.md` with "This repository is public". Whether
+  that is true is Omar's to say; it was neither applied nor dropped.
+- An architecture review with 15 briefs sits unmerged on
+  `docs/architecture-review-v2`. Its briefs 2, 3 and 4 (and the typed half
+  of 11) are what the 6 Dec work did.
+
+## Needs Omar
+
+- Pull request 43 (`docs/public-repo`): merge or close.
+- A request during a crash-restart backoff starts a second worker (review
+  R1). The fix makes `ensure_running` wait on a start in progress: a
+  behavior change to a ported module.
+- Typed request errors (context overflow, bad request, server lost
+  mid-stream) and usage, sampling and response format on the chat types:
+  each touches the frozen types and needs a numbered decision.
+- Ramped start probe and a steady probe that tolerates a busy server: spec
+  timings. The gate seeing context, slots and mode: `needs-master`.
 
 ## Next three issues
 
 1. The engine's model gateway calls models through this crate: it needs
    `Messages`/`Chat::emit` for remote providers, `StreamDecoder` for their
    streams, `parse_body` for whole replies and `decode_error` for failures,
-   plus a `BlobStore` over the engine's content store.
-2. Move the local provider's stream parsing onto the protocol crate's chat
-   decoder (the brief's follow-up after the gate).
-3. Run the fuzz targets under the address sanitizer once a nightly
-   toolchain is available. Re-run the Intel benchmark (#39) after a restart,
-   with swap empty, to replace its lower bounds.
+   plus a `BlobStore` over the engine's content store. All of that exists
+   here; the work is the engine's.
+2. No decision needed, not started: download resume, size check, stall
+   limit through `Clock`, one download per file and a sync before rename
+   (`library/src/download.rs`, to be split); embedding batches in the
+   provider; checking the child before a passing start probe is accepted.
+3. Needs a machine or a toolchain: the fuzz targets under the address
+   sanitizer (nightly); a real-model tool-call run; the Intel benchmark
+   (#39) re-run after a restart, with swap empty.
 
 ## How to resume
 

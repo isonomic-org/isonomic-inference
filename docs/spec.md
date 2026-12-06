@@ -69,7 +69,12 @@ breaker trips.
 - **Idle unload.** After the idle timeout with no activity the worker is
   stopped on purpose. This is not counted as a crash, and the next request
   starts it again. Activity (`touch`, and every streamed token) keeps the
-  model loaded.
+  model loaded. So does a request in flight: while a `Lease` is held the
+  worker is not unloaded, however quiet the request, and the idle timeout
+  runs from when the last lease is dropped.
+- **Logs.** The last 50 lines of the worker's output are kept, each cut at
+  4 KB and decoded lossily, so nothing a worker prints can stop the capture.
+  These lines can hold user text and stay on the machine.
 - **Stop.** SIGTERM to the process group, a 5 s grace, then SIGKILL. Returns
   once the worker is gone.
 
@@ -108,13 +113,18 @@ serving both takes two instances.
   `cost`. One trait, N providers, OpenAI-compatible wire format end to end.
 - The local provider, `LocalLlama`:
   - streaming chat: the server's event stream is parsed into chunks as it
-    arrives, without buffering the full response; a model's reasoning
-    arrives in `ChatChunk::reasoning`, apart from the answer in `delta`;
+    arrives, without buffering the full response, by the protocol crate's
+    chat framing and event types under its limits; a model's reasoning
+    arrives in `ChatChunk::reasoning`, apart from the answer in `delta`; an
+    error the server reports inside the stream, and a reply cut before its
+    end, are errors;
+  - a chat stream and an embeddings call hold a lease on the worker until
+    they end;
   - per-request reasoning: `ChatRequest::reasoning` (off or on) is sent as
     the chat template's `enable_thinking`, over the launch default; unset
     keeps the launch default. `ReasoningPolicy::AlwaysOff` keeps reasoning
     off for every request; it is the default on Intel Macs;
-  - embeddings;
+  - embeddings, one vector per input in the order of the inputs;
   - model listing with the capability of the server instance;
   - health from the worker's state;
   - a cost of zero for local inference;
