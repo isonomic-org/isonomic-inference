@@ -11,14 +11,18 @@ Out of scope. All tests are hermetic and move time with `ManualClock`.
 **Context.** While the monitor waits out a crash backoff the state is
 `Starting`. `ensure_running` only returns early on `Healthy`, so a request
 in that window passes the gate and launches a second worker; the monitor
-then launches its own. Reproduced on `eaf48a0`: two live worker processes.
+then launches its own. Reproduced by the test
+`a_request_during_a_crash_backoff_joins_the_restart` in
+`crates/llama/tests/lifecycle.rs`, which is `#[ignore]`d because it fails
+today: three launches recorded, two workers alive.
 
 **Acceptance criteria.**
 - A request that arrives while a start or restart is in progress waits for
   it and gets its endpoint or its error; no second process is ever spawned.
 - The gate is asked once per launch.
-- A test kills the worker, calls `ensure_running` during the backoff,
-  advances the clock, and asserts one live worker and `restart_total == 1`.
+- The ignored test above loses its `#[ignore]` and passes: it kills the
+  worker, calls `ensure_running` during the backoff, advances the clock, and
+  asserts two launches in all, one live worker and `restart_total == 1`.
 - A waiting request is released with a typed error when the breaker trips or
   the gate refuses the restart.
 
@@ -116,7 +120,9 @@ mid-stream is a transport error; nothing bounds the wait for the first byte.
   advances the clock.
 
 **Files in scope.** `crates/provider/src/provider.rs` (`GatewayError` only,
-not the trait), `local.rs`, `crates/testkit`, tests.
+not the trait), `local.rs`, `crates/testkit`, tests. The engine matches on
+`GatewayError`, so new variants change a shared contract: label
+`needs-master`.
 
 **Out of scope.** Retrying a failed request.
 
@@ -217,12 +223,16 @@ between builds. A wrong build fails late and unclearly.
 
 ## F12 · Restart backoff resets after a stable period (P1)
 
-**Context.** The monitor's attempt counter only grows, so after six crashes
-spread over weeks every later restart waits the full 60 s.
+**Context.** The monitor's attempt counter only grows for as long as one
+monitor task lives. A stop, an idle unload, a refused restart or a `reset`
+ends that task, and the next start counts from 1 s again. A worker that is
+never unloaded (idle unload off, or in constant use) keeps its counter, so
+from its seventh crash on every restart waits the full 60 s, however far
+apart the crashes are.
 
 **Acceptance criteria.**
-- After the worker has been healthy for the breaker window (10 minutes) the
-  next crash restarts after 1 s again.
+- After the worker has been healthy for the breaker window (10 minutes)
+  without being unloaded, the next crash restarts after 1 s again.
 - The breaker's count is unchanged.
 - Test: crash, restart, advance 10 minutes healthy, crash, assert a 1 s
   backoff.

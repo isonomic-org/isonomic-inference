@@ -4,24 +4,31 @@ What is actually built, newest first, with every deviation and deferral.
 The spec is [spec.md](spec.md).
 
 
-## 2026-12-06 · Architecture review, feature backlog, public-repo rule
+## 2026-12-06 · Architecture review, feature backlog, a test for the restart defect
 
 - **[architecture.md](architecture.md):** architecture, components, data
   flow, twelve risks, optimizations (loading, memory, performance, batching,
   API) and 23 prioritized remaining features. Issue-ready briefs are in
   [architecture-backlog.md](architecture-backlog.md) and
   [architecture-backlog-2.md](architecture-backlog-2.md).
-- **Defect found, not fixed here:** a request that arrives while the monitor
-  waits out a crash backoff launches a second worker (reproduced with a
-  temporary test; brief F1). Two more by reading: idle unload can stop a
-  model mid-request (F2) and `stop` cannot interrupt a first start (F3).
-- **`CLAUDE.md`:** the repository is public, so "Repos stay private" is
-  replaced by the public-repo rule (the change from #43).
-- No code changed. Deviations: the issues themselves are not opened by this
-  change (the session could not write to the tracker; open one per brief,
-  label `feature`); nothing was run against a real server, so statements
-  about server flags are marked "to verify"; no research-sweep convention
-  file was found, so the docs follow this repo's rules.
+- **Defect found, not fixed here (P0, F1):** a request that arrives while
+  the monitor waits out a crash backoff launches a second worker. The test
+  `a_request_during_a_crash_backoff_joins_the_restart` in
+  `crates/llama/tests/lifecycle.rs` reproduces it and is `#[ignore]`d until
+  the fix, so `cargo test` skips it; run it with
+  `cargo test -p isonomic-llama --test lifecycle -- --ignored` (today: three
+  launches, two workers alive). Two more P0 defects by reading, with no test
+  yet: idle unload can stop a model mid-request (F2) and `stop` cannot
+  interrupt a first start (F3). These three come before any other work.
+- **Testkit:** `COUNTING_STANDIN` records each launch itself and `Launches`
+  reads the count and the live workers; dropping it kills every recorded
+  worker still running, so a failing test leaves no process behind.
+- No production code changed. Deviations: the defects are documented and
+  not fixed, because the fix changes the behavior of a ported module and
+  each needs its own branch and test; the issues for F1 to F23 are not
+  opened yet (one per brief, label `feature`; F5, F6, F7, F15 and F17 wait
+  for a decision or `needs-master`); nothing was run against a real server,
+  so statements about server flags are marked "to verify".
 
 ## 2026-12-04 · Deterministic test harness: no busy stand-ins, no freed ports
 

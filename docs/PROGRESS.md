@@ -54,17 +54,31 @@ criteria, Files in scope, Out of scope.
   Intel Macs (CPU only), with Qwen3.5 2B or Phi-3 mini as an opt-in;
   Qwen3.5 4B everywhere else. The engine makes the choice.
 
-- Test harness (branch `fix/fake-server`, 4 Dec): stand-in scripts no
+- Test harness (#52, on main as `eaf48a0`, 4 Dec): stand-in scripts no
   longer fail with "Text file busy" and dead ports stay reserved
   (`DeadPort`); the suite is deterministic again, which unblocks the cloud
-  API keys work. Committed locally, not pushed.
+  API keys work.
 
-- Architecture review (6 Dec): `docs/architecture.md` with 23 remaining
-  features, briefs F1 to F23 in `docs/architecture-backlog*.md`. Issues are
-  still to be opened, one per brief, label `feature`. Start with batch A
-  (F1, F2, F3): supervisor defects in merged code.
+- **P0 defects in merged code, first in line** (architecture review,
+  6 Dec): F1 a request during a crash restart starts a second worker; F2
+  idle unload can stop a model mid-request; F3 `stop` cannot interrupt a
+  first start. Briefs in `docs/architecture-backlog.md`. F1 has a test,
+  `a_request_during_a_crash_backoff_joins_the_restart` in
+  `crates/llama/tests/lifecycle.rs`, `#[ignore]`d until the fix.
+- The same review (`docs/architecture.md`) lists 23 remaining features,
+  briefs F1 to F23 in `docs/architecture-backlog*.md`. Issues are still to
+  be opened, one per brief, label `feature`, F1 to F3 first.
 
-## Next three issues
+## Next issues
+
+P0 first, in this order, before anything else:
+
+1. F1: one start at a time; a request during a restart joins it. Done when
+   the ignored test passes without `#[ignore]`.
+2. F2: requests in flight keep the model loaded.
+3. F3: `stop` interrupts a start; the endpoint is read without the lock.
+
+Then:
 
 1. The engine's model gateway calls models through this crate: it needs
    `Messages`/`Chat::emit` for remote providers, `StreamDecoder` for their
@@ -82,4 +96,5 @@ criteria, Files in scope, Out of scope.
    `docs/status.md`.
 2. Run the three commands under "Before pushing" in `CLAUDE.md`. They must
    pass before any change.
-3. Take the first task above that is not merged.
+3. Take the first P0 defect (F1, F2, F3) that is not merged. Only when
+   all three are merged, take the first other task above.

@@ -90,7 +90,7 @@ Ordered by severity. R1 to R3 are defects in merged code.
 
 | # | Risk | Evidence | Fix |
 | --- | --- | --- | --- |
-| R1 | **A request during a crash restart starts a second worker.** While the monitor waits out its backoff the state is `Starting`; `ensure_running` only short-circuits on `Healthy`, so it passes the gate and launches again, and one second later the monitor launches too. Two servers hold the same model in memory, the gate was asked about one, and two monitors now write the same state channel. | **Confirmed** by a throwaway test on this commit: after a kill and a request during backoff, two worker processes were alive (`supervisor.rs` `ensure_running`, `tasks.rs` `run_monitor`). | F1 |
+| R1 | **A request during a crash restart starts a second worker.** While the monitor waits out its backoff the state is `Starting`; `ensure_running` only short-circuits on `Healthy`, so it passes the gate and launches again, and one second later the monitor launches too. Two servers hold the same model in memory, the gate was asked about one, and two monitors now write the same state channel. | **Confirmed** by the test `a_request_during_a_crash_backoff_joins_the_restart` in `crates/llama/tests/lifecycle.rs`, which is `#[ignore]`d until the fix: after a kill and a request during backoff the stand-in records three launches and two workers are alive (`supervisor.rs` `ensure_running`, `tasks.rs` `run_monitor`). | F1 |
 | R2 | **Idle unload can stop a model mid-request.** Activity is recorded at request start and on each streamed chunk only. A long prompt evaluation or a large embedding batch produces no chunk; on the Intel test machine a 9B model reads 2.5 tokens per second, so an 8K prompt takes far longer than the 5-minute idle timeout. | Confirmed by reading: `run_idle_watcher` looks at `last_used` only; nothing counts requests in flight. | F2 |
 | R3 | **`stop` cannot interrupt a first start.** `ensure_running` holds the control lock for the whole start (up to 120 s); `stop`, `pid`, `endpoint` and the steady probe all wait on it. Quitting the app during a slow load waits for the load. | Confirmed by reading `supervisor.rs`. | F3 |
 | R4 | The gate is asked about the file size only. Context window, request slots and (later) a vision projector also reserve memory; #21 measured the difference between an 8K and a 262K context as minutes of load time. | `tasks::admit`. | F7 |
@@ -99,7 +99,7 @@ Ordered by severity. R1 to R3 are defects in merged code.
 | R7 | Arguments that make the server fetch a model from the network itself are not reserved, so `extra_args` can bypass the verified download. **To verify** the exact spellings on the tested build. | `RESERVED_ARGS`. | F8 |
 | R8 | No server build is pinned or checked at launch; flags have changed meaning between builds (#49 found the template engine default). | status.md, #49 entry. | F11 |
 | R9 | Off Unix the guardian is a no-op and there is no process group, which the launch rules forbid. Not reachable today (CI and targets are Linux and macOS) but nothing refuses it. | `process.rs` `cfg(not(unix))`. | F20 |
-| R10 | The restart backoff never resets: after six crashes spread over weeks every later restart waits 60 s. | `run_monitor`, `attempt`. | F12 |
+| R10 | The restart backoff does not reset while a worker stays loaded. The attempt counter lives as long as one monitor task: it starts again at 1 s after a stop, an idle unload, a refused restart or a `reset`, but a worker that is never unloaded (idle unload off, or in constant use) waits the full 60 s from its seventh crash on, however far apart the crashes are. | `run_monitor`, `attempt`. | F12 |
 | R11 | Verification debt: 28 catalogue entries are still drafts, no real-model tool-call run, fuzzing has not run under a sanitizer, the benchmark numbers are lower bounds. | status.md. | F21 |
 | R12 | Port chosen then released before the worker binds it (documented deferral). | `alloc_loopback_addr`. | F22 |
 
@@ -180,7 +180,8 @@ Ordered by severity. R1 to R3 are defects in merged code.
 - **One parser (F4).** Local and remote paths then agree on reasoning,
   tool-call and limit behavior by construction.
 - F5, F15 and F17 touch the frozen chat types and need a numbered decision
-  each (the next is Decision 6); the briefs say so.
+  each (the next is Decision 6); F6 adds `GatewayError` variants, which the
+  engine matches on, so it is `needs-master`. The briefs say so.
 
 ## 6. Remaining features, prioritized
 
@@ -196,7 +197,7 @@ in the backlog files.
 | F3 | P0 | Stop interrupts a start; endpoint without the lock | M | F1 |
 | F4 | P1 | Local provider decodes its stream with the protocol crate | M | — |
 | F5 | P1 | Token usage and timings on the stream | M | Decision; F4 |
-| F6 | P1 | Typed errors: context overflow, mid-stream crash, time-out | M | — |
+| F6 | P1 | Typed errors: context overflow, mid-stream crash, time-out | M | `needs-master` |
 | F7 | P1 | Memory gate is asked about the whole load, not the file | S | `needs-master` |
 | F8 | P1 | Launch tuning owned by the config; network-fetch arguments reserved | M | — |
 | F9 | P1 | Faster readiness: start probe backs off from 100 ms | S | — |
@@ -215,12 +216,14 @@ in the backlog files.
 | F22 | P3 | Port handoff without the bind race | S | — |
 | F23 | P3 | Speech and image workers (reserved crates) | L | Brief from Omar |
 
-Suggested batches: **A** F1, F2, F3 (supervisor correctness, one reviewer
-context); **B** F4, F6, F9, F12 (provider and readiness, no contract
-change); **C** F7, F8, F11 (launch and gate, one `needs-master`); **D** F10,
-F13; then decisions for F5, F15, F17.
+Suggested batches, in this order: **A** F1, F2, F3 (the P0 defects, all in
+the supervisor; nothing else starts before these); **B** F4, F9, F12
+(provider and readiness, no contract change); **C** F6, F7, F8, F11 (errors,
+launch and gate; F6 and F7 are `needs-master`); **D** F10, F13; then
+decisions for F5, F15, F17.
 
-Not issues here, because they belong to the engine or the master session:
+Not issues here, because they belong to the engine or are decisions about a
+shared contract:
 the model gateway and its blob store, the router and remote providers, the
 real memory gate and hardware profile, whether the P1b code stays, and
 catalogue updates without a release.
@@ -230,12 +233,11 @@ catalogue updates without a release.
 - Read in full: `worker`, `llama`, `provider`, `library/download`,
   `inference-core` gate, clock and chat types. Read by structure and status
   doc: `protocol` (its own gate is met and fuzzed).
-- R1 was reproduced with a temporary hermetic test (kill the worker, call
-  `ensure_running` during the backoff, advance the clock one second): two
-  live worker processes. The test was not kept; F1 asks for a permanent one.
+- R1 is reproduced by a hermetic test that is in the tree but `#[ignore]`d
+  because it fails until F1 is fixed (kill the worker, call `ensure_running`
+  during the backoff, advance the clock): the stand-in records three
+  launches and two workers stay alive. Run it with
+  `cargo test -p isonomic-llama --test lifecycle -- --ignored`. R2 and R3
+  were found by reading and have no test yet.
 - Nothing was run against a real model server or model. Every statement
   about the server's flags or defaults is marked **to verify**.
-- The request named "research-sweep conventions"; no such convention file
-  exists in this repo or its sibling checkout, so this file follows the
-  repo's own doc rules (under 20 KB, split by responsibility, deviations
-  stated). Say where the convention lives and it will be reshaped.
