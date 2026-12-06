@@ -4,6 +4,25 @@ What is actually built, newest first, with every deviation and deferral.
 The spec is [spec.md](spec.md).
 
 
+## 2026-12-06 · Architecture review, feature backlog, public-repo rule
+
+- **[architecture.md](architecture.md):** architecture, components, data
+  flow, twelve risks, optimizations (loading, memory, performance, batching,
+  API) and 23 prioritized remaining features. Issue-ready briefs are in
+  [architecture-backlog.md](architecture-backlog.md) and
+  [architecture-backlog-2.md](architecture-backlog-2.md).
+- **Defect found, not fixed here:** a request that arrives while the monitor
+  waits out a crash backoff launches a second worker (reproduced with a
+  temporary test; brief F1). Two more by reading: idle unload can stop a
+  model mid-request (F2) and `stop` cannot interrupt a first start (F3).
+- **`CLAUDE.md`:** the repository is public, so "Repos stay private" is
+  replaced by the public-repo rule (the change from #43).
+- No code changed. Deviations: the issues themselves are not opened by this
+  change (the session could not write to the tracker; open one per brief,
+  label `feature`); nothing was run against a real server, so statements
+  about server flags are marked "to verify"; no research-sweep convention
+  file was found, so the docs follow this repo's rules.
+
 ## 2026-12-04 · Deterministic test harness: no busy stand-ins, no freed ports
 
 - **Two flakes fixed in testkit**, each failing roughly once in 15 full runs:

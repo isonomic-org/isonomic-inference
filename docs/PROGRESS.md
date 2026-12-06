@@ -31,7 +31,7 @@ Updated at every issue boundary. A successor session resumes from here.
 | 5 | #33 | Protocol: the responses format, both directions | done, behind the `server` feature |
 | 6 | #36 | Protocol: align with the P1a brief (client trait, parse, server code behind a feature) | done |
 | 7 | #39 | Benchmark every chat model on the Intel test machine | done |
-| 8 | #49 | Tool calls on the local provider: tools, calls, results, streamed fragments | in review |
+| 8 | #49 | Tool calls on the local provider: tools, calls, results, streamed fragments | done |
 
 Work the issues in this order. Each one is a brief: Context, Acceptance
 criteria, Files in scope, Out of scope.
@@ -58,6 +58,11 @@ criteria, Files in scope, Out of scope.
   longer fail with "Text file busy" and dead ports stay reserved
   (`DeadPort`); the suite is deterministic again, which unblocks the cloud
   API keys work. Committed locally, not pushed.
+
+- Architecture review (6 Dec): `docs/architecture.md` with 23 remaining
+  features, briefs F1 to F23 in `docs/architecture-backlog*.md`. Issues are
+  still to be opened, one per brief, label `feature`. Start with batch A
+  (F1, F2, F3): supervisor defects in merged code.
 
 ## Next three issues
 
