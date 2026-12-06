@@ -7,22 +7,20 @@
 use std::collections::VecDeque;
 use std::fmt;
 use std::net::SocketAddr;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 
 use isonomic_inference_core::{timeout, Clock, RamGate, SystemClock};
-use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
 use tokio::process::Child;
 use tokio::sync::{watch, Mutex};
 
+use crate::lease::Lease;
+use crate::logs::{push_log, spawn_log_pump, LOG_RING_CAPACITY};
 use crate::process::{self, Guardian};
 use crate::spec::{SecretMode, WorkerError, WorkerSpec};
 use crate::state::ServiceState;
 use crate::tasks;
-
-/// How many log lines are retained (last 50).
-pub const LOG_RING_CAPACITY: usize = 50;
 
 /// Where a running worker can be reached, and the secret it expects.
 #[derive(Clone, PartialEq, Eq)]
@@ -61,6 +59,9 @@ pub(crate) struct Shared {
     pub logs: std::sync::Mutex<VecDeque<String>>,
     pub restarts: std::sync::Mutex<VecDeque<Instant>>,
     pub last_used: std::sync::Mutex<Instant>,
+    /// Requests in flight (live leases). The idle watcher does not unload
+    /// while this is above zero.
+    pub in_flight: AtomicUsize,
     pub restart_total: AtomicU32,
     /// Set during a deliberate stop (explicit stop / idle unload / drop) so the
     /// monitor doesn't count the exit as a crash.
@@ -113,6 +114,7 @@ impl WorkerSupervisor {
                 logs: std::sync::Mutex::new(VecDeque::with_capacity(LOG_RING_CAPACITY)),
                 restarts: std::sync::Mutex::new(VecDeque::new()),
                 last_used: std::sync::Mutex::new(now),
+                in_flight: AtomicUsize::new(0),
                 restart_total: AtomicU32::new(0),
                 stopping: AtomicBool::new(false),
                 generation: AtomicU64::new(0),
@@ -168,6 +170,19 @@ impl WorkerSupervisor {
     /// Record activity so the idle-unload timer restarts.
     pub fn touch(&self) {
         touch(&self.shared);
+    }
+
+    /// Mark a request in flight. While the lease is alive the idle watcher
+    /// does not unload the worker; dropping it restarts the idle timer.
+    /// Take it before [`ensure_running`](Self::ensure_running) and hold it
+    /// until the reply has been read in full.
+    pub fn lease(&self) -> Lease {
+        Lease::new(Arc::clone(&self.shared))
+    }
+
+    /// How many requests are in flight (live leases).
+    pub fn in_flight(&self) -> usize {
+        self.shared.in_flight.load(Ordering::SeqCst)
     }
 
     /// Lazy start: ensure the worker is running and healthy, starting it on
@@ -345,24 +360,4 @@ pub(crate) async fn probe(shared: &Shared, endpoint: &Endpoint) -> bool {
     timeout(shared.clock.as_ref(), shared.spec.probe_timeout, attempt)
         .await
         .unwrap_or(false)
-}
-
-fn spawn_log_pump<R>(shared: Arc<Shared>, reader: R, label: &'static str)
-where
-    R: AsyncRead + Unpin + Send + 'static,
-{
-    tokio::spawn(async move {
-        let mut lines = BufReader::new(reader).lines();
-        while let Ok(Some(line)) = lines.next_line().await {
-            push_log(&shared, format!("[{label}] {line}"));
-        }
-    });
-}
-
-pub(crate) fn push_log(shared: &Shared, line: String) {
-    let mut logs = shared.logs.lock().expect("logs lock");
-    if logs.len() == LOG_RING_CAPACITY {
-        logs.pop_front();
-    }
-    logs.push_back(line);
 }

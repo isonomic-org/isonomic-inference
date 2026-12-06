@@ -16,6 +16,7 @@ use isonomic_inference_core::{
     ProviderHealth, ProviderId, ReasoningChoice,
 };
 use isonomic_llama::{Endpoint, LlamaError, LlamaSupervisor, ServerMode, ServiceState};
+use serde::Deserialize;
 
 use crate::provider::{ChatStream, GatewayError, InferenceProvider};
 use crate::stream::ChatStreamDecoder;
@@ -203,6 +204,9 @@ impl InferenceProvider for LocalLlama {
 
     async fn chat(&self, req: ChatRequest) -> Result<ChatStream, GatewayError> {
         self.require(Capability::Chat)?;
+        // In flight from here until the stream is dropped: the model stays
+        // loaded however long the server takes between tokens.
+        let lease = self.supervisor.lease();
         let endpoint = self.ensure_endpoint().await?;
         let mut body = self.request_body(serde_json::to_value(&req), &req.model, true)?;
         if let Some(choice) = self.reasoning_policy.resolve(req.reasoning) {
@@ -220,6 +224,7 @@ impl InferenceProvider for LocalLlama {
 
         let supervisor = Arc::clone(&self.supervisor);
         let stream = try_stream! {
+            let _lease = lease;
             let mut bytes = response.bytes_stream();
             let mut decoder = ChatStreamDecoder::new();
             while let Some(bytes) = bytes.next().await {
@@ -243,6 +248,9 @@ impl InferenceProvider for LocalLlama {
 
     async fn embeddings(&self, req: EmbedRequest) -> Result<Embeddings, GatewayError> {
         self.require(Capability::Embeddings)?;
+        // Held until the reply is read: a large batch can take longer than
+        // the idle timeout.
+        let _lease = self.supervisor.lease();
         let endpoint = self.ensure_endpoint().await?;
         let body = self.request_body(serde_json::to_value(&req), &req.model, false)?;
         let response = self
@@ -251,27 +259,94 @@ impl InferenceProvider for LocalLlama {
             .send()
             .await?
             .error_for_status()?;
-        let value: serde_json::Value = response.json().await?;
-        let data = value["data"]
-            .as_array()
-            .ok_or_else(|| GatewayError::Protocol("missing data array".to_string()))?;
-        let mut vectors = Vec::with_capacity(data.len());
-        for item in data {
-            let embedding = item["embedding"]
-                .as_array()
-                .ok_or_else(|| GatewayError::Protocol("missing embedding".to_string()))?;
-            vectors.push(
-                embedding
-                    .iter()
-                    .map(|x| x.as_f64().unwrap_or(0.0) as f32)
-                    .collect(),
-            );
-        }
-        Ok(Embeddings { vectors })
+        let reply = response.bytes().await?;
+        Ok(Embeddings {
+            vectors: decode_embeddings(&reply, req.input.len())?,
+        })
     }
 
     fn cost(&self, _req: &ChatRequest) -> CostEstimate {
         // Local inference is free.
         CostEstimate { usdc_micros: 0 }
+    }
+}
+
+/// The embeddings reply, read straight into `f32` vectors.
+#[derive(Deserialize)]
+struct EmbeddingsReply {
+    data: Vec<EmbeddingItem>,
+}
+
+#[derive(Deserialize)]
+struct EmbeddingItem {
+    /// Which input the vector belongs to.
+    #[serde(default)]
+    index: Option<usize>,
+    embedding: Vec<f32>,
+}
+
+/// One vector per input, in the order of the inputs. The server numbers
+/// its vectors; they are put in that order, and a reply that does not hold
+/// exactly one vector per input is refused rather than handed on misaligned.
+fn decode_embeddings(reply: &[u8], inputs: usize) -> Result<Vec<Vec<f32>>, GatewayError> {
+    let reply: EmbeddingsReply = serde_json::from_slice(reply)
+        .map_err(|e| GatewayError::Protocol(format!("bad embeddings reply: {e}")))?;
+    let mut data = reply.data;
+    if data.len() != inputs {
+        return Err(GatewayError::Protocol(format!(
+            "{} embeddings for {inputs} inputs",
+            data.len()
+        )));
+    }
+    if data.iter().all(|item| item.index.is_some()) {
+        data.sort_by_key(|item| item.index);
+        if data
+            .iter()
+            .enumerate()
+            .any(|(at, item)| item.index != Some(at))
+        {
+            return Err(GatewayError::Protocol(
+                "embedding indexes do not match the inputs".to_string(),
+            ));
+        }
+    }
+    Ok(data.into_iter().map(|item| item.embedding).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::decode_embeddings;
+
+    #[test]
+    fn vectors_come_back_in_the_order_of_the_inputs() {
+        let reply = br#"{"object":"list","data":[
+            {"index":1,"embedding":[3,4.5]},{"index":0,"embedding":[1.0,2e0]}]}"#;
+        let got = decode_embeddings(reply, 2).unwrap();
+        assert_eq!(got, [vec![1.0, 2.0], vec![3.0, 4.5]]);
+        // Without indexes the order of the reply is kept.
+        let reply = br#"{"data":[{"embedding":[1]},{"embedding":[2]}]}"#;
+        assert_eq!(decode_embeddings(reply, 2).unwrap(), [vec![1.0], vec![2.0]]);
+    }
+
+    #[test]
+    fn a_reply_that_does_not_match_the_inputs_is_refused() {
+        for (reply, inputs) in [
+            (r#"{"data":[{"embedding":[1]}]}"#, 2),
+            (
+                r#"{"data":[{"index":0,"embedding":[1]},{"index":0,"embedding":[2]}]}"#,
+                2,
+            ),
+            (
+                r#"{"data":[{"index":0,"embedding":[1]},{"index":2,"embedding":[2]}]}"#,
+                2,
+            ),
+            (r#"{"data":[{"embedding":["x"]}]}"#, 1),
+            (r#"{"data":[{"index":0}]}"#, 1),
+            (r#"{"error":{"message":"no"}}"#, 1),
+            ("not json", 1),
+        ] {
+            let got = decode_embeddings(reply.as_bytes(), inputs);
+            assert!(got.is_err(), "reply {reply}");
+        }
     }
 }

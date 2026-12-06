@@ -17,6 +17,8 @@
 //! arguments and its health probe. `isonomic-llama` is the first user.
 
 mod health;
+mod lease;
+mod logs;
 mod process;
 mod spec;
 mod state;
@@ -24,7 +26,9 @@ mod supervisor;
 mod tasks;
 
 pub use health::probe_http;
+pub use lease::Lease;
+pub use logs::{LOG_LINE_MAX_BYTES, LOG_RING_CAPACITY};
 pub use spec::{HealthProbe, HttpProbe, SecretMode, WorkerError, WorkerSpec};
 pub use state::{restart_backoff_secs, should_trip_breaker, ServiceState};
-pub use supervisor::{Endpoint, WorkerSupervisor, LOG_RING_CAPACITY};
+pub use supervisor::{Endpoint, WorkerSupervisor};
 pub use tasks::BREAKER_WINDOW;

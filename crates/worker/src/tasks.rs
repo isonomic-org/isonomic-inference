@@ -13,10 +13,11 @@ use isonomic_inference_core::timeout;
 use tokio::process::Child;
 use tokio::sync::Mutex;
 
+use crate::logs::push_log;
 use crate::process::{self, Guardian};
 use crate::spec::WorkerError;
 use crate::state::{should_trip_breaker, ServiceState};
-use crate::supervisor::{launch, probe, push_log, ControlState, Launch, Shared};
+use crate::supervisor::{launch, probe, ControlState, Launch, Shared};
 
 /// Restart window for the circuit breaker (more than 5 restarts in 10 minutes).
 pub const BREAKER_WINDOW: Duration = Duration::from_secs(600);
@@ -250,7 +251,8 @@ pub(crate) async fn run_steady_probe(
     }
 }
 
-/// Idle unload: after `idle` with no `touch()`, deliberately stop the worker.
+/// Idle unload: after `idle` with no `touch()` and no request in flight,
+/// deliberately stop the worker.
 pub(crate) async fn run_idle_watcher(
     shared: Arc<Shared>,
     control: Arc<Mutex<ControlState>>,
@@ -266,6 +268,12 @@ pub(crate) async fn run_idle_watcher(
         let state = *shared.state_tx.borrow();
         if state == ServiceState::Stopped || state == ServiceState::Degraded {
             return;
+        }
+        // A request in flight holds the model, however quiet it is. Read
+        // the count before the activity time: a lease touches before it
+        // lets go, so a zero here means the time below is already fresh.
+        if shared.in_flight.load(Ordering::SeqCst) > 0 {
+            continue;
         }
         let last_used = *shared.last_used.lock().expect("last_used lock");
         let idle_for = shared.clock.now().saturating_duration_since(last_used);

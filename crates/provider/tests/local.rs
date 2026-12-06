@@ -152,6 +152,50 @@ async fn after_the_idle_timeout_the_worker_stops_and_the_next_request_starts_it_
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_stream_that_goes_quiet_keeps_the_model_loaded_until_it_ends() {
+    let rig = Rig::new().await;
+    let mut config = rig.config();
+    config.idle_unload = Some(Duration::from_secs(300));
+    let provider = rig.provider(config, Arc::new(FixedGate::unlimited()));
+
+    // The server sends one token, then nothing for two idle timeouts.
+    rig.server.hold_stream_after_first_event();
+    let mut stream = provider.chat(hello()).await.unwrap();
+    assert_eq!(stream.next().await.unwrap().unwrap().delta, "Hello");
+    let pid = provider.supervisor().pid().await.unwrap();
+    for _ in 0..4 {
+        wait_for_sleepers(&rig.clock, 2).await; // idle watcher (+ parked steady probe)
+        rig.clock.advance(Duration::from_secs(150));
+    }
+    wait_for_sleepers(&rig.clock, 2).await;
+    assert_eq!(provider.health().await, ProviderHealth::Healthy);
+    assert_eq!(provider.supervisor().in_flight(), 1);
+
+    // The rest arrives on the same worker.
+    rig.server.release_stream();
+    let mut rest = String::new();
+    while let Some(item) = stream.next().await {
+        rest.push_str(&item.unwrap().delta);
+    }
+    assert_eq!(rest, " world");
+    assert_eq!(provider.supervisor().pid().await, Some(pid));
+
+    // Once the stream is gone, one idle timeout unloads the model.
+    drop(stream);
+    assert_eq!(provider.supervisor().in_flight(), 0);
+    for _ in 0..2 {
+        wait_for_sleepers(&rig.clock, 2).await;
+        rig.clock.advance(Duration::from_secs(150));
+    }
+    let mut state = provider.supervisor().subscribe();
+    state
+        .wait_for(|s| *s == ServiceState::Stopped)
+        .await
+        .unwrap();
+    wait_until("the idle worker to exit", || process_gone(pid)).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn embeddings_come_from_a_server_started_for_embeddings() {
     let rig = Rig::new().await;
     let mut config = rig.config();
