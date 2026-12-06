@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 isonomic-inference-core = { path = "../inference-core" }
 isonomic-llama = { path = "../llama" }
+isonomic-model-protocol = { path = "../protocol" }
 async-stream = { workspace = true }
 async-trait = { workspace = true }
 futures-core = { workspace = true }

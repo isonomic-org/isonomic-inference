@@ -11,7 +11,7 @@
 
 pub mod local;
 pub mod provider;
-mod sse;
+mod stream;
 
 pub use isonomic_inference_core::{
     ChatChunk, ChatMessage, ChatRequest, ChatTool, ChatToolCall, CostEstimate, EmbedRequest,

@@ -18,7 +18,7 @@ use isonomic_inference_core::{
 use isonomic_llama::{Endpoint, LlamaError, LlamaSupervisor, ServerMode, ServiceState};
 
 use crate::provider::{ChatStream, GatewayError, InferenceProvider};
-use crate::sse::{parse_sse_line, LineBuffer, SseEvent};
+use crate::stream::ChatStreamDecoder;
 
 /// Whether a request may turn reasoning on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -221,21 +221,22 @@ impl InferenceProvider for LocalLlama {
         let supervisor = Arc::clone(&self.supervisor);
         let stream = try_stream! {
             let mut bytes = response.bytes_stream();
-            let mut lines = LineBuffer::default();
-            'outer: while let Some(chunk) = bytes.next().await {
-                let chunk = chunk?;
-                for line in lines.push(&chunk) {
-                    match parse_sse_line(&line)? {
-                        SseEvent::Chunk(c) => {
-                            // Active streams count as activity for idle unload.
-                            supervisor.touch();
-                            yield c;
-                        }
-                        SseEvent::Done => break 'outer,
-                        SseEvent::Ignore => {}
-                    }
+            let mut decoder = ChatStreamDecoder::new();
+            while let Some(bytes) = bytes.next().await {
+                let (chunks, result) = decoder.push(&bytes?);
+                for chunk in chunks {
+                    // Active streams count as activity for idle unload.
+                    supervisor.touch();
+                    yield chunk;
+                }
+                result?;
+                if decoder.is_done() {
+                    break;
                 }
             }
+            // A reply that stopped with neither a finish reason nor the
+            // closing frame was cut short: say so rather than end quietly.
+            decoder.finish()?;
         };
         Ok(Box::pin(stream) as ChatStream)
     }
