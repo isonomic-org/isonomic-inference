@@ -121,7 +121,7 @@ exactly one file.
 ## F19 · Per-request keep-alive and explicit unload (P2)
 
 **Context.** The idle timeout is fixed per supervisor. The engine cannot
-keep a model warm for a session or free memory at once without `stop`.
+keep a model warm for a conversation or free memory at once without `stop`.
 
 **Acceptance criteria.**
 - `keep_loaded_for(duration)` extends the idle deadline; the longest pending
