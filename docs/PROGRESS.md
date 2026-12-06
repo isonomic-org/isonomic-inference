@@ -59,6 +59,11 @@ criteria, Files in scope, Out of scope.
   (`DeadPort`); the suite is deterministic again, which unblocks the cloud
   API keys work. Committed locally, not pushed.
 
+- Architecture review (6 Dec, branch `docs/architecture-review-v2`):
+  `docs/architecture.md` and `docs/architecture-next-steps.md`. Committed
+  locally, not pushed; no pull request yet. Its first three next steps are
+  worker lifecycle defects and come before the list below once approved.
+
 ## Next three issues
 
 1. The engine's model gateway calls models through this crate: it needs

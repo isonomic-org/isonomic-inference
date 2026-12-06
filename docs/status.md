@@ -4,6 +4,19 @@ What is actually built, newest first, with every deviation and deferral.
 The spec is [spec.md](spec.md).
 
 
+## 2026-12-06 · Architecture review (docs only)
+
+- [architecture.md](architecture.md): the architecture as built, the data
+  flow, 13 risks and an optimization plan;
+  [architecture-next-steps.md](architecture-next-steps.md): 15 issue-ready
+  briefs. Split in two to stay under the size limit. No code changed.
+- One finding was reproduced with a throwaway test, since deleted: a
+  request during a crash-restart backoff starts a second worker (R1). The
+  rest are read from the code or marked "to verify" against a real server.
+- Deviation: the brief also asked for pull requests here and in the research
+  repository. This job could not push or open pull requests, so the work
+  is a local commit on `docs/architecture-review-v2`.
+
 ## 2026-12-04 · Deterministic test harness: no busy stand-ins, no freed ports
 
 - **Two flakes fixed in testkit**, each failing roughly once in 15 full runs:
