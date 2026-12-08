@@ -157,6 +157,8 @@ async fn a_start_asked_after_a_stop_at_the_gate_gets_one_launch() {
         "left running: {:?}",
         launches.live()
     );
+    // Every launch has recorded itself by now: still only the tracked one.
+    assert_eq!(launches.pids(), [pid], "more than one process was launched");
 }
 
 /// A stop during a crash backoff cancels the restart (#63): no worker is

@@ -22,7 +22,8 @@ Fixes #84 (F1), #86 (F3), #85 (F2), #61, #62, #63, #64, #66, #67 and #83.
   callers get the new `WorkerError::Stopped` (#86). A stop asked while the
   memory gate is consulted ends the start before anything launches (#62);
   a start asked after that stop gets a launch and a gate check of its own.
-  A stop during a backoff cancels the restart (#63). Overlapping stops all
+  A stop during a backoff, or during the restart's gate check, cancels
+  the restart (#63). Overlapping stops all
   return once the worker is gone (#83). A deliberate exit is never taken
   for a crash.
 - **Cancel-safe start.** A caller that gives up on `ensure_running` only
@@ -53,7 +54,10 @@ Fixes #84 (F1), #86 (F3), #85 (F2), #61, #62, #63, #64, #66, #67 and #83.
   (#67); the last two fail on the code before this change. The lifecycle,
   stress, race and gate tests passed 25 runs in a row.
 - Not done: #68 (two starts admitted against the same free memory) needs a
-  change to `RamGate` and stays open. No shared contract changed:
+  change to `RamGate` and stays open. `reset` clears the breaker window
+  after its stop returns, so a start that lands in between still counts
+  the old restarts; and a supervisor whose runtime has ended answers every
+  later start with `Stopped`. No shared contract changed:
   `ServiceState` and `WorkerError` are this repo's own; the frozen
   provider trait and chat types are untouched.
 

@@ -66,7 +66,12 @@ impl Actor {
     pub(super) async fn restart(&mut self) {
         // A refusal stops here: the worker is not restarted, the state goes
         // back to Stopped, and the next request's lazy start asks again.
-        if let Err(reason) = admit(&self.shared).await {
+        let admitted = admit(&self.shared).await;
+        // A stop asked during the gate check cancels the restart.
+        if !self.drain_while(Phase::Backoff) {
+            return;
+        }
+        if let Err(reason) = admitted {
             push_log(&self.shared, format!("restart refused: {reason}"));
             return self.fail_start(reason);
         }

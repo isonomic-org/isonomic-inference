@@ -170,6 +170,22 @@ impl Actor {
         }
     }
 
+    /// Handle the commands asked while the actor waited on the gate, as
+    /// long as the phase stays `phase`. A stop ends the drain; whatever was
+    /// asked after it is left to the main loop. Returns whether the phase is
+    /// still `phase`.
+    pub(super) fn drain_while(&mut self, phase: Phase) -> bool {
+        while self.phase == phase {
+            match self.commands.try_recv() {
+                Ok(Command::Start(waiter)) => self.waiters.push(waiter),
+                Ok(Command::Stop(waiter)) => self.stop(Some(waiter)),
+                Ok(Command::Abandoned) => self.abandoned(),
+                Err(_) => break,
+            }
+        }
+        self.phase == phase
+    }
+
     fn abandoned(&mut self) {
         self.waiters.retain(|w| !w.is_closed());
         let first_start = self.phase == Phase::Starting { restart: false };
@@ -191,15 +207,7 @@ impl Actor {
         // and whatever was asked after the stop is left to the main loop, so
         // a start asked then gets a launch and a gate check of its own.
         let starting = Phase::Starting { restart: false };
-        while self.phase == starting {
-            match self.commands.try_recv() {
-                Ok(Command::Start(waiter)) => self.waiters.push(waiter),
-                Ok(Command::Stop(waiter)) => self.stop(Some(waiter)),
-                Ok(Command::Abandoned) => self.abandoned(),
-                Err(_) => break,
-            }
-        }
-        if self.phase != starting {
+        if !self.drain_while(starting) {
             return;
         }
         self.waiters.retain(|w| !w.is_closed());
