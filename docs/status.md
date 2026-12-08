@@ -18,8 +18,8 @@ The spec is [spec.md](spec.md). Entries up to and including #29 are in
   one gate check), start/stop churn, mixed requests and stops, kill -9 and
   crash-on-start loops through the breaker and `reset`, idle unload churn
   and steady load, 48 concurrent chat streams on one worker and one secret,
-  streams dropped halfway. Each counts launches with the stand-in and
-  checks none is left alive. The whole set passed ten consecutive runs,
+  streams dropped halfway. Each counts launches with the stand-in; the
+  supervisor tests that stop their worker check none is left alive. The whole set passed ten consecutive runs,
   and the mixed test in its current form passed 80 runs in a row on a
   busy machine. It runs ten rounds of one `stop` against seven requests
   on a running worker, so it never enters a stop that overlaps a start
@@ -44,8 +44,8 @@ The spec is [spec.md](spec.md). Entries up to and including #29 are in
   request up to its Content-Length before it answers.
 - **Known defects, one `#[ignore]`d test each, with the issue in the
   reason:** supervisor #61, #62, #64, #65; local provider #69; download #71;
-  protocol #72 to #79; F2, F3 and F10 of `architecture-backlog.md` now have
-  a test too. Run them with `cargo test -- --ignored` (protocol server-side
+  protocol #72 to #79; overlapping stops #83; F1 #84, F2 #85, F3 #86 and
+  F10 #87 of `architecture-backlog.md`. Run them with `cargo test -- --ignored` (protocol server-side
   ones need `--features server`). Found by reading, no test yet: #63, #66,
   #67, #68, #70; the xtask CLI items are #80.
 - No production code changed; no shared contract, wire format or the
