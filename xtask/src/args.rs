@@ -48,6 +48,16 @@ impl Args {
                 .map_err(|_| format!("--{name} must be a whole number, got {raw}")),
         }
     }
+
+    /// A whole number from 1 to `max`.
+    pub fn positive(&self, name: &str, default: u64, max: u64) -> Result<u64, String> {
+        let value = self.number(name, default)?;
+        if (1..=max).contains(&value) {
+            Ok(value)
+        } else {
+            Err(format!("--{name} must be from 1 to {max}, got {value}"))
+        }
+    }
 }
 
 #[cfg(test)]
@@ -74,5 +84,12 @@ mod tests {
         let args = Args::parse(&argv(&["--n", "abc"]), &["n"]).unwrap();
         assert!(args.number("n", 1).is_err());
         assert!(args.require("server").is_err());
+        let args = Args::parse(&argv(&["--n", "0", "--m", "5000000000"]), &["n", "m"]).unwrap();
+        assert!(args
+            .positive("n", 1, 10)
+            .unwrap_err()
+            .contains("from 1 to 10"));
+        assert!(args.positive("m", 1, u32::MAX.into()).is_err());
+        assert_eq!(args.positive("absent", 7, 10), Ok(7));
     }
 }

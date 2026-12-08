@@ -7,7 +7,30 @@ mod args;
 mod models;
 mod smoke;
 
+use std::io::Write;
 use std::process::ExitCode;
+
+/// `println!` that ends the task quietly when stdout is closed, as when the
+/// output is piped into `head`.
+#[macro_export]
+macro_rules! say {
+    ($($arg:tt)*) => {
+        $crate::out(format_args!("{}\n", format_args!($($arg)*)))
+    };
+}
+
+/// Write to stdout; a closed stdout ends the task with success, since
+/// whoever read it has what they wanted.
+pub(crate) fn out(text: std::fmt::Arguments<'_>) {
+    let mut stdout = std::io::stdout().lock();
+    if let Err(err) = stdout.write_fmt(text).and_then(|()| stdout.flush()) {
+        if err.kind() == std::io::ErrorKind::BrokenPipe {
+            std::process::exit(0);
+        }
+        eprintln!("cannot write to stdout: {err}");
+        std::process::exit(1);
+    }
+}
 
 const USAGE: &str = "\
 usage: cargo xtask <task>
@@ -34,7 +57,7 @@ fn main() -> ExitCode {
     let rest: Vec<String> = argv.collect();
     let outcome = match task.as_deref() {
         None | Some("help") | Some("--help") | Some("-h") => {
-            print!("{USAGE}");
+            out(format_args!("{USAGE}"));
             return ExitCode::SUCCESS;
         }
         Some("smoke") => smoke::run(&rest),

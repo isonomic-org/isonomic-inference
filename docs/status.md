@@ -4,6 +4,19 @@ What is actually built, newest first, with every deviation and deferral.
 The spec is [spec.md](spec.md). Entries up to and including #29 are in
 [status-archive.md](status-archive.md).
 
+## 2026-12-08 · xtask: quiet on a closed pipe, start timeout of at least 1 s
+
+Fixes #80.
+
+- `cargo xtask` writes to stdout through `say!`/`out`: a closed stdout
+  (for example `cargo xtask models | head -1`) ends the task with success
+  instead of a panic.
+- `--start-timeout` must be from 1 to 86400 seconds and `--max-tokens`
+  from 1 to the largest 32-bit value; anything else is refused before the
+  smoke test starts.
+- `WorkerError::Degraded` and `WorkerError::StartFailed` now point at "the
+  worker's last log lines" instead of naming a function.
+
 ## 2026-12-08 · Log capture reads every line to the end
 
 Fixes #65.
