@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
+use isonomic_inference_testkit::DeadPort;
 use isonomic_model_library::{ensure_model_with, DownloadProgress, ModelError, ModelSpec};
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -39,12 +40,11 @@ pub fn spec_for(file_name: &str, url: String, body: &[u8]) -> ModelSpec {
     }
 }
 
-/// A URL nobody listens on.
+/// A URL nobody listens on. The port stays reserved for the rest of the
+/// test run, so no other test's server can take it.
 pub fn dead_url() -> String {
-    let dead = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let addr = dead.local_addr().unwrap();
-    drop(dead);
-    format!("http://{addr}/model.gguf")
+    let dead: &'static DeadPort = Box::leak(Box::new(DeadPort::new()));
+    format!("http://{}/model.gguf", dead.addr())
 }
 
 /// The names in `dir`, sorted.

@@ -9,7 +9,8 @@ The spec is [spec.md](spec.md). Entries up to and including #29 are in
 - **File names** (`crates/library/src/file_name.rs`): `ensure_model_with`
   accepts only one plain file name (no separator, not `.` or `..`, not
   absolute, no control character or colon, not hidden, not ending in
-  `.part`, at most 200 bytes) and returns `ModelError::InvalidFileName`
+  `.part`, a dot or a space, not a device name such as `CON` or `COM1`, at
+  most 200 bytes) and returns `ModelError::InvalidFileName`
   before it creates the directory or sends a request. The manifest checks
   its entries with the same rule. A directory or a link at the model's path
   is reported as `ModelError::NotAFile` and left as it is.
@@ -33,6 +34,9 @@ The spec is [spec.md](spec.md). Entries up to and including #29 are in
 - Deferred: the per-file lock is per process. Two processes sharing one
   models directory still never return a partial file, but may both
   download. A part file left by a process that was killed is not swept.
+  On Windows, a part file that is still open when a download is dropped
+  cannot be removed at once and may stay; the CI runs Linux and macOS.
+  The lock key is not case-folded on case-insensitive file systems.
   Of F13 (`architecture-backlog-2.md`), one download per file and the sync
   before the rename are done; resume, the free-space check, the stall limit
   and hashing off the async threads remain. Until resume exists, a dropped
