@@ -133,6 +133,9 @@ impl Actor {
         self.publish(ServiceState::Stopping);
         fence(Ordering::SeqCst);
         if self.shared.active.load(Ordering::SeqCst) > 0 {
+            // A request began at that moment: keep the worker. Subscribers
+            // see a brief Stopping, and a request that saw it is answered
+            // by the healthy worker.
             self.publish(ServiceState::Healthy);
             return self.arm_idle();
         }

@@ -166,14 +166,16 @@ impl Actor {
                 }
             },
             Command::Stop(waiter) => self.stop(Some(waiter)),
-            Command::Abandoned => {
-                self.waiters.retain(|w| !w.is_closed());
-                let first_start = self.phase == Phase::Starting { restart: false };
-                if first_start && self.waiters.is_empty() {
-                    push_log(&self.shared, "start abandoned by every caller".to_string());
-                    self.stop(None);
-                }
-            }
+            Command::Abandoned => self.abandoned(),
+        }
+    }
+
+    fn abandoned(&mut self) {
+        self.waiters.retain(|w| !w.is_closed());
+        let first_start = self.phase == Phase::Starting { restart: false };
+        if first_start && self.waiters.is_empty() {
+            push_log(&self.shared, "start abandoned by every caller".to_string());
+            self.stop(None);
         }
     }
 
@@ -184,12 +186,20 @@ impl Actor {
             Ok(()) => admit(&self.shared).await,
             Err(err) => Err(err),
         };
-        // Anything asked while the gate was consulted comes first: a stop
-        // ends this start before it launches anything.
-        while let Ok(command) = self.commands.try_recv() {
-            Box::pin(self.command(command)).await;
+        // What was asked while the gate was consulted comes first, in order:
+        // a start joins this one; a stop ends it before anything launches,
+        // and whatever was asked after the stop is left to the main loop, so
+        // a start asked then gets a launch and a gate check of its own.
+        let starting = Phase::Starting { restart: false };
+        while self.phase == starting {
+            match self.commands.try_recv() {
+                Ok(Command::Start(waiter)) => self.waiters.push(waiter),
+                Ok(Command::Stop(waiter)) => self.stop(Some(waiter)),
+                Ok(Command::Abandoned) => self.abandoned(),
+                Err(_) => break,
+            }
         }
-        if self.phase != (Phase::Starting { restart: false }) {
+        if self.phase != starting {
             return;
         }
         self.waiters.retain(|w| !w.is_closed());

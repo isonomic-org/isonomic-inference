@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The worker supervisor's public handle: lazy start, stop, state, logs and
-//! the activity guard. The task that owns the worker is in `actor.rs`.
+//! the activity guard. The task that owns the worker is in `actor/`.
 
 use std::collections::VecDeque;
 use std::fmt;

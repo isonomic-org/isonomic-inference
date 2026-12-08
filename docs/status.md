@@ -20,7 +20,8 @@ Fixes #84 (F1), #86 (F3), #85 (F2), #61, #62, #63, #64, #66, #67 and #83.
   stop waits and gets the next start (#64).
 - **Stops pre-empt.** A stop ends a start or restart under way; its
   callers get the new `WorkerError::Stopped` (#86). A stop asked while the
-  memory gate is consulted ends the start before anything launches (#62).
+  memory gate is consulted ends the start before anything launches (#62);
+  a start asked after that stop gets a launch and a gate check of its own.
   A stop during a backoff cancels the restart (#63). Overlapping stops all
   return once the worker is gone (#83). A deliberate exit is never taken
   for a crash.
@@ -46,6 +47,7 @@ Fixes #84 (F1), #86 (F3), #85 (F2), #61, #62, #63, #64, #66, #67 and #83.
 - **Tests.** The ten ignored repros for these issues pass and lost their
   `#[ignore]`. The #62 repro now expects `Stopped` and no launch. New:
   `a_stop_during_a_crash_backoff_cancels_the_restart` (#63),
+  `a_start_asked_after_a_stop_at_the_gate_gets_one_launch`,
   `a_steady_probe_failure_does_not_carry_over_to_the_restarted_worker`
   (#66), and a sleeper count at the end of the gate's refused-restart test
   (#67); the last two fail on the code before this change. The lifecycle,

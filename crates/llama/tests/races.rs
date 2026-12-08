@@ -116,6 +116,49 @@ async fn a_stop_during_a_start_is_not_undone() {
     assert_eq!(sup.state(), ServiceState::Stopped);
 }
 
+/// A stop and then a second start, both asked while the first start is at
+/// the memory gate: the stop ends the first start, and the second start
+/// gets a launch of its own. One process in all, and it is the one tracked.
+#[tokio::test]
+async fn a_start_asked_after_a_stop_at_the_gate_gets_one_launch() {
+    let rig = Rig::new().await;
+    let launches = Launches::in_dir(rig.dir.path());
+    let mut config = rig.config(COUNTING_STANDIN);
+    config.steady_probe_interval = NEVER;
+    let gate = Arc::new(SteppingGate::default());
+    let sup = Arc::new(rig.supervisor_with_gate(config, gate.clone()));
+    let second = Arc::new(Mutex::new(None));
+    *gate.step.lock().unwrap() = Some(Box::pin({
+        let sup = Arc::clone(&sup);
+        let second = Arc::clone(&second);
+        async move {
+            let (_, started) = tokio::join!(sup.stop(), sup.ensure_running());
+            *second.lock().unwrap() = Some(started);
+        }
+    }));
+
+    let first = sup.ensure_running().await;
+    assert!(
+        matches!(first, Err(LlamaError::Stopped)),
+        "the first start was not ended by the stop: {first:?}"
+    );
+    let step = gate.step.lock().unwrap().take();
+    step.expect("the stop and second start to be waiting").await;
+    let started = second.lock().unwrap().take().expect("an answer");
+    let endpoint = started.expect("the second start to succeed");
+    wait_until("the launch to be recorded", || launches.count() == 1).await;
+    let pid = sup.pid().await.unwrap();
+    assert_eq!(launches.pids(), [pid], "more than one process was launched");
+    assert_eq!(sup.endpoint().await, Some(endpoint));
+    assert_eq!(sup.state(), ServiceState::Healthy);
+    sup.stop().await;
+    assert!(
+        launches.live().is_empty(),
+        "left running: {:?}",
+        launches.live()
+    );
+}
+
 /// A stop during a crash backoff cancels the restart (#63): no worker is
 /// launched for it, and the next request's worker is the one the
 /// supervisor reports and stops.
