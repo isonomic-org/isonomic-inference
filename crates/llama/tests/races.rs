@@ -3,7 +3,7 @@
 
 //! Interleavings of `stop` with a start, a cancelled start followed by a
 //! stop, and the worker's log capture under output that is not UTF-8.
-//! Every test here is a known defect, ignored until it is fixed.
+//! Each test reproduces a defect that is fixed; none is ignored.
 #![cfg(unix)]
 
 mod common;
@@ -255,7 +255,6 @@ async fn stop_returns_after_a_cancelled_start() {
 /// One line that is not UTF-8 must not end log capture, and must not cost
 /// the worker its output pipe.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "known defect: a log line that is not UTF-8 stops log capture and closes the pipe (#65)"]
 async fn a_log_line_that_is_not_utf8_does_not_end_log_capture() {
     let rig = Rig::new().await;
     let script = "#!/bin/sh\n\
