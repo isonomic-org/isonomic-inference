@@ -112,7 +112,7 @@ async fn kill_9_restarts_on_the_backoff_schedule() {
 /// `docs/architecture-backlog.md`; remove the attribute with that fix. Run
 /// it with `cargo test -p isonomic-llama --test lifecycle -- --ignored`.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "known defect F1 (docs/architecture-backlog.md): a request during a crash backoff starts a second worker"]
+#[ignore = "known defect #84: a request during a crash backoff starts a second worker"]
 async fn a_request_during_a_crash_backoff_joins_the_restart() {
     let rig = Rig::new().await;
     // Declared before the supervisor, so it is dropped after it and kills
