@@ -62,8 +62,9 @@ criteria, Files in scope and Out of scope.
   `a_request_during_a_crash_backoff_joins_the_restart` in
   `crates/llama/tests/lifecycle.rs`, `#[ignore]`d until the fix.
 - The same review (`docs/architecture.md`) lists 23 remaining features,
-  F1 to F23 in `docs/architecture-backlog*.md`. Issues are still to
-  be opened, one per feature, label `feature`, F1 to F3 first.
+  F1 to F23 in `docs/architecture-backlog*.md`. Issues are open for F1
+  (#84), F2 (#85), F3 (#86) and F10 (#87), label `enhancement`; the
+  others are opened one per feature as they come up.
 
 - Status docs: `docs/status.md` holds the entries after #29; older ones
   are in `docs/status-archive.md` (split on 8 Dec to stay under the size
@@ -74,10 +75,10 @@ criteria, Files in scope and Out of scope.
 
 P0 first, in this order, before anything else:
 
-1. F1: one start at a time; a request during a restart joins it. Done when
+1. F1 (#84): one start at a time; a request during a restart joins it. Done when
    the ignored test passes without `#[ignore]`.
-2. F2: requests in flight keep the model loaded.
-3. F3: `stop` interrupts a start; the endpoint is read without the lock.
+2. F2 (#85): requests in flight keep the model loaded.
+3. F3 (#86): `stop` interrupts a start; the endpoint is read without the lock.
 
 Each P0 item now has an ignored test (F1 in `lifecycle.rs`, F2 in
 `crates/provider/tests/stress.rs`, F3 in `crates/llama/tests/stress.rs`).

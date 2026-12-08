@@ -22,8 +22,8 @@ The spec is [spec.md](spec.md). Entries up to and including #29 are in
   checks none is left alive. The whole set passed ten consecutive runs,
   and the mixed test in its current form passed 80 runs in a row on a
   busy machine. It runs ten rounds of one `stop` against seven requests
-  on a running worker, so it never enters a stop that overlaps a start or another stop;
-  those are defects below, and its first form, with stops from several
+  on a running worker, so it never enters a stop that overlaps a start
+  or another stop; those are defects below, and its first form, with stops from several
   callers at once, failed on them from time to time.
 - **New defect, found by that test (#83):** a `stop` that arrives
   while another `stop` is waiting for the worker to exit returns at once

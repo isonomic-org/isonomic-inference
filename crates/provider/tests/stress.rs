@@ -123,7 +123,7 @@ async fn streams_dropped_halfway_do_not_disturb_the_others() {
 /// wait for it. Today only chunks count as activity, so a prompt that takes
 /// longer than the idle timeout to evaluate is cut off.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "known defect: idle unload stops the worker while a request is in flight (F2 in docs/architecture-backlog.md)"]
+#[ignore = "known defect #85: idle unload stops the worker while a request is in flight"]
 async fn an_open_stream_keeps_the_worker_loaded() {
     let dir = tempfile::tempdir().unwrap();
     let server = FakeModelServer::start().await;
@@ -242,7 +242,7 @@ async fn a_stream_cut_off_before_done_is_an_error() {
 /// An embedding that is not a list of numbers is a protocol error, not a
 /// vector of zeros.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "known defect: non-numeric embedding values are silently read as 0.0 (F10 in docs/architecture-backlog.md)"]
+#[ignore = "known defect #87: non-numeric embedding values are silently read as 0.0"]
 async fn a_malformed_embedding_is_an_error() {
     let dir = tempfile::tempdir().unwrap();
     let reply = concat!(

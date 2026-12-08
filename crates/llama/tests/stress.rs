@@ -90,6 +90,12 @@ async fn many_concurrent_requests_on_a_cold_supervisor_start_one_worker() {
         "the gate is asked once per launch"
     );
     assert_eq!(sup.state(), ServiceState::Healthy);
+    sup.stop().await;
+    assert!(
+        launches.live().is_empty(),
+        "left running: {:?}",
+        launches.live()
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -360,11 +366,20 @@ async fn steady_activity_keeps_the_worker_loaded_under_load() {
         for call in calls {
             call.await.unwrap().unwrap();
         }
+        // The idle watcher and the parked steady probe are both waiting on
+        // the clock before it moves, so the idle check really runs.
+        wait_for_sleepers(&rig.clock, 2).await;
         rig.clock.advance(Duration::from_secs(10));
         tokio::task::yield_now().await;
     }
     assert_eq!(sup.state(), ServiceState::Healthy);
     assert_eq!(launches.count(), 1, "the worker was unloaded while in use");
+    sup.stop().await;
+    assert!(
+        launches.live().is_empty(),
+        "left running: {:?}",
+        launches.live()
+    );
 }
 
 /// A caller that gives up on a slow first start (a client that disconnects,
@@ -428,7 +443,7 @@ async fn a_request_during_a_stop_is_not_given_the_dying_worker() {
 /// `stop` during a slow first start must end it within the stop grace, not
 /// wait for the start deadline (two minutes by default).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "known defect: stop waits behind a first start until the start deadline (F3 in docs/architecture-backlog.md)"]
+#[ignore = "known defect #86: stop waits behind a first start until the start deadline"]
 async fn stop_interrupts_a_first_start() {
     let rig = Rig::new().await;
     let launches = Launches::in_dir(rig.dir.path());
