@@ -66,6 +66,10 @@ criteria, Files in scope and Out of scope.
   (#84), F2 (#85), F3 (#86) and F10 (#87), label `enhancement`; the
   others are opened one per feature as they come up.
 
+- Model download (8 Dec): one plain file name inside the models
+  directory, a size limit from the spec, one download per file in a
+  process, and no `.part` left after a failure (#71 fixed).
+
 - Status docs: `docs/status.md` holds the entries after #29; older ones
   are in `docs/status-archive.md` (split on 8 Dec to stay under the size
   limit). The ignored repros wait on the test clock only
@@ -87,7 +91,7 @@ best fixed with F1 and F3, and so is the worker left running by two
 overlapping stops (#83; ignored test
 `overlapping_stops_never_leave_two_workers` in
 `crates/llama/tests/stress.rs`). The other defects found on 8 December
-(#65 to #80) come after the P0 items.
+(#65 to #80, except #71, which is fixed) come after the P0 items.
 
 Then:
 

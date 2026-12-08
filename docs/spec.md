@@ -40,9 +40,17 @@ Types every other crate agrees on. No process, network or file-system code.
   commercial use is rejected when the manifest is loaded.
 - An entry is a draft until its hash has been confirmed against a real
   download. The hash is enforced either way.
-- Download with streaming hash verification. Bytes go to a `.part` file that
-  is renamed only after the hash matches. A cached file is hashed again
-  before it is reused; a corrupt one is discarded and fetched again.
+- Download with streaming hash verification. Bytes go to a `.part` file of
+  their own that is renamed only after the hash matches, and that is removed
+  on every other outcome. A cached file is hashed again before it is
+  reused; a corrupt one is discarded and fetched again.
+- A model's file name is one plain name inside the models directory;
+  anything else is refused before any file is touched. Something other than
+  a regular file at that path is left alone and reported.
+- A download may not be longer than the size the spec expects, and never
+  longer than a fixed upper limit; reading stops as soon as it is.
+- Within a process, one call at a time works on a given model file; the
+  others wait and then reuse the verified file.
 - Progress events: started, received, verifying, cached, done.
 
 ### worker
