@@ -1,8 +1,35 @@
 # Isonomic Inference: status
 
 What is actually built, newest first, with every deviation and deferral.
-The spec is [spec.md](spec.md). Entries up to and including #29 are in
-[status-archive.md](status-archive.md).
+The spec is [spec.md](spec.md). Entries up to and including Decision 5
+(27 November) are in [status-archive.md](status-archive.md).
+
+## 2026-12-08 · Protocol: shapes compatible servers send (#72 to #79)
+
+- **Explicit nulls (#72):** `null` in an optional field means absent in
+  every format's wire types; a chat chunk with `"error": null` is read as a
+  chunk, and a bare error string keeps its message.
+- **Messages:** a string `tool_result.content` is one text block (#73); a
+  thinking block without a signature keeps its reasoning, and an empty
+  signature reads as none (#74); emit drops a citation that is not in the
+  format's own location shape, with a diagnostic, the same rule as the
+  encoder (#75); tool input given at a block's start is held back and
+  replaced by streamed fragments when they follow, so the arguments are
+  one JSON value (#79).
+- **Chat:** the in-stream error types `request_too_large` and
+  `timeout_error` decode to their kinds without an HTTP status (#78).
+- **Responses:** only a completed reply (or one with no status) is a
+  normal end; `failed`, `cancelled` and other statuses keep their name as
+  the stop reason, and a reply's error object becomes a diagnostic (#76).
+  After the end, closing events and a trailing `[DONE]` are accepted and
+  ignored (#77). A function call added twice at the same output index is
+  refused (#79).
+- The repro tests are no longer ignored; they moved, with tests for the
+  edges above, to `crates/protocol/tests/wire_tolerance.rs` and
+  `wire_tolerance_server.rs`. Deviation: the messages wire type
+  `ContentBlock::Thinking::signature` is now an `Option`; that type is the
+  crate's own wire type, not the frozen hub types. No shared contract
+  changed.
 
 ## 2026-12-08 · One task owns each worker: P0 lifecycle fixes
 
@@ -100,7 +127,7 @@ Fixes #84 (F1), #86 (F3), #85 (F2), #61, #62, #63, #64, #66, #67 and #83.
   request up to its Content-Length before it answers.
 - **Known defects, one `#[ignore]`d test each, with the issue in the
   reason:** supervisor #61, #62, #64, #65; local provider #69; download #71;
-  protocol #72 to #79; overlapping stops #83; F1 #84, F2 #85, F3 #86 and
+  protocol #72 to #79 (since fixed); overlapping stops #83; F1 #84, F2 #85, F3 #86 and
   F10 #87 of `architecture-backlog.md`. Run them with `cargo test -- --ignored` (protocol server-side
   ones need `--features server`). Found by reading, no test yet: #63, #66,
   #67, #68, #70; the xtask CLI items are #80.
@@ -176,85 +203,3 @@ Fixes #84 (F1), #86 (F3), #85 (F2), #61, #62, #63, #64, #66, #67 and #83.
   twice anywhere is refused.
 - Tests: the built-in catalogue loads with every row field, the default by
   memory and its fallback, a duplicate across files.
-
-## 2026-11-27 · Decision 5: tool calls on the chat types; joining fragments
-
-- **Decision 5 is approved** (27 Nov, recorded after #49 merged): the
-  tool fields #49 added to the frozen chat types stay. They are additive:
-  `ChatRequest::tools` and `tool_choice`, `ChatMessage::tool_calls` and
-  `tool_call_id`, `ChatChunk::tool_calls`, all empty by default and left off
-  the wire when empty. The provider trait is unchanged. Code that builds these
-  types with a struct literal must add `..Default::default()` (or use the
-  constructors): a source change for callers, not a wire change.
-- **`ToolCallAssembler`** (`inference-core::tools`) joins streamed fragments
-  into whole calls in index order. A later fragment of the same index with a
-  different id or name is refused, since it would splice two calls together;
-  a call with no name is refused at the end, and one with no id is given
-  `call_<index>`.
-- **A fragment with neither an index nor an id is refused** as a protocol
-  error. Before, it took its position in the event, so a server that sent one
-  fragment per event without indexes would have merged every call into the
-  first. A first fragment with an id and no index still takes its position.
-- Tests: the assembler's order, conflicts and missing name or id, and the
-  refused fragment.
-
-## Tool calls on the local provider (#49)
-
-The engine needs to offer tools to Chat on local models. Additions to the
-frozen chat types, all optional, nothing removed or renamed; the provider
-trait is unchanged:
-
-- `ChatRequest::tools: Vec<ChatTool>` and `ChatRequest::tool_choice:
-  Option<String>` (`"auto"`, `"none"` or `"required"`). `ChatTool { name,
-  description, parameters }` goes out as `{"type": "function", "function":
-  {name, description, parameters}}`. Empty tools and an unset choice send
-  nothing, so a request without tools is byte for byte what it was.
-- `ChatMessage::tool_calls: Vec<ChatToolCall>` and
-  `ChatMessage::tool_call_id: Option<String>`. `ChatToolCall { id, name,
-  arguments }` goes out as `{"id", "type": "function", "function": {name,
-  arguments}}`, with the arguments as the model's JSON text, unparsed.
-  Constructors: `ChatMessage::text`, `assistant_tool_calls`, `tool_result`.
-- `ChatChunk::tool_calls: Vec<ToolCallDelta>`. `ToolCallDelta { index, id,
-  name, arguments }`: fragments with the same index are one call, the first
-  carries id and name, every fragment may add argument text. The local
-  provider fills it from `choices[0].delta.tool_calls`; `finish_reason`
-  reads `"tool_calls"` when the model stops to call tools.
-- `ChatMessage`, `ChatChunk` now derive `Default`, so callers can write
-  `..Default::default()` and stay source-compatible with later optional
-  fields.
-- The tool types live in `inference-core/src/tools.rs`, re-exported from
-  `chat` and from the provider crate. `inference-core` now depends on
-  `serde_json` (for the tool's parameter schema).
-
-Findings and decisions:
-
-- **Template engine.** The server refuses `tools`, and any `tool_choice`
-  but `"auto"`, unless its template engine is on. In the tested build
-  (b12387) it is on by default for the server, with `--jinja` and
-  `--no-jinja` to set it. Chat launches now pass `--jinja` anyway, so tool
-  calling does not depend on a build's default, and both spellings are
-  reserved arguments. Embedding launches do not get it. No build is pinned
-  in this repo; b12387 is the one the gate and the benchmarks used.
-- **Empty content.** The server accepts an assistant message whose content
-  is a string (empty included) or null when it has tool calls, and requires
-  content on every other role. `content` stays a `String` and is always
-  sent; an assistant message that only calls tools sends `""`. `null` reads
-  back as empty.
-- **Stream parsing.** A missing tool-call index takes its position in the
-  event; an index that is not a whole number below 2^32 is a protocol error.
-  An empty id or name on a later fragment counts as absent.
-- The fake server answers a request that offers tools with two calls whose
-  arguments interleave, then `finish_reason: "tool_calls"`.
-- Tests: JSON of a request with tools, of an assistant tool-call message and
-  of a tool result; a two-call interleaved stream reassembled; bad indexes;
-  the launch arguments; and the provider end to end against the fake server.
-
-Deviation: the rules ask before the frozen types change. This change is
-needed for the engine's tool offer; it had no numbered decision when it
-was written and is additive only (approved since as Decision 5, above).
-Not done: no real-model tool-call run yet, and the local
-provider still parses the stream itself rather than through the protocol
-crate.
-
-Older entries: [status-archive.md](status-archive.md), then the Milestone 0
-build in [status-milestone-0.md](status-milestone-0.md).

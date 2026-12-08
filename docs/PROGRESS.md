@@ -64,6 +64,9 @@ criteria, Files in scope and Out of scope.
   (#84), F2 (#85), F3 (#86) and F10 (#87), label `enhancement`; the
   others are opened one per feature as they come up.
 
+- Protocol defects #72 to #79 are fixed; their tests run by default
+  (`crates/protocol/tests/wire_tolerance*.rs`).
+
 - Status docs: `docs/status.md` holds the entries after #29; older ones
   are in `docs/status-archive.md` (split on 8 Dec to stay under the size
   limit). The ignored repros wait on the test clock only

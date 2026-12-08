@@ -94,6 +94,8 @@ Lossy paths, each with a test:
 | accept | a tool choice of another shape: kept in the extensions | none |
 | decode | progress and closing events (they repeat the deltas); unknown events | skipped; notice |
 | decode | the stop reason, derived from the status and what the reply held; a stop sequence reads as end of turn | none (the format does not say) |
+| decode and reply | a status other than completed or incomplete (`failed`, `cancelled`, `in_progress`): the stop reason keeps the status's name; a reply's error object | unrecognized, carrying the error's code and message |
+| decode | a function call added twice at the same output index | error, not silent |
 | encode | redacted reasoning, and signatures from other formats | none on the wire |
 
 Fuzzing, no sanitizer, stable toolchain with `RUSTC_BOOTSTRAP=1` (the
@@ -180,7 +182,17 @@ format wait.
 - **Limits**: every limit has a test (`tests/limits.rs`).
 - **Stream edges**: a leading byte-order mark is skipped; after the end (the
   closing frame or an in-stream error) a repeated closing frame is accepted
-  and any other event is an error.
+  and any other event is an error, in every format (in responses the
+  closing events and a trailing `[DONE]`).
+- **Shapes compatible servers send** (`tests/wire_tolerance*.rs`): an
+  explicit `null` in an optional field means the field is absent, in all
+  three formats; a chat chunk's `error` counts only when it is an object or
+  a message string. In messages, a tool result whose content is a string is
+  one text block, a thinking block may come without a signature, and tool
+  input given at a block's start is replaced by streamed fragments when
+  they follow (otherwise it arrives when the block closes), so the
+  arguments are always one JSON value. Every error type the chat encoder
+  writes decodes to the same kind with no HTTP status.
 - **Dependencies**: a CI job checks the crate's dependency closure against
   `crates/protocol/deps-allow.txt`.
 

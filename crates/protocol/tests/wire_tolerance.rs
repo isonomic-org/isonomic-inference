@@ -1,0 +1,160 @@
+// Copyright 2026 Anud Inc.
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Client direction: replies and streams in shapes compatible servers send
+//! (explicit nulls, a thinking block without a signature, tool input given
+//! at a block's start) decode as the format calls for.
+
+use isonomic_model_protocol::*;
+
+fn stream<W: WireClient>(s: &str) -> Result<Vec<Delta>, ProtocolError> {
+    let mut d = StreamDecoder::<W>::new(Limits::default());
+    d.push(s.as_bytes())
+}
+
+#[test]
+fn a_messages_text_block_with_null_citations_is_kept() {
+    let body = br#"{"id":"m","model":"x","content":[{"type":"text","text":"hello","citations":null}],"stop_reason":"end_turn"}"#;
+    let (conv, diags) = Messages::parse_body(body, &Limits::default()).unwrap();
+    assert_eq!(conv.turns[0].blocks.len(), 1, "diagnostics: {diags:?}");
+}
+
+#[test]
+fn a_messages_thinking_block_without_signature_is_kept() {
+    let body = br#"{"content":[{"type":"thinking","thinking":"hmm"},{"type":"text","text":"hi"}]}"#;
+    let (conv, diags) = Messages::parse_body(body, &Limits::default()).unwrap();
+    assert_eq!(conv.turns[0].blocks.len(), 2, "diagnostics: {diags:?}");
+}
+
+#[test]
+fn a_chat_chunk_with_null_tool_calls_is_accepted() {
+    let s = "data: {\"id\":\"c\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\",\"tool_calls\":null}}]}\n\n";
+    let deltas = stream::<Chat>(s).unwrap();
+    assert!(deltas
+        .iter()
+        .any(|d| matches!(d, Delta::Text { text } if text == "hi")));
+}
+
+#[test]
+fn a_chat_chunk_with_null_error_is_not_an_error() {
+    let s = "data: {\"id\":\"c\",\"error\":null,\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"}}]}\n\n";
+    let mut d = StreamDecoder::<Chat>::new(Limits::default());
+    let deltas = d.push(s.as_bytes()).unwrap();
+    assert!(
+        !deltas.iter().any(|d| matches!(d, Delta::Error { .. })),
+        "{deltas:?}"
+    );
+    assert!(!d.is_done());
+}
+
+#[test]
+fn messages_tool_input_given_at_start_and_in_deltas_stays_valid_json() {
+    let s = concat!(
+        "data: {\"type\":\"message_start\",\"message\":{\"id\":\"m\"}}\n\n",
+        "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"t\",\"name\":\"f\",\"input\":{\"a\":1}}}\n\n",
+        "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"b\\\":2}\"}}\n\n"
+    );
+    let deltas = stream::<Messages>(s).unwrap();
+    let args: String = deltas
+        .iter()
+        .filter_map(|d| match d {
+            Delta::ToolCallArgs { fragment, .. } => Some(fragment.clone()),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        serde_json::from_str::<serde_json::Value>(&args).is_ok(),
+        "{args}"
+    );
+}
+
+fn tool_args(deltas: &[Delta]) -> String {
+    deltas
+        .iter()
+        .filter_map(|d| match d {
+            Delta::ToolCallArgs { fragment, .. } => Some(fragment.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn messages_tool_input_given_only_at_start_arrives_when_the_block_stops() {
+    let start = concat!(
+        "data: {\"type\":\"message_start\",\"message\":{\"id\":\"m\"}}\n\n",
+        "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"t\",\"name\":\"f\",\"input\":{\"a\":1}}}\n\n",
+    );
+    let mut d = StreamDecoder::<Messages>::new(Limits::default());
+    let deltas = d.push(start.as_bytes()).unwrap();
+    assert_eq!(tool_args(&deltas), "");
+    let deltas = d
+        .push(b"data: {\"type\":\"content_block_stop\",\"index\":0}\n\n")
+        .unwrap();
+    assert_eq!(tool_args(&deltas), "{\"a\":1}");
+}
+
+#[test]
+fn messages_tool_input_of_a_block_left_open_arrives_before_the_stop() {
+    let s = concat!(
+        "data: {\"type\":\"message_start\",\"message\":{\"id\":\"m\"}}\n\n",
+        "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"t\",\"name\":\"f\",\"input\":{\"a\":1}}}\n\n",
+        "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\"}}\n\n",
+        "data: {\"type\":\"message_stop\"}\n\n",
+    );
+    let deltas = stream::<Messages>(s).unwrap();
+    assert_eq!(tool_args(&deltas), "{\"a\":1}");
+    let args = deltas
+        .iter()
+        .position(|d| matches!(d, Delta::ToolCallArgs { .. }))
+        .unwrap();
+    let stop = deltas
+        .iter()
+        .position(|d| matches!(d, Delta::Stop { .. }))
+        .unwrap();
+    assert!(args < stop, "{deltas:?}");
+}
+
+#[test]
+fn a_messages_thinking_block_with_an_empty_signature_has_none() {
+    let body = br#"{"content":[{"type":"thinking","thinking":"hmm","signature":""}]}"#;
+    let (conv, _) = Messages::parse_body(body, &Limits::default()).unwrap();
+    assert_eq!(
+        conv.turns[0].blocks[0],
+        Block::Reasoning {
+            text: "hmm".into(),
+            signature: None,
+            redacted: None,
+        }
+    );
+}
+
+#[test]
+fn null_lists_in_whole_replies_mean_empty() {
+    let limits = Limits::default();
+    let messages = br#"{"id":"m","content":null}"#;
+    let (conv, _) = Messages::parse_body(messages, &limits).unwrap();
+    assert!(conv.turns[0].blocks.is_empty());
+    let chat = br#"{"id":"c","choices":[{"index":0,"message":{"role":"assistant","content":"hi","tool_calls":null,"annotations":null}}]}"#;
+    let (conv, diags) = Chat::parse_body(chat, &limits).unwrap();
+    assert_eq!(conv.turns[0].blocks, [Block::text("hi")], "{diags:?}");
+}
+
+#[test]
+fn a_chat_chunk_with_null_annotations_is_accepted() {
+    let s = "data: {\"id\":\"c\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\",\"annotations\":null}}]}\n\n";
+    let deltas = stream::<Chat>(s).unwrap();
+    assert!(deltas
+        .iter()
+        .any(|d| matches!(d, Delta::Text { text } if text == "hi")));
+}
+
+#[test]
+fn a_chat_chunk_whose_error_is_a_string_is_an_error_with_that_message() {
+    let s = "data: {\"error\":\"boom\"}\n\n";
+    let deltas = stream::<Chat>(s).unwrap();
+    let message = deltas.iter().find_map(|d| match d {
+        Delta::Error { error } => Some(error.message.as_str()),
+        _ => None,
+    });
+    assert_eq!(message, Some("boom"));
+}
