@@ -28,7 +28,10 @@ Types every other crate agrees on. No process, network or file-system code.
 - `RamGate`: the memory gate trait, asked before a worker is started.
   `RamDenial`: required bytes, available bytes, a readable reason.
   `FixedGate`: a fixed-budget gate for tests and tools. The real gate is the
-  engine's.
+  engine's. `RamGate::reserve` admits a load and holds its memory until the
+  returned `Reservation` is dropped; its default only asks `admit`.
+  `ReservingGate` wraps any gate and counts loads still starting against
+  later admissions; share one across the supervisors of a machine.
 - `Clock`: a monotonic clock that can also wait. `SystemClock` for
   production, `ManualClock` for tests.
 
@@ -63,7 +66,10 @@ process and handles starts, stops, restarts and unloads one at a time.
 - **Memory gate.** Asked with the model file's size before every start: the
   first lazy start and every crash restart. A refusal carries required
   bytes, available bytes and a reason, and nothing is started. A refused
-  restart leaves the worker `Stopped`; the next request asks again.
+  restart leaves the worker `Stopped`; the next request asks again. The
+  supervisor asks through `reserve` and holds what was admitted until the
+  server is healthy or the launch ends, so with a `ReservingGate` two
+  starts at the same time are asked about together.
 - **Health.** A port check, then a protocol probe. Every 5 s while starting
   (bounded by the start timeout, 120 s), every 30 s after.
 - **Hung worker.** Two failed steady-state probes with the process alive:

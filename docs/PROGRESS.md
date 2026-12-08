@@ -77,7 +77,7 @@ Bugs first, in this order:
    `crates/llama/tests/races.rs`).
 2. #69: a stream error or a cut-off stream ends as a normal reply (ignored
    tests in `crates/provider/tests/stress.rs`).
-3. The other defects found on 8 December (#68, #70 to #80), and the
+3. The other defects found on 8 December (#70 to #80), and the
    catalogue entries #56 to #59.
 
 Then:

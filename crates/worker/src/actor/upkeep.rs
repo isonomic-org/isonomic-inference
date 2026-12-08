@@ -71,12 +71,15 @@ impl Actor {
         if !self.drain_while(Phase::Backoff) {
             return;
         }
-        if let Err(reason) = admitted {
-            push_log(&self.shared, format!("restart refused: {reason}"));
-            return self.fail_start(reason);
-        }
+        let reservation = match admitted {
+            Ok(reservation) => reservation,
+            Err(reason) => {
+                push_log(&self.shared, format!("restart refused: {reason}"));
+                return self.fail_start(reason);
+            }
+        };
         self.shared.restart_total.fetch_add(1, Ordering::SeqCst);
-        match launch(&self.shared) {
+        match launch(&self.shared, reservation) {
             Ok(launch) => self.started(launch, true),
             Err(err) => {
                 push_log(&self.shared, format!("respawn failed: {err}"));

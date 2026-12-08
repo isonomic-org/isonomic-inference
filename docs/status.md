@@ -4,6 +4,29 @@ What is actually built, newest first, with every deviation and deferral.
 The spec is [spec.md](spec.md). Entries up to and including #29 are in
 [status-archive.md](status-archive.md).
 
+## 2026-12-08 · Memory held for a start until its server is healthy
+
+Fixes #68.
+
+- `RamGate` gains `reserve(model_bytes) -> Result<Reservation, RamDenial>`
+  with a default that only calls `admit` and holds nothing, so an existing
+  gate, the engine's included, keeps working unchanged.
+- `ReservingGate` (`crates/inference-core/src/gate/reserving.rs`) wraps a
+  gate: each admission asks the wrapped gate about its own bytes plus
+  every reservation still held, one admission at a time. A refusal says
+  how much is held for models still starting.
+- The supervisor asks through `reserve` on every start and restart and
+  keeps the `Reservation` in the launch: released once the start probe
+  says healthy (the memory is then in use, and a gate that reads the
+  machine sees it), or when the launch ends or is stopped.
+- To get the effect, the engine wraps its gate in one `ReservingGate` and
+  hands it to every supervisor. Without that, behaviour is as before.
+- Tests: unit tests for reservations (including eight threads racing for a
+  budget of three), and `crates/llama/tests/gate.rs`: two supervisors
+  sharing a gate with room for one, and a stopped start giving its memory
+  back.
+- `gate.rs` became `gate/mod.rs` plus `gate/reserving.rs`.
+
 ## 2026-12-08 · One task owns each worker: P0 lifecycle fixes
 
 Fixes #84 (F1), #86 (F3), #85 (F2), #61, #62, #63, #64, #66, #67 and #83.

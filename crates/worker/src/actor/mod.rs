@@ -211,14 +211,15 @@ impl Actor {
             return;
         }
         self.waiters.retain(|w| !w.is_closed());
-        if let Err(err) = admitted {
-            return self.fail_start(err);
-        }
+        let reservation = match admitted {
+            Ok(reservation) => reservation,
+            Err(err) => return self.fail_start(err),
+        };
         if self.waiters.is_empty() {
             return self.go_idle();
         }
         self.publish(ServiceState::Starting);
-        match launch(&self.shared) {
+        match launch(&self.shared, reservation) {
             Ok(launch) => {
                 self.attempt = 0;
                 self.started(launch, false);
@@ -245,6 +246,9 @@ impl Actor {
             return;
         };
         if healthy {
+            // The model is loaded: its memory is in use now, and the gate
+            // sees it as such.
+            launch.reservation = None;
             let endpoint = launch.endpoint.clone();
             self.phase = Phase::Healthy;
             self.publish(ServiceState::Healthy);

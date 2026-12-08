@@ -160,7 +160,10 @@ mod tests {
                     s.spawn(move || gate.reserve(30).ok())
                 })
                 .collect();
-            handles.into_iter().filter_map(|h| h.join().unwrap()).collect()
+            handles
+                .into_iter()
+                .filter_map(|h| h.join().unwrap())
+                .collect()
         });
         assert_eq!(held.len(), 3);
         assert_eq!(gate.reserved_bytes(), 90);
