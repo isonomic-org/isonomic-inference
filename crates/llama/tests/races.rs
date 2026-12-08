@@ -20,7 +20,7 @@ use isonomic_inference_core::{RamDenial, RamGate};
 use isonomic_inference_testkit::{
     advance_while_waiting, process_gone, wait_until, Launches, COUNTING_STANDIN,
 };
-use isonomic_llama::ServiceState;
+use isonomic_llama::{LlamaError, ServiceState};
 
 const SECOND: Duration = Duration::from_secs(1);
 /// Longer than any test moves the clock.
@@ -59,15 +59,14 @@ async fn poll_once<F: Future + Unpin>(future: &mut F) -> Poll<F::Output> {
 }
 
 /// `stop` called while a start is between the memory gate and the launch.
-/// Once `stop` has returned, the worker must stay stopped: its exit is not
-/// a crash and it is not launched again.
+/// The stop wins: the start returns `Stopped` without launching, and the
+/// worker stays stopped: nothing is counted as a crash or launched again.
 ///
 /// The test runs on one thread and the gate itself takes the first step of
 /// the stop, so the order of events is fixed. When `stop` returns, the task
 /// that watched the worker has already decided what its exit was: a crash
 /// leaves a restart waiting on the clock for the backoff.
 #[tokio::test]
-#[ignore = "known defect: a stop that overlaps a start is undone and the worker is relaunched (#62)"]
 async fn a_stop_during_a_start_is_not_undone() {
     let rig = Rig::new().await;
     let launches = Launches::in_dir(rig.dir.path());
@@ -81,8 +80,12 @@ async fn a_stop_during_a_start_is_not_undone() {
         async move { sup.stop().await }
     }));
 
-    // The stop begins inside this start and waits for it to let go.
-    sup.ensure_running().await.unwrap();
+    // The stop begins inside this start and ends it.
+    let started = sup.ensure_running().await;
+    assert!(
+        matches!(started, Err(LlamaError::Stopped)),
+        "the start was not ended by the stop: {started:?}"
+    );
     let stop = gate.step.lock().unwrap().take();
     stop.expect("the stop to be waiting for the start").await;
     assert_eq!(sup.state(), ServiceState::Stopped);
@@ -107,15 +110,111 @@ async fn a_stop_during_a_start_is_not_undone() {
     );
     assert_eq!(
         launches.count(),
-        1,
-        "the worker was launched again after stop"
+        0,
+        "the worker was launched although the stop came first"
     );
     assert_eq!(sup.state(), ServiceState::Stopped);
 }
 
+/// A stop and then a second start, both asked while the first start is at
+/// the memory gate: the stop ends the first start, and the second start
+/// gets a launch of its own. One process in all, and it is the one tracked.
+#[tokio::test]
+async fn a_start_asked_after_a_stop_at_the_gate_gets_one_launch() {
+    let rig = Rig::new().await;
+    let launches = Launches::in_dir(rig.dir.path());
+    let mut config = rig.config(COUNTING_STANDIN);
+    config.steady_probe_interval = NEVER;
+    let gate = Arc::new(SteppingGate::default());
+    let sup = Arc::new(rig.supervisor_with_gate(config, gate.clone()));
+    let second = Arc::new(Mutex::new(None));
+    *gate.step.lock().unwrap() = Some(Box::pin({
+        let sup = Arc::clone(&sup);
+        let second = Arc::clone(&second);
+        async move {
+            let (_, started) = tokio::join!(sup.stop(), sup.ensure_running());
+            *second.lock().unwrap() = Some(started);
+        }
+    }));
+
+    let first = sup.ensure_running().await;
+    assert!(
+        matches!(first, Err(LlamaError::Stopped)),
+        "the first start was not ended by the stop: {first:?}"
+    );
+    let step = gate.step.lock().unwrap().take();
+    step.expect("the stop and second start to be waiting").await;
+    let started = second.lock().unwrap().take().expect("an answer");
+    let endpoint = started.expect("the second start to succeed");
+    wait_until("the launch to be recorded", || launches.count() == 1).await;
+    let pid = sup.pid().await.unwrap();
+    assert_eq!(launches.pids(), [pid], "more than one process was launched");
+    assert_eq!(sup.endpoint().await, Some(endpoint));
+    assert_eq!(sup.state(), ServiceState::Healthy);
+    sup.stop().await;
+    assert!(
+        launches.live().is_empty(),
+        "left running: {:?}",
+        launches.live()
+    );
+    // Every launch has recorded itself by now: still only the tracked one.
+    assert_eq!(launches.pids(), [pid], "more than one process was launched");
+}
+
+/// A stop during a crash backoff cancels the restart (#63): no worker is
+/// launched for it, and the next request's worker is the one the
+/// supervisor reports and stops.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_stop_during_a_crash_backoff_cancels_the_restart() {
+    let rig = Rig::new().await;
+    let launches = Launches::in_dir(rig.dir.path());
+    let mut config = rig.config(COUNTING_STANDIN);
+    config.steady_probe_interval = NEVER;
+    config.backoff = |_| SECOND;
+    let sup = Arc::new(rig.supervisor(config));
+    sup.ensure_running().await.unwrap();
+    wait_until("the launch to be recorded", || launches.count() == 1).await;
+    let first = sup.pid().await.unwrap();
+
+    kill_9(first);
+    wait_until("the crash backoff", || {
+        sup.state() == ServiceState::Starting && rig.clock.sleepers() >= 2
+    })
+    .await;
+    sup.stop().await;
+    assert_eq!(sup.state(), ServiceState::Stopped);
+    rig.clock.advance(SECOND * 2);
+    tokio::task::yield_now().await;
+    assert_eq!(
+        launches.count(),
+        1,
+        "the cancelled restart launched a worker"
+    );
+    assert_eq!(sup.restart_total(), 0);
+
+    let endpoint = sup.ensure_running().await.unwrap();
+    wait_until("the second launch to be recorded", || launches.count() == 2).await;
+    let second = sup.pid().await.unwrap();
+    assert_eq!(launches.live(), [second]);
+    assert_eq!(sup.endpoint().await, Some(endpoint));
+    sup.stop().await;
+    assert!(
+        launches.live().is_empty(),
+        "left running: {:?}",
+        launches.live()
+    );
+}
+
+fn kill_9(pid: u32) {
+    let killed = std::process::Command::new("/bin/kill")
+        .args(["-KILL", &pid.to_string()])
+        .status()
+        .unwrap();
+    assert!(killed.success());
+}
+
 /// After a caller abandons a first start, `stop` must still return.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "known defect: after a cancelled start, stop waits forever for a worker no one reaps (#61)"]
 async fn stop_returns_after_a_cancelled_start() {
     let rig = Rig::new().await;
     let launches = Launches::in_dir(rig.dir.path());

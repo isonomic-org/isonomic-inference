@@ -122,6 +122,13 @@ async fn a_crash_restart_asks_the_gate_and_a_refusal_stops_the_worker() {
     gate.closed.store(false, Ordering::SeqCst);
     sup.ensure_running().await.unwrap();
     assert_eq!(sup.state(), ServiceState::Healthy);
+    // Nothing of the refused restart lives on (#67): one steady probe waits
+    // on the clock, the new launch's own. Let every task reach its wait.
+    for _ in 0..100 {
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(clock.sleepers(), 1, "the ended launch left a task behind");
+    sup.stop().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

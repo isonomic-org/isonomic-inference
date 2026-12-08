@@ -50,11 +50,16 @@ Types every other crate agrees on. No process, network or file-system code.
 The lifecycle of one external program that serves one model, parameterized
 by a `WorkerSpec`: binary, arguments and health probe.
 
-State machine: `Stopped → Starting → Healthy`, and `Degraded` when the
-breaker trips.
+State machine: `Stopped → Starting → Healthy → Stopping → Stopped`, and
+`Degraded` when the breaker trips. One task per supervisor owns the
+process and handles starts, stops, restarts and unloads one at a time.
 
 - **Lazy start.** Nothing runs until the first request calls
-  `ensure_running`.
+  `ensure_running`. A request that arrives while a start or a crash
+  restart is under way joins it: one process, one gate check. A request
+  during a stop waits for it and gets the next start. A caller that gives
+  up waiting changes nothing; a first start that no caller waits for any
+  more is ended.
 - **Memory gate.** Asked with the model file's size before every start: the
   first lazy start and every crash restart. A refusal carries required
   bytes, available bytes and a reason, and nothing is started. A refused
@@ -69,9 +74,12 @@ breaker trips.
 - **Idle unload.** After the idle timeout with no activity the worker is
   stopped on purpose. This is not counted as a crash, and the next request
   starts it again. Activity (`touch`, and every streamed token) keeps the
-  model loaded.
+  model loaded, and so does every request in flight: it holds an
+  `ActivityGuard` from before its start until its reply ends.
 - **Stop.** SIGTERM to the process group, a 5 s grace, then SIGKILL. Returns
-  once the worker is gone.
+  once the worker is gone. A stop ends a start or a restart under way (its
+  callers get `WorkerError::Stopped`); overlapping stops all return
+  together, once the worker is gone. `pid` and `endpoint` never wait.
 
 How a worker is started:
 

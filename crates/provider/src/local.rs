@@ -15,7 +15,9 @@ use isonomic_inference_core::{
     Capability, ChatRequest, CostEstimate, EmbedRequest, Embeddings, ModelInfo, ModelMetadata,
     ProviderHealth, ProviderId, ReasoningChoice,
 };
-use isonomic_llama::{Endpoint, LlamaError, LlamaSupervisor, ServerMode, ServiceState};
+use isonomic_llama::{
+    ActivityGuard, Endpoint, LlamaError, LlamaSupervisor, ServerMode, ServiceState,
+};
 
 use crate::provider::{ChatStream, GatewayError, InferenceProvider};
 use crate::sse::{parse_sse_line, LineBuffer, SseEvent};
@@ -122,7 +124,12 @@ impl LocalLlama {
         )))
     }
 
-    async fn ensure_endpoint(&self) -> Result<Endpoint, GatewayError> {
+    /// The running server's endpoint, and a guard that keeps it loaded until
+    /// the request is done.
+    async fn ensure_endpoint(&self) -> Result<(Endpoint, ActivityGuard), GatewayError> {
+        // The guard comes first, so an idle unload cannot begin between the
+        // start and the request.
+        let activity = self.supervisor.activity();
         // Lazy start on first inference request; typed errors let a caller
         // render exactly what is wrong.
         let endpoint = self
@@ -131,7 +138,7 @@ impl LocalLlama {
             .await
             .map_err(|e| self.typed_error(e))?;
         self.supervisor.touch();
-        Ok(endpoint)
+        Ok((endpoint, activity))
     }
 
     /// Map supervisor errors to the typed gateway states.
@@ -194,7 +201,8 @@ impl InferenceProvider for LocalLlama {
 
     async fn health(&self) -> ProviderHealth {
         match self.supervisor.state() {
-            ServiceState::Stopped => ProviderHealth::Stopped,
+            // A worker being stopped takes no requests until the next start.
+            ServiceState::Stopped | ServiceState::Stopping => ProviderHealth::Stopped,
             ServiceState::Starting => ProviderHealth::Starting,
             ServiceState::Healthy => ProviderHealth::Healthy,
             ServiceState::Degraded => ProviderHealth::Degraded,
@@ -203,7 +211,7 @@ impl InferenceProvider for LocalLlama {
 
     async fn chat(&self, req: ChatRequest) -> Result<ChatStream, GatewayError> {
         self.require(Capability::Chat)?;
-        let endpoint = self.ensure_endpoint().await?;
+        let (endpoint, activity) = self.ensure_endpoint().await?;
         let mut body = self.request_body(serde_json::to_value(&req), &req.model, true)?;
         if let Some(choice) = self.reasoning_policy.resolve(req.reasoning) {
             // The server's chat template reads this per request, over the
@@ -220,6 +228,8 @@ impl InferenceProvider for LocalLlama {
 
         let supervisor = Arc::clone(&self.supervisor);
         let stream = try_stream! {
+            // In flight until the stream ends or is dropped.
+            let _activity = activity;
             let mut bytes = response.bytes_stream();
             let mut lines = LineBuffer::default();
             'outer: while let Some(chunk) = bytes.next().await {
@@ -242,7 +252,7 @@ impl InferenceProvider for LocalLlama {
 
     async fn embeddings(&self, req: EmbedRequest) -> Result<Embeddings, GatewayError> {
         self.require(Capability::Embeddings)?;
-        let endpoint = self.ensure_endpoint().await?;
+        let (endpoint, _activity) = self.ensure_endpoint().await?;
         let body = self.request_body(serde_json::to_value(&req), &req.model, false)?;
         let response = self
             .post(&endpoint, "/v1/embeddings")
