@@ -19,12 +19,13 @@ The spec is [spec.md](spec.md). Entries up to and including #29 are in
   crash-on-start loops through the breaker and `reset`, idle unload churn
   and steady load, 48 concurrent chat streams on one worker and one secret,
   streams dropped halfway. Each counts launches with the stand-in and
-  checks none is left alive. Ten consecutive runs passed. The mixed test
-  runs ten rounds of one `stop` against seven requests on a running
-  worker, so it never enters a stop that overlaps a start or another stop;
+  checks none is left alive. The whole set passed ten consecutive runs,
+  and the mixed test in its current form passed 80 runs in a row on a
+  busy machine. It runs ten rounds of one `stop` against seven requests
+  on a running worker, so it never enters a stop that overlaps a start or another stop;
   those are defects below, and its first form, with stops from several
   callers at once, failed on them from time to time.
-- **New defect, found by that test, no issue yet:** a `stop` that arrives
+- **New defect, found by that test (#83):** a `stop` that arrives
   while another `stop` is waiting for the worker to exit returns at once
   and reports `Stopped`. The next request then starts a second worker next
   to the first, and the first `stop` returns without ending its worker,

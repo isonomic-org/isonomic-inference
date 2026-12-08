@@ -173,7 +173,7 @@ async fn concurrent_requests_and_stops_never_leave_two_workers() {
 /// then start a second worker next to the first, and the first stop would
 /// return without ever ending its worker.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "known defect: a stop that overlaps another reports Stopped while the worker is alive; the next start leaves two workers and the first is never ended"]
+#[ignore = "known defect #83: a stop that overlaps another reports Stopped while the worker is alive; the next start leaves two workers and the first is never ended"]
 async fn overlapping_stops_never_leave_two_workers() {
     let rig = Rig::new().await;
     let launches = Launches::in_dir(rig.dir.path());
@@ -215,7 +215,9 @@ async fn overlapping_stops_never_leave_two_workers() {
     wait_until("the second launch to be recorded", || launches.count() == 2).await;
     let first_left_running = !process_gone(first);
 
-    // Leave nothing behind, whatever happened above.
+    // Leave nothing behind, whatever happened above. If the second stop
+    // returned early, the first is still parked on the test clock.
+    first_stop.abort();
     for pid in launches.pids() {
         if !process_gone(pid) {
             kill(pid);
