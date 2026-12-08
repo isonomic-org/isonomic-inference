@@ -7,6 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
+#[cfg(unix)]
 use crate::standin::{process_gone, read_lines};
 
 /// A stand-in that appends its process id to `launches.txt` in `{dir}`, one
@@ -17,7 +18,8 @@ exec /bin/sleep 3600\n";
 
 /// The launches recorded by [`COUNTING_STANDIN`] in one directory.
 ///
-/// Dropping it kills every recorded worker that is still running, so a test
+/// Dropping it kills every recorded process that is still a stand-in (each
+/// is checked again right before it is killed), so a test
 /// that fails halfway (or a supervisor that lost track of a worker) leaves
 /// no process behind. Declare it before the supervisor: the supervisor is
 /// then dropped first and this guard collects what it missed.
@@ -60,7 +62,12 @@ impl Launches {
 #[cfg(unix)]
 impl Drop for Launches {
     fn drop(&mut self) {
-        for pid in self.live() {
+        for pid in self.pids() {
+            // Checked per process, immediately before the signal: an id that
+            // was recycled since the launch must never be killed.
+            if !is_standin(pid) {
+                continue;
+            }
             let _ = std::process::Command::new("/bin/kill")
                 .args(["-KILL", &pid.to_string()])
                 .stdout(std::process::Stdio::null())
