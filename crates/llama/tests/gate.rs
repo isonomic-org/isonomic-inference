@@ -8,10 +8,11 @@
 mod common;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use common::{wait_for_state, Rig, SLEEPER};
 use isonomic_inference_core::{FixedGate, RamGate, ReservingGate};
-use isonomic_inference_testkit::{pump_until, wait_until};
+use isonomic_inference_testkit::{pump_until, wait_until, DeadPort};
 use isonomic_llama::{LlamaError, ServiceState};
 
 /// The stand-in model file is 4 bytes: room for one, not for two.
@@ -84,4 +85,34 @@ async fn a_start_that_ends_before_it_is_healthy_gives_its_memory_back() {
     assert!(matches!(start.await.unwrap(), Err(LlamaError::Stopped)));
     assert_eq!(gate.reserved_bytes(), 0);
     assert!(gate.admit(4).is_ok());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_that_times_out_gives_its_memory_back() {
+    let rig = Rig::new().await;
+    let gate = Arc::new(ReservingGate::new(Arc::new(FixedGate::with_available(
+        ROOM_FOR_ONE,
+    ))));
+    let mut config = rig.config(SLEEPER);
+    let dead = DeadPort::new();
+    config.port = Some(dead.port());
+    config.start_timeout = Duration::from_secs(10);
+    let sup = Arc::new(rig.supervisor_with_gate(config, gate.clone()));
+    let start = tokio::spawn({
+        let sup = sup.clone();
+        async move { sup.ensure_running().await }
+    });
+    wait_until("the start to be admitted", || gate.reserved_bytes() == 4).await;
+    pump_until(
+        "the start to time out",
+        &rig.clock,
+        Duration::from_secs(1),
+        || start.is_finished(),
+    )
+    .await;
+    assert!(matches!(
+        start.await.unwrap(),
+        Err(LlamaError::StartTimeout(_))
+    ));
+    assert_eq!(gate.reserved_bytes(), 0);
 }

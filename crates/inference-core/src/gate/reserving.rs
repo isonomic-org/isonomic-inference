@@ -4,7 +4,7 @@
 //! Memory held for loads that were admitted but are not resident yet.
 
 use std::fmt;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use super::{RamDenial, RamGate};
 
@@ -51,6 +51,14 @@ impl fmt::Debug for Reservation {
 ///
 /// Each admission asks the wrapped gate about its own bytes plus every
 /// reservation still held. Admissions are made one at a time.
+///
+/// The wrapped gate must read the machine's free memory as it is now: a
+/// reservation is released once its model is resident, and from then on
+/// only the wrapped gate accounts for it (a fixed budget such as
+/// [`FixedGate`](super::FixedGate) would forget it). While a model loads,
+/// the memory it already uses is counted twice, which errs on the side of
+/// refusing. The wrapped gate is asked under the wrapper's lock: it must
+/// answer quickly and must not call back into the wrapper.
 pub struct ReservingGate {
     inner: Arc<dyn RamGate>,
     reserved: Arc<Mutex<u64>>,
@@ -66,7 +74,7 @@ impl ReservingGate {
 
     /// Bytes held by reservations not yet released.
     pub fn reserved_bytes(&self) -> u64 {
-        *self.reserved.lock().expect("reservations lock")
+        *lock(&self.reserved)
     }
 
     fn ask(&self, model_bytes: u64, held: u64) -> Result<(), RamDenial> {
@@ -91,15 +99,22 @@ impl RamGate for ReservingGate {
     }
 
     fn reserve(&self, model_bytes: u64) -> Result<Reservation, RamDenial> {
-        let mut reserved = self.reserved.lock().expect("reservations lock");
+        let mut reserved = lock(&self.reserved);
         self.ask(model_bytes, *reserved)?;
         *reserved = reserved.saturating_add(model_bytes);
         let shared = Arc::clone(&self.reserved);
         Ok(Reservation::on_release(move || {
-            let mut reserved = shared.lock().expect("reservations lock");
+            let mut reserved = lock(&shared);
             *reserved = reserved.saturating_sub(model_bytes);
         }))
     }
+}
+
+/// The count is one number, never left half-updated, so a panic elsewhere
+/// while the lock was held leaves it usable: a release in `Drop` never
+/// panics.
+fn lock(reserved: &Mutex<u64>) -> MutexGuard<'_, u64> {
+    reserved.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl fmt::Debug for ReservingGate {
@@ -148,6 +163,27 @@ mod tests {
         assert!(plain.reserve(100).is_ok());
         drop(held);
         assert!(plain.reserve(101).is_err());
+    }
+
+    #[test]
+    fn a_gate_that_panicked_still_releases() {
+        struct Panicking;
+        impl RamGate for Panicking {
+            fn admit(&self, model_bytes: u64) -> Result<(), RamDenial> {
+                assert!(model_bytes < 50, "a gate that panics");
+                Ok(())
+            }
+        }
+        let gate = Arc::new(ReservingGate::new(Arc::new(Panicking)));
+        let held = gate.reserve(10).unwrap();
+        let panicked = std::thread::spawn({
+            let gate = Arc::clone(&gate);
+            move || gate.reserve(60).map(drop)
+        })
+        .join();
+        assert!(panicked.is_err());
+        drop(held);
+        assert_eq!(gate.reserved_bytes(), 0);
     }
 
     #[test]
