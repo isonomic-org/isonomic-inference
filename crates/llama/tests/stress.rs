@@ -10,14 +10,17 @@
 
 mod common;
 
+use std::future::Future;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::task::Poll;
 use std::time::Duration;
 
 use common::{wait_for_state, Rig};
 use isonomic_inference_core::{RamDenial, RamGate};
 use isonomic_inference_testkit::{
-    process_gone, pump_until, wait_for_sleepers, wait_until, Launches, COUNTING_STANDIN,
+    advance_while_waiting, process_gone, pump_until, wait_for_sleepers, wait_until, Launches,
+    COUNTING_STANDIN,
 };
 use isonomic_llama::{LlamaError, ServiceState};
 
@@ -361,19 +364,23 @@ async fn stop_interrupts_a_first_start() {
     });
     wait_until("the launch to be recorded", || launches.count() == 1).await;
     let pid = launches.pids()[0];
-    let stop = tokio::spawn({
+    // The first step of the stop runs here, so it is known to have begun
+    // before the clock moves.
+    let mut stop = Box::pin({
         let sup = Arc::clone(&sup);
         async move { sup.stop().await }
     });
-    // Ten seconds of clock time: twice the stop grace, far from the deadline.
-    for _ in 0..100 {
-        if stop.is_finished() {
-            break;
-        }
-        rig.clock.advance(Duration::from_millis(100));
-        tokio::time::sleep(Duration::from_millis(2)).await;
-    }
-    let finished = stop.is_finished();
+    let first = std::future::poll_fn(|cx| Poll::Ready(stop.as_mut().poll(cx))).await;
+    let stop = first.is_pending().then(|| tokio::spawn(stop));
+    // Up to twenty seconds on the clock: the start may need one probe
+    // interval to notice and the stop its grace, far from the start
+    // deadline. The clock moves only while a task waits on it.
+    let step = Duration::from_millis(100);
+    let budget = Duration::from_secs(20);
+    let finished = advance_while_waiting(&rig.clock, 0, step, budget, || {
+        stop.as_ref().is_none_or(|stop| stop.is_finished())
+    })
+    .await;
     rig.server.set_hung(false);
     // Let the start finish either way so nothing is left behind.
     pump_until("the start to end", &rig.clock, SECOND, || {

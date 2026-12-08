@@ -12,7 +12,8 @@ use std::time::Duration;
 use futures_util::StreamExt;
 use isonomic_inference_core::{FixedGate, ManualClock};
 use isonomic_inference_testkit::{
-    pump_until, wait_until, write_model, write_script, FakeModelServer, Launches, COUNTING_STANDIN,
+    pump_until, wait_for_sleepers, wait_until, write_model, write_script, FakeModelServer,
+    Launches, COUNTING_STANDIN,
 };
 use isonomic_llama::{LlamaConfig, LlamaSupervisor, ServerMode, ServiceState};
 use isonomic_provider::{ChatMessage, ChatRequest, EmbedRequest, InferenceProvider, LocalLlama};
@@ -136,14 +137,29 @@ async fn an_open_stream_keeps_the_worker_loaded() {
     let mut stream = provider.chat(hello()).await.unwrap();
     assert_eq!(stream.next().await.unwrap().unwrap().delta, "Hello");
     // The model is busy for three idle timeouts without sending a token.
-    for _ in 0..18 {
-        clock.advance(Duration::from_secs(10));
-        tokio::time::sleep(Duration::from_millis(5)).await;
+    // Two sleeps wait on the clock while the worker is loaded: the steady
+    // probe, parked, and the idle check. Each round moves the clock by one
+    // idle check and waits until that check has either gone back to sleep
+    // or begun to unload the worker.
+    let supervisor = provider.supervisor();
+    let mut unloaded = false;
+    for _ in 0..6 {
+        wait_for_sleepers(&clock, 2).await;
+        clock.advance(Duration::from_secs(30));
+        wait_until("the idle check to run", || {
+            clock.sleepers() >= 2 || supervisor.state() != ServiceState::Healthy
+        })
+        .await;
+        // An unload gives up the worker's pid before it waits on anything.
+        if supervisor.state() != ServiceState::Healthy || supervisor.pid().await.is_none() {
+            unloaded = true;
+            break;
+        }
     }
-    let state = provider.supervisor().state();
+    let state = supervisor.state();
     server.release_stream();
     while stream.next().await.is_some() {}
-    assert_eq!(state, ServiceState::Healthy, "unloaded mid-request");
+    assert!(!unloaded, "unloaded mid-request; the state was {state:?}");
     assert_eq!(launches.count(), 1);
 }
 
@@ -158,10 +174,26 @@ async fn scripted_server(reply: &'static str) -> u16 {
                 return;
             };
             tokio::spawn(async move {
+                // Read the whole request: the head, then as many body
+                // bytes as its Content-Length announces.
                 let mut buf = Vec::new();
                 let mut tmp = [0u8; 4096];
-                // Read the head and whatever body arrives with it.
-                while !buf.windows(4).any(|w| w == b"\r\n\r\n") {
+                let body_start = loop {
+                    if let Some(at) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                        break at + 4;
+                    }
+                    match sock.read(&mut tmp).await {
+                        Ok(0) | Err(_) => return,
+                        Ok(n) => buf.extend_from_slice(&tmp[..n]),
+                    }
+                };
+                let head = String::from_utf8_lossy(&buf[..body_start]).to_ascii_lowercase();
+                let body_len = head
+                    .lines()
+                    .find_map(|line| line.strip_prefix("content-length:"))
+                    .and_then(|value| value.trim().parse::<usize>().ok())
+                    .unwrap_or(0);
+                while buf.len() < body_start + body_len {
                     match sock.read(&mut tmp).await {
                         Ok(0) | Err(_) => return,
                         Ok(n) => buf.extend_from_slice(&tmp[..n]),
@@ -170,8 +202,6 @@ async fn scripted_server(reply: &'static str) -> u16 {
                 let answer = if buf.starts_with(b"GET /health") {
                     "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"
                 } else {
-                    // Give the body time to arrive before closing.
-                    tokio::time::sleep(Duration::from_millis(20)).await;
                     reply
                 };
                 let _ = sock.write_all(answer.as_bytes()).await;

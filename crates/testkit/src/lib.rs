@@ -20,4 +20,4 @@ pub use launches::Launches;
 pub use launches::COUNTING_STANDIN;
 pub use port::DeadPort;
 pub use standin::{process_gone, read_lines, write_model, write_script, RECORDING_STANDIN};
-pub use wait::{pump_until, wait_for_sleepers, wait_until};
+pub use wait::{advance_while_waiting, pump_until, wait_for_sleepers, wait_until};

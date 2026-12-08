@@ -45,3 +45,38 @@ pub async fn pump_until(
         tokio::time::sleep(POLL).await;
     }
 }
+
+/// Advance `clock` by `step` until `done` holds, moving it by at most
+/// `budget` in all. The clock moves only while more than `parked` sleeps
+/// wait on it (`parked` counts the sleeps that never end, such as a steady
+/// probe set far in the future). While nothing waits on the clock, this
+/// waits for the tasks and the operating system instead, so how fast the
+/// machine is does not use up the budget. Returns whether `done` held; it
+/// did not if the budget ran out, or if nothing finished and nothing came to
+/// wait on the clock within the safety limit.
+pub async fn advance_while_waiting(
+    clock: &ManualClock,
+    parked: usize,
+    step: Duration,
+    budget: Duration,
+    mut done: impl FnMut() -> bool,
+) -> bool {
+    let mut moved = Duration::ZERO;
+    let mut give_up = Instant::now() + SAFETY_LIMIT;
+    loop {
+        if done() {
+            return true;
+        }
+        if clock.sleepers() > parked {
+            if moved >= budget {
+                return false;
+            }
+            clock.advance(step);
+            moved += step;
+            give_up = Instant::now() + SAFETY_LIMIT;
+        } else if Instant::now() >= give_up {
+            return false;
+        }
+        tokio::time::sleep(POLL).await;
+    }
+}

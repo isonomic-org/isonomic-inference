@@ -9,43 +9,44 @@
 mod common;
 
 use std::future::Future;
-use std::sync::{mpsc, Arc, Mutex};
-use std::task::Poll;
+use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
 use common::Rig;
 use isonomic_inference_core::{RamDenial, RamGate};
-use isonomic_inference_testkit::{process_gone, wait_until, Launches, COUNTING_STANDIN};
+use isonomic_inference_testkit::{
+    advance_while_waiting, process_gone, wait_until, Launches, COUNTING_STANDIN,
+};
 use isonomic_llama::ServiceState;
 
 const SECOND: Duration = Duration::from_secs(1);
 /// Longer than any test moves the clock.
 const NEVER: Duration = Duration::from_secs(100 * 24 * 3600);
 
-/// A gate whose first answer waits until the test releases it.
-struct HeldGate {
-    entered: Mutex<Option<mpsc::Sender<()>>>,
-    release: Mutex<Option<mpsc::Receiver<()>>>,
+/// A future the gate runs one step of.
+type Step = Pin<Box<dyn Future<Output = ()> + Send>>;
+
+/// A gate that, the first time it is asked, runs the first step of the
+/// future the test left in it. A `stop` left here begins at the exact point
+/// where the start has passed the gate and has not launched the worker yet.
+#[derive(Default)]
+struct SteppingGate {
+    step: Mutex<Option<Step>>,
+    asked: AtomicBool,
 }
 
-impl HeldGate {
-    fn new() -> (Arc<Self>, mpsc::Receiver<()>, mpsc::Sender<()>) {
-        let (entered_tx, entered_rx) = mpsc::channel();
-        let (release_tx, release_rx) = mpsc::channel();
-        let gate = Arc::new(Self {
-            entered: Mutex::new(Some(entered_tx)),
-            release: Mutex::new(Some(release_rx)),
-        });
-        (gate, entered_rx, release_tx)
-    }
-}
-
-impl RamGate for HeldGate {
+impl RamGate for SteppingGate {
     fn admit(&self, _model_bytes: u64) -> Result<(), RamDenial> {
-        if let Some(entered) = self.entered.lock().unwrap().take() {
-            let _ = entered.send(());
-            if let Some(release) = self.release.lock().unwrap().take() {
-                let _ = release.recv_timeout(Duration::from_secs(30));
+        if !self.asked.swap(true, Ordering::SeqCst) {
+            let mut step = self.step.lock().unwrap();
+            if let Some(future) = step.as_mut() {
+                let mut cx = Context::from_waker(Waker::noop());
+                if future.as_mut().poll(&mut cx).is_ready() {
+                    *step = None;
+                }
             }
         }
         Ok(())
@@ -54,13 +55,18 @@ impl RamGate for HeldGate {
 
 /// Poll `future` once, so it runs up to its first wait.
 async fn poll_once<F: Future + Unpin>(future: &mut F) -> Poll<F::Output> {
-    std::future::poll_fn(|cx| Poll::Ready(std::pin::Pin::new(&mut *future).poll(cx))).await
+    std::future::poll_fn(|cx| Poll::Ready(Pin::new(&mut *future).poll(cx))).await
 }
 
-/// `stop` called while a start is asking the memory gate. Once `stop` has
-/// returned, the worker must stay stopped: its exit is not a crash and it
-/// is not launched again.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+/// `stop` called while a start is between the memory gate and the launch.
+/// Once `stop` has returned, the worker must stay stopped: its exit is not
+/// a crash and it is not launched again.
+///
+/// The test runs on one thread and the gate itself takes the first step of
+/// the stop, so the order of events is fixed. When `stop` returns, the task
+/// that watched the worker has already decided what its exit was: a crash
+/// leaves a restart waiting on the clock for the backoff.
+#[tokio::test]
 #[ignore = "known defect: a stop that overlaps a start is undone and the worker is relaunched (#62)"]
 async fn a_stop_during_a_start_is_not_undone() {
     let rig = Rig::new().await;
@@ -68,38 +74,32 @@ async fn a_stop_during_a_start_is_not_undone() {
     let mut config = rig.config(COUNTING_STANDIN);
     config.steady_probe_interval = NEVER;
     config.backoff = |_| SECOND;
-    let (gate, entered, release) = HeldGate::new();
-    let sup = Arc::new(rig.supervisor_with_gate(config, gate));
-
-    let start = tokio::spawn({
-        let sup = Arc::clone(&sup);
-        async move { sup.ensure_running().await }
-    });
-    tokio::task::spawn_blocking(move || entered.recv_timeout(Duration::from_secs(30)))
-        .await
-        .unwrap()
-        .expect("the start to reach the gate");
-
-    // The stop begins (it waits for the start to let go of the lock).
-    let mut stop = Box::pin({
+    let gate = Arc::new(SteppingGate::default());
+    let sup = Arc::new(rig.supervisor_with_gate(config, gate.clone()));
+    *gate.step.lock().unwrap() = Some(Box::pin({
         let sup = Arc::clone(&sup);
         async move { sup.stop().await }
-    });
-    assert!(poll_once(&mut stop).await.is_pending());
-    release.send(()).unwrap();
-    start.await.unwrap().unwrap();
-    stop.await;
+    }));
+
+    // The stop begins inside this start and waits for it to let go.
+    sup.ensure_running().await.unwrap();
+    let stop = gate.step.lock().unwrap().take();
+    stop.expect("the stop to be waiting for the start").await;
     assert_eq!(sup.state(), ServiceState::Stopped);
     wait_until("the stopped worker to be gone", || {
         launches.live().is_empty()
     })
     .await;
 
-    // Give a wrongly counted crash every chance to restart the worker.
-    for _ in 0..5 {
-        rig.clock.advance(SECOND);
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
+    // A restart, if one was scheduled, is a sleep that ends with the
+    // backoff. Nothing else waits on the clock for so short a time.
+    let waiting = rig.clock.sleepers();
+    rig.clock.advance(SECOND);
+    assert_eq!(
+        rig.clock.sleepers(),
+        waiting,
+        "the deliberate stop was taken for a crash: a restart was scheduled"
+    );
     assert_eq!(
         sup.restart_total(),
         0,
@@ -135,19 +135,20 @@ async fn stop_returns_after_a_cancelled_start() {
     wait_until("the abandoned worker to be gone", || process_gone(pid)).await;
     rig.server.set_hung(false);
 
-    let stop = tokio::spawn({
+    // The first step of the stop runs here, so it is known to have begun.
+    let mut stop = Box::pin({
         let sup = Arc::clone(&sup);
         async move { sup.stop().await }
     });
-    // Twenty seconds of clock time: four times the stop grace.
-    for _ in 0..200 {
-        if stop.is_finished() {
-            break;
-        }
-        rig.clock.advance(Duration::from_millis(100));
-        tokio::time::sleep(Duration::from_millis(2)).await;
-    }
-    let finished = stop.is_finished();
+    let stop = match poll_once(&mut stop).await {
+        Poll::Ready(()) => return,
+        Poll::Pending => tokio::spawn(stop),
+    };
+    // Up to twenty seconds on the clock, four times the stop grace. The
+    // clock moves only while the stop waits on it.
+    let step = Duration::from_millis(100);
+    let budget = Duration::from_secs(20);
+    let finished = advance_while_waiting(&rig.clock, 0, step, budget, || stop.is_finished()).await;
     stop.abort();
     assert!(finished, "stop never returned");
 }

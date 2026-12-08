@@ -65,6 +65,11 @@ criteria, Files in scope and Out of scope.
   F1 to F23 in `docs/architecture-backlog*.md`. Issues are still to
   be opened, one per feature, label `feature`, F1 to F3 first.
 
+- Status docs: `docs/status.md` holds the entries after #29; older ones
+  are in `docs/status-archive.md` (split on 8 Dec to stay under the size
+  limit). The ignored repros wait on the test clock only
+  (`advance_while_waiting` in the testkit); none depends on real time.
+
 ## Next issues
 
 P0 first, in this order, before anything else:
