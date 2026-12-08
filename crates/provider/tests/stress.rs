@@ -214,7 +214,6 @@ async fn scripted_server(reply: &'static str) -> u16 {
 /// The server dies after the first token: no finish reason, no `[DONE]`.
 /// The caller must see an error, not a reply that looks complete.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "known defect: a stream cut off before [DONE] ends as if it were complete (#69)"]
 async fn a_stream_cut_off_before_done_is_an_error() {
     let dir = tempfile::tempdir().unwrap();
     let reply = concat!(
@@ -303,7 +302,6 @@ async fn a_request_after_an_idle_unload_under_load_starts_a_fresh_worker() {
 /// The server reports a failure inside the stream (the way the model server
 /// does when generation fails part-way). The caller must see an error.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "known defect: an error event inside the stream is dropped or read as an empty chunk (#69)"]
 async fn an_error_event_inside_the_stream_is_an_error() {
     let dir = tempfile::tempdir().unwrap();
     let reply = concat!(

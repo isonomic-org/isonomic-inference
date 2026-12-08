@@ -21,6 +21,13 @@ pub(crate) fn parse_sse_line(line: &str) -> Result<SseEvent, GatewayError> {
     if line.is_empty() || line.starts_with(':') {
         return Ok(SseEvent::Ignore);
     }
+    // Some servers report a failure on a line of its own.
+    if let Some(message) = line.strip_prefix("error:") {
+        return Err(GatewayError::Protocol(format!(
+            "the server reported an error in the stream: {}",
+            message.trim()
+        )));
+    }
     let Some(data) = line.strip_prefix("data:") else {
         return Ok(SseEvent::Ignore);
     };
@@ -30,6 +37,17 @@ pub(crate) fn parse_sse_line(line: &str) -> Result<SseEvent, GatewayError> {
     }
     let value: serde_json::Value = serde_json::from_str(data)
         .map_err(|e| GatewayError::Protocol(format!("bad SSE json: {e}")))?;
+    // A failure part-way through generation arrives as an event with an
+    // `error` object and no choices.
+    if let Some(error) = value.get("error").filter(|e| !e.is_null()) {
+        let message = error["message"]
+            .as_str()
+            .map(str::to_string)
+            .unwrap_or_else(|| error.to_string());
+        return Err(GatewayError::Protocol(format!(
+            "the server reported an error in the stream: {message}"
+        )));
+    }
     let delta = value["choices"][0]["delta"]["content"]
         .as_str()
         .unwrap_or_default()
@@ -100,28 +118,79 @@ fn parse_tool_call_deltas(calls: &serde_json::Value) -> Result<Vec<ToolCallDelta
 
 /// Splits a byte stream into complete lines. Bytes are only decoded once a
 /// whole line has arrived, so a character split across two network reads is
-/// never corrupted.
+/// never corrupted. A line ends at LF, CRLF or a bare CR, as event streams
+/// allow.
 #[derive(Debug, Default)]
 pub(crate) struct LineBuffer {
     pending: Vec<u8>,
+    /// The last line ended at a CR: an LF that comes next belongs to it.
+    after_cr: bool,
 }
 
 impl LineBuffer {
-    /// Add bytes; returns every line they completed, without the newline.
+    /// Add bytes; returns every line they completed, without its ending.
     pub(crate) fn push(&mut self, bytes: &[u8]) -> Vec<String> {
-        self.pending.extend_from_slice(bytes);
         let mut lines = Vec::new();
-        while let Some(pos) = self.pending.iter().position(|b| *b == b'\n') {
-            let line: Vec<u8> = self.pending.drain(..=pos).collect();
-            lines.push(String::from_utf8_lossy(&line[..pos]).into_owned());
+        for &byte in bytes {
+            let after_cr = std::mem::take(&mut self.after_cr);
+            match byte {
+                b'\n' if after_cr => {}
+                b'\n' => lines.push(self.take_line()),
+                b'\r' => {
+                    lines.push(self.take_line());
+                    self.after_cr = true;
+                }
+                _ => self.pending.push(byte),
+            }
         }
         lines
+    }
+
+    /// The end of the stream: the last line, if it had no line ending.
+    pub(crate) fn finish(&mut self) -> Option<String> {
+        self.after_cr = false;
+        (!self.pending.is_empty()).then(|| self.take_line())
+    }
+
+    fn take_line(&mut self) -> String {
+        let line = std::mem::take(&mut self.pending);
+        String::from_utf8_lossy(&line).into_owned()
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_line_ending_ends_a_line_and_the_last_line_is_kept() {
+        let mut buf = LineBuffer::default();
+        assert_eq!(buf.push(b"a\r\nb\rc\n"), ["a", "b", "c"]);
+        // A CRLF split across two reads is one line ending.
+        assert_eq!(buf.push(b"d\r"), ["d"]);
+        assert_eq!(buf.push(b"\ne"), Vec::<String>::new());
+        assert_eq!(buf.finish().as_deref(), Some("e"));
+        assert_eq!(buf.finish(), None);
+        assert_eq!(buf.push(b"\r\r"), ["", ""]);
+    }
+
+    #[test]
+    fn an_error_in_the_stream_is_an_error() {
+        let event = r#"data: {"error":{"code":500,"message":"generation failed"}}"#;
+        match parse_sse_line(event) {
+            Err(GatewayError::Protocol(m)) => assert!(m.contains("generation failed"), "{m}"),
+            other => panic!("expected an error, got {other:?}"),
+        }
+        assert!(matches!(
+            parse_sse_line("error: out of memory"),
+            Err(GatewayError::Protocol(m)) if m.contains("out of memory")
+        ));
+        // A null error field is not an error.
+        assert!(matches!(
+            parse_sse_line(r#"data: {"error":null,"choices":[{"delta":{"content":"x"}}]}"#),
+            Ok(SseEvent::Chunk(_))
+        ));
+    }
 
     #[test]
     fn lines_are_emitted_as_they_complete() {

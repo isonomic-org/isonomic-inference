@@ -4,6 +4,26 @@ What is actually built, newest first, with every deviation and deferral.
 The spec is [spec.md](spec.md). Entries up to and including #29 are in
 [status-archive.md](status-archive.md).
 
+## 2026-12-08 · A failed or cut-off chat stream ends with an error
+
+Fixes #69.
+
+- `parse_sse_line` (`crates/provider/src/sse.rs`) turns an event with an
+  `error` object, and a line starting `error:`, into
+  `GatewayError::Protocol` with the server's message. A null `error` field
+  is not an error.
+- `LocalLlama::chat` ends the stream with `GatewayError::Protocol` when the
+  body ends without `[DONE]`, so a reply cut short no longer looks
+  complete.
+- `LineBuffer` ends a line at LF, CRLF or a bare CR (a CRLF split across
+  two reads is one ending), and `finish` hands back a last line that had
+  no ending.
+- Deviation: both failures use the existing `Protocol` variant. Separate
+  typed variants belong to F6, which changes the frozen `GatewayError` and
+  waits for a decision.
+- The two repros in `crates/provider/tests/stress.rs` are no longer
+  ignored; unit tests cover the line endings and both error forms.
+
 ## 2026-12-08 · One task owns each worker: P0 lifecycle fixes
 
 Fixes #84 (F1), #86 (F3), #85 (F2), #61, #62, #63, #64, #66, #67 and #83.
