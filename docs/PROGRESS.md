@@ -73,9 +73,7 @@ criteria, Files in scope and Out of scope.
 
 Bugs first, in this order:
 
-1. #65: a log line that is not UTF-8 ends log capture (ignored test in
-   `crates/llama/tests/races.rs`).
-2. The other defects found on 8 December (#68, #70 to #80), and the
+1. The other defects found on 8 December (#68, #70 to #80), and the
    catalogue entries #56 to #59.
 
 Then:
