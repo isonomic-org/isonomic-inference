@@ -9,14 +9,15 @@ use std::sync::Arc;
 use isonomic_inference_core::timeout;
 use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
 
-/// The longest log line kept, in bytes. The rest of a longer line is read
-/// and dropped.
-pub(crate) const MAX_LOG_LINE: usize = 4096;
 use tokio::process::Child;
 
 use crate::process::{self, Guardian};
 use crate::spec::{SecretMode, WorkerError};
 use crate::supervisor::{push_log, Endpoint, Shared};
+
+/// The longest log line kept, in bytes before decoding. The rest of a longer
+/// line is read and dropped.
+const MAX_LOG_LINE: usize = 4096;
 
 /// One launch of the worker.
 pub(crate) struct Launch {
@@ -103,8 +104,8 @@ where
     });
 }
 
-/// The next line, without its line ending, decoded lossily and cut to
-/// [`MAX_LOG_LINE`] bytes. `None` at the end of the stream or on a read
+/// The next line, without its line ending, cut to [`MAX_LOG_LINE`] bytes and
+/// then decoded lossily (a character cut in two becomes U+FFFD). `None` at the end of the stream or on a read
 /// error.
 pub(crate) async fn read_log_line<R>(reader: &mut BufReader<R>) -> Option<String>
 where
@@ -115,6 +116,8 @@ where
     loop {
         let buf = match reader.fill_buf().await {
             Ok(buf) => buf,
+            // A read error on a pipe does not clear by retrying; stopping
+            // here avoids spinning on it.
             Err(_) => return None,
         };
         if buf.is_empty() {
