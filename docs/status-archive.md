@@ -82,9 +82,6 @@ Not done: no real-model tool-call run yet, and the local
 provider still parses the stream itself rather than through the protocol
 crate.
 
-Older entries: [status-archive.md](status-archive.md), then the Milestone 0
-build in [status-milestone-0.md](status-milestone-0.md).
-
 ## Cargo.lock committed (#29)
 
 - `Cargo.lock` is committed and no longer ignored, so builds are

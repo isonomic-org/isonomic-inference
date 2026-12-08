@@ -183,15 +183,17 @@ format wait.
 - **Stream edges**: a leading byte-order mark is skipped; after the end (the
   closing frame or an in-stream error) a repeated closing frame is accepted
   and any other event is an error, in every format (in responses the
-  closing events and a trailing `[DONE]`).
+  closing events and a trailing `[DONE]`; an `error` event after the end
+  is refused, as in the other formats).
 - **Shapes compatible servers send** (`tests/wire_tolerance*.rs`): an
   explicit `null` in an optional field means the field is absent, in all
   three formats; a chat chunk's `error` counts only when it is an object or
   a message string. In messages, a tool result whose content is a string is
   one text block, a thinking block may come without a signature, and tool
-  input given at a block's start is replaced by streamed fragments when
-  they follow (otherwise it arrives when the block closes), so the
-  arguments are always one JSON value. Every error type the chat encoder
+  input given at a block's start is replaced by streamed non-empty
+  fragments when they follow (otherwise it arrives when the block closes,
+  or before the stop for a block left open), so the arguments are always
+  one JSON value. Every error type the chat encoder
   writes decodes to the same kind with no HTTP status.
 - **Dependencies**: a CI job checks the crate's dependency closure against
   `crates/protocol/deps-allow.txt`.

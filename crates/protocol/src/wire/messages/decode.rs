@@ -68,7 +68,8 @@ enum Open {
     Other,
 }
 
-/// Holds only the open content blocks, so memory is bounded by the limits.
+/// Holds only the open content blocks, and the input a tool block's start
+/// carried (one event's worth each), so memory is bounded by the limits.
 pub struct MessagesDecoder {
     limits: Limits,
     open: BTreeMap<usize, Open>,
@@ -135,11 +136,18 @@ impl MessagesDecoder {
         Ok(deltas)
     }
 
-    /// Close every open block, giving any input held back.
-    fn close_all(&mut self) -> Vec<Delta> {
-        std::mem::take(&mut self.open)
-            .into_values()
-            .filter_map(given_input)
+    /// Give the input held back for every open tool block; the blocks stay
+    /// open.
+    fn release_held(&mut self) -> Vec<Delta> {
+        self.open
+            .values_mut()
+            .filter_map(|open| match open {
+                Open::Tool(index, given) => given.take().map(|fragment| Delta::ToolCallArgs {
+                    index: *index,
+                    fragment,
+                }),
+                _ => None,
+            })
             .collect()
     }
 
@@ -161,11 +169,14 @@ impl MessagesDecoder {
                 ("input_json_delta", Open::Tool(ordinal, given)) => {
                     // Streamed fragments are the whole input; an input the
                     // start carried is dropped, so the arguments stay one
-                    // JSON value.
-                    *given = None;
+                    // JSON value. An empty fragment says nothing yet.
+                    let fragment = s("partial_json");
+                    if !fragment.is_empty() {
+                        *given = None;
+                    }
                     Delta::ToolCallArgs {
                         index: *ordinal,
-                        fragment: s("partial_json"),
+                        fragment,
                     }
                 }
                 ("citations_delta", _) => Delta::Citation {
@@ -228,7 +239,7 @@ impl Decoder for MessagesDecoder {
             Event::MessageDelta { stop_reason, usage } => {
                 // A block left open still gives its input before the stop.
                 let mut deltas: Vec<Delta> = if stop_reason.is_some() {
-                    self.close_all()
+                    self.release_held()
                 } else {
                     Vec::new()
                 };
@@ -240,7 +251,7 @@ impl Decoder for MessagesDecoder {
             }
             Event::MessageStop => {
                 self.done = true;
-                self.close_all()
+                self.release_held()
             }
             Event::Ping => Vec::new(),
             Event::Error(body) => {

@@ -193,6 +193,12 @@ fn a_responses_stream_still_refuses_data_after_the_end() {
 }
 
 #[test]
+fn a_responses_error_after_the_end_is_refused() {
+    let s = "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\"}}\n\ndata: {\"type\":\"error\",\"message\":\"x\"}\n\n";
+    assert_eq!(stream::<Responses>(s), Err(ProtocolError::AfterEnd));
+}
+
+#[test]
 fn a_repeated_responses_output_index_is_refused() {
     let s = concat!(
         "data: {\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"type\":\"function_call\",\"call_id\":\"a\",\"name\":\"f\"}}\n\n",

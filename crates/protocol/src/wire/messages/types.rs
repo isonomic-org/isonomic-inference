@@ -253,7 +253,7 @@ pub enum Event {
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct ErrorBody {
-    #[serde(rename = "type", default)]
+    #[serde(rename = "type", default, deserialize_with = "nullable")]
     pub kind: String,
     #[serde(default, deserialize_with = "nullable")]
     pub message: String,

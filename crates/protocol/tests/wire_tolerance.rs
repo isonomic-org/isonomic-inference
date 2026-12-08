@@ -158,3 +158,37 @@ fn a_chat_chunk_whose_error_is_a_string_is_an_error_with_that_message() {
     });
     assert_eq!(message, Some("boom"));
 }
+
+#[test]
+fn an_empty_tool_input_fragment_keeps_the_input_given_at_start() {
+    let s = concat!(
+        "data: {\"type\":\"message_start\",\"message\":{\"id\":\"m\"}}\n\n",
+        "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"t\",\"name\":\"f\",\"input\":{\"a\":1}}}\n\n",
+        "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"\"}}\n\n",
+        "data: {\"type\":\"content_block_stop\",\"index\":0}\n\n",
+    );
+    assert_eq!(tool_args(&stream::<Messages>(s).unwrap()), "{\"a\":1}");
+}
+
+#[test]
+fn a_messages_block_stays_open_after_the_stop_reason() {
+    let s = concat!(
+        "data: {\"type\":\"message_start\",\"message\":{\"id\":\"m\"}}\n\n",
+        "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n",
+        "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}\n\n",
+        "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"late\"}}\n\n",
+    );
+    let deltas = stream::<Messages>(s).unwrap();
+    assert!(deltas
+        .iter()
+        .any(|d| matches!(d, Delta::Text { text } if text == "late")));
+}
+
+#[test]
+fn a_messages_error_with_a_null_type_keeps_its_message() {
+    let error = Messages::decode_error(
+        Some(500),
+        br#"{"type":"error","error":{"type":null,"message":"m"}}"#,
+    );
+    assert_eq!(error.message, "m");
+}

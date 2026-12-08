@@ -14,15 +14,15 @@ The spec is [spec.md](spec.md). Entries up to and including Decision 5
   signature reads as none (#74); emit drops a citation that is not in the
   format's own location shape, with a diagnostic, the same rule as the
   encoder (#75); tool input given at a block's start is held back and
-  replaced by streamed fragments when they follow, so the arguments are
-  one JSON value (#79).
+  replaced by streamed non-empty fragments when they follow, so the
+  arguments are one JSON value (#79).
 - **Chat:** the in-stream error types `request_too_large` and
   `timeout_error` decode to their kinds without an HTTP status (#78).
 - **Responses:** only a completed reply (or one with no status) is a
   normal end; `failed`, `cancelled` and other statuses keep their name as
   the stop reason, and a reply's error object becomes a diagnostic (#76).
   After the end, closing events and a trailing `[DONE]` are accepted and
-  ignored (#77). A function call added twice at the same output index is
+  ignored, and an `error` event is refused as in the other formats (#77). A function call added twice at the same output index is
   refused (#79).
 - The repro tests are no longer ignored; they moved, with tests for the
   edges above, to `crates/protocol/tests/wire_tolerance.rs` and

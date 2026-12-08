@@ -67,9 +67,9 @@ criteria, Files in scope and Out of scope.
 - Protocol defects #72 to #79 are fixed; their tests run by default
   (`crates/protocol/tests/wire_tolerance*.rs`).
 
-- Status docs: `docs/status.md` holds the entries after #29; older ones
-  are in `docs/status-archive.md` (split on 8 Dec to stay under the size
-  limit). The ignored repros wait on the test clock only
+- Status docs: `docs/status.md` holds the entries after Decision 5 (27
+  Nov); older ones are in `docs/status-archive.md` (split on 8 Dec to stay
+  under the size limit). The ignored repros wait on the test clock only
   (`advance_while_waiting` in the testkit); none depends on real time.
 
 ## Next issues

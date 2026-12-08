@@ -19,15 +19,15 @@ use crate::sse::SseFrame;
 /// The `[DONE]` marker some servers send after the closing event.
 const DONE: &str = "[DONE]";
 
-/// Events that close a stream. Any of them may follow the end and is
-/// ignored there, like the `[DONE]` marker.
-const CLOSING: [&str; 6] = [
+/// Closing frames that may follow the end and are ignored there, like the
+/// `[DONE]` marker. An `error` after the end is refused, as in the other
+/// formats; a `response.failed` after an `error` repeats it.
+const CLOSING: [&str; 5] = [
     DONE,
     "response.completed",
     "response.incomplete",
     "response.failed",
     "response.cancelled",
-    "error",
 ];
 
 pub(super) fn parse_event(frame: &SseFrame, limits: &Limits) -> Result<Event, ProtocolError> {
