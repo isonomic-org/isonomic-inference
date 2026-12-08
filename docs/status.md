@@ -30,6 +30,19 @@ The spec is [spec.md](spec.md). Entries up to and including #29 are in
 - Still open: the port is chosen and released before the worker binds it
   (F22). A process that takes the port in between and answers while the
   worker is alive is not detected.
+## 2026-12-08 · Log capture reads every line to the end
+
+Fixes #65.
+
+- The worker's stdout and stderr are read as bytes
+  (`read_log_line` in `crates/worker/src/launch.rs`). A line that is not
+  UTF-8 is decoded lossily, a trailing `\r` is dropped, and a line longer
+  than 4 KiB (`MAX_LOG_LINE`) is cut, the rest of it read and dropped.
+  Reading goes on to the end of the stream (or a read error), so the pipe
+  stays open and the worker is not ended by SIGPIPE.
+- `a_log_line_that_is_not_utf8_does_not_end_log_capture` in
+  `crates/llama/tests/races.rs` is no longer ignored; unit tests cover
+  lossy decoding, the last line without an ending, and the cut.
 
 ## 2026-12-08 · One task owns each worker: P0 lifecycle fixes
 
