@@ -4,6 +4,57 @@ What is actually built, newest first, with every deviation and deferral.
 The spec is [spec.md](spec.md). Entries up to and including #29 are in
 [status-archive.md](status-archive.md).
 
+## 2026-12-08 · One task owns each worker: P0 lifecycle fixes
+
+Fixes #84 (F1), #86 (F3), #85 (F2), #61, #62, #63, #64, #66, #67 and #83.
+
+- **One owner.** `crates/worker/src/actor/` replaces `tasks.rs`, the
+  control lock, the generation counter and the stopping flag. One task per
+  supervisor, started on first use, owns the process and handles each
+  event in turn: a command (start, stop, a caller that gave up), the
+  process's exit, the start probe, the backoff or stop-grace timer, the
+  steady probe and the idle check. Callers send a command and wait for
+  the answer.
+- **Starts join.** A request during a first start or a crash backoff waits
+  for that launch: one process, one gate check (#84). A request during a
+  stop waits and gets the next start (#64).
+- **Stops pre-empt.** A stop ends a start or restart under way; its
+  callers get the new `WorkerError::Stopped` (#86). A stop asked while the
+  memory gate is consulted ends the start before anything launches (#62).
+  A stop during a backoff cancels the restart (#63). Overlapping stops all
+  return once the worker is gone (#83). A deliberate exit is never taken
+  for a crash.
+- **Cancel-safe start.** A caller that gives up on `ensure_running` only
+  ends its own wait; a first start no caller waits for any more is ended,
+  so the state returns to `Stopped` and a later stop returns (#61).
+- **New state `Stopping`** (string `stopping`), published while a stop or
+  an idle unload ends the worker. The local provider reports it as
+  `Stopped`. `pid` and `endpoint` read a watch channel and never wait.
+- **Activity guard (#85).** `WorkerSupervisor::activity()` returns an
+  `ActivityGuard`; idle unload never stops the worker while one is alive,
+  and dropping the last restarts the idle timer. The idle check says
+  `Stopping` before it looks at the guard count a last time, so a request
+  that starts at that moment is either seen or waits for the next start.
+  `LocalLlama` takes the guard before its start and holds it for the whole
+  stream or embeddings call.
+- **Per-launch upkeep.** The steady probe's failure count starts at zero
+  for every launch (#66); nothing of an ended launch keeps running into
+  the next (#67).
+- **Behavior changes.** A start overtaken by a stop returns `Stopped`
+  instead of succeeding. While a start probe runs, the process's exit is
+  looked at only once the probe has failed, as before.
+- **Tests.** The ten ignored repros for these issues pass and lost their
+  `#[ignore]`. The #62 repro now expects `Stopped` and no launch. New:
+  `a_stop_during_a_crash_backoff_cancels_the_restart` (#63),
+  `a_steady_probe_failure_does_not_carry_over_to_the_restarted_worker`
+  (#66), and a sleeper count at the end of the gate's refused-restart test
+  (#67); the last two fail on the code before this change. The lifecycle,
+  stress, race and gate tests passed 25 runs in a row.
+- Not done: #68 (two starts admitted against the same free memory) needs a
+  change to `RamGate` and stays open. No shared contract changed:
+  `ServiceState` and `WorkerError` are this repo's own; the frozen
+  provider trait and chat types are untouched.
+
 ## 2026-12-08 · Docs wording
 
 - The docs, `CLAUDE.md` and the README describe the product and the
@@ -31,9 +82,8 @@ The spec is [spec.md](spec.md). Entries up to and including #29 are in
   to the first, and the first `stop` returns without ending its worker,
   which stays running. Ignored test
   `overlapping_stops_never_leave_two_workers` in
-  `crates/llama/tests/stress.rs`; it fails the same way on every run. The
-  cause is in `stop_with` and `terminate` in `crates/worker/src/tasks.rs`,
-  the same code as #62 and #64.
+  `crates/llama/tests/stress.rs`; it failed the same way on every run.
+  Fixed since by the lifecycle entry above.
 - **No test outcome rests on real time.** The repros that wait for a
   `stop` move the clock only while a task waits on it
   (`advance_while_waiting` in the testkit), so a slow machine cannot use

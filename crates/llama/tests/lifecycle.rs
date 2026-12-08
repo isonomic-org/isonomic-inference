@@ -292,6 +292,57 @@ async fn a_hung_server_is_killed_and_restarted() {
         .any(|l| l.contains("health probe failed twice")));
 }
 
+/// The steady probe counts failures per launch (#66): one failure against a
+/// worker that then crashed, and one against its replacement, do not add up
+/// to the two that mark a server as hung.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_steady_probe_failure_does_not_carry_over_to_the_restarted_worker() {
+    let rig = Rig::new().await;
+    let launches = Launches::in_dir(rig.dir.path());
+    let mut config = rig.config(COUNTING_STANDIN);
+    config.backoff = |_| SECOND;
+    let sup = rig.supervisor(config);
+    sup.ensure_running().await.unwrap();
+    wait_until("the launch to be recorded", || launches.count() == 1).await;
+    let first = sup.pid().await.unwrap();
+
+    // One failed steady probe against the first worker.
+    rig.server.set_hung(true);
+    wait_for_sleepers(&rig.clock, 1).await; // steady probe interval
+    rig.clock.advance(Duration::from_secs(30));
+    wait_for_sleepers(&rig.clock, 1).await; // probe timeout
+    rig.clock.advance(Duration::from_secs(2));
+    rig.server.set_hung(false);
+
+    // It crashes and is restarted.
+    wait_for_sleepers(&rig.clock, 1).await; // the next steady interval
+    kill(first);
+    wait_for_state(&sup, ServiceState::Starting).await;
+    wait_for_sleepers(&rig.clock, 2).await; // steady probe + backoff
+    rig.clock.advance(SECOND);
+    wait_for_state(&sup, ServiceState::Healthy).await;
+    assert_eq!(sup.restart_total(), 1);
+    let second = sup.pid().await.unwrap();
+
+    // One failure of its own is not two.
+    rig.server.set_hung(true);
+    wait_for_sleepers(&rig.clock, 1).await; // steady probe interval
+    rig.clock.advance(Duration::from_secs(30));
+    wait_for_sleepers(&rig.clock, 1).await; // probe timeout
+    rig.clock.advance(Duration::from_secs(2));
+    rig.server.set_hung(false);
+    wait_for_sleepers(&rig.clock, 1).await; // the probe is done
+    assert_eq!(sup.state(), ServiceState::Healthy);
+    assert_eq!(
+        sup.restart_total(),
+        1,
+        "the restarted worker was killed as hung"
+    );
+    assert_eq!(sup.pid().await, Some(second));
+    assert!(!process_gone(second));
+    sup.stop().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn start_failure_is_reported_when_child_dies_before_healthy() {
     let rig = Rig::new().await;

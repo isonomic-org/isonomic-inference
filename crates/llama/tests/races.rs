@@ -116,6 +116,58 @@ async fn a_stop_during_a_start_is_not_undone() {
     assert_eq!(sup.state(), ServiceState::Stopped);
 }
 
+/// A stop during a crash backoff cancels the restart (#63): no worker is
+/// launched for it, and the next request's worker is the one the
+/// supervisor reports and stops.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_stop_during_a_crash_backoff_cancels_the_restart() {
+    let rig = Rig::new().await;
+    let launches = Launches::in_dir(rig.dir.path());
+    let mut config = rig.config(COUNTING_STANDIN);
+    config.steady_probe_interval = NEVER;
+    config.backoff = |_| SECOND;
+    let sup = Arc::new(rig.supervisor(config));
+    sup.ensure_running().await.unwrap();
+    wait_until("the launch to be recorded", || launches.count() == 1).await;
+    let first = sup.pid().await.unwrap();
+
+    kill_9(first);
+    wait_until("the crash backoff", || {
+        sup.state() == ServiceState::Starting && rig.clock.sleepers() >= 2
+    })
+    .await;
+    sup.stop().await;
+    assert_eq!(sup.state(), ServiceState::Stopped);
+    rig.clock.advance(SECOND * 2);
+    tokio::task::yield_now().await;
+    assert_eq!(
+        launches.count(),
+        1,
+        "the cancelled restart launched a worker"
+    );
+    assert_eq!(sup.restart_total(), 0);
+
+    let endpoint = sup.ensure_running().await.unwrap();
+    wait_until("the second launch to be recorded", || launches.count() == 2).await;
+    let second = sup.pid().await.unwrap();
+    assert_eq!(launches.live(), [second]);
+    assert_eq!(sup.endpoint().await, Some(endpoint));
+    sup.stop().await;
+    assert!(
+        launches.live().is_empty(),
+        "left running: {:?}",
+        launches.live()
+    );
+}
+
+fn kill_9(pid: u32) {
+    let killed = std::process::Command::new("/bin/kill")
+        .args(["-KILL", &pid.to_string()])
+        .status()
+        .unwrap();
+    assert!(killed.success());
+}
+
 /// After a caller abandons a first start, `stop` must still return.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn stop_returns_after_a_cancelled_start() {

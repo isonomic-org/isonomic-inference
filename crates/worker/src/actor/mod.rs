@@ -231,14 +231,14 @@ impl Actor {
             self.phase = Phase::Healthy;
             self.publish(ServiceState::Healthy);
             touch(&self.shared);
-            for waiter in self.waiters.drain(..) {
-                let _ = waiter.send(Ok(endpoint.clone()));
-            }
             if self.steady_sleep.is_none() {
                 self.arm_steady();
             }
             if self.idle_sleep.is_none() {
                 self.arm_idle();
+            }
+            for waiter in self.waiters.drain(..) {
+                let _ = waiter.send(Ok(endpoint.clone()));
             }
             return;
         }
