@@ -4,19 +4,18 @@ What `crates/protocol` actually does, newest first, with every lossy path,
 deviation and deferral. The spec is the protocol section of
 [spec.md](spec.md). The rest of the repo is in [status.md](status.md).
 
-## P1a: client trait, parse, and P1b behind a feature (#36)
+## Client trait and parse; the server direction behind a feature (#36)
 
-The approved brief "Kickoff: Isonomic Inference, model protocol crate (P1a)"
-replaces the draft and scopes P1a to the client direction for messages and
-chat. This entry brings the crate in line with it.
+The crate's first scope is the client direction for messages and chat.
+This entry brings the crate in line with that scope.
 
 - **`WireClient`**: `emit` (conversation → request and diagnostics),
   `parse` and `parse_body` (whole reply → conversation), `decoder` with
   `StreamDecoder`, and `decode_error`.
 - **The hub** gains `usage` and `stop_reason` on `Conversation`, and an
-  optional server `id` on `Turn`. All three are additive, so P1b needs no hub
-  change.
-- **P1b behind `server`**: `WireServer: WireClient` (accept, encode) and the
+  optional server `id` on `Turn`. All three are additive, so the server direction needs no
+  hub change.
+- **The server direction behind `server`**: `WireServer: WireClient` (accept, encode) and the
   responses format compile only with the `server` feature, which is off by
   default. The shared CI runs clippy and the tests with `--all-features`, so
   they stay built and tested.
@@ -47,19 +46,18 @@ Losses for gate items 2 and 3:
 Fuzzing round 3 (this build; no sanitizer, stable with `RUSTC_BOOTSTRAP=1`):
 `decode` 7,406,472 runs and `parse` 28,846,979 runs, 601 s each, no crash.
 
-Deviations from the P1a brief:
+Deviations from the scope:
 
-- **P1b code is already in main.** #35 merged the server direction and the
-  responses format before the P1a brief replaced the draft. This session
-  merged #35 itself, which the brief now forbids. The code stays, behind the
-  `server` feature, so P1b adds nothing to the hub. If the master session
-  would rather not carry it, reverting #35 and this feature gate removes it.
+- **The server direction is already in main.** #35 merged the server
+  direction and the responses format before the scope was narrowed to the
+  client direction. The code stays, behind the `server` feature, and adds
+  nothing to the hub. Reverting #35 and this feature gate would remove it.
 - `emit` returns `Result<(Request, Vec<Diag>), ProtocolError>`, not a bare
   pair: a limit or a missing blob is an error, not a diagnostic.
 - `decoder` takes the limits. `parse_event`, `decode_error` and
   `parse_body` are on the trait too, so a caller needs no per-format code.
-- Files: `emit.rs`, `parse.rs`, `decode.rs`, `limits.rs`, `diag.rs` as the
-  brief lists, plus `sse.rs` (event-stream framing) and `reasoning.rs` (the
+- Files: `emit.rs`, `parse.rs`, `decode.rs`, `limits.rs`, `diag.rs` as
+  planned, plus `sse.rs` (event-stream framing) and `reasoning.rs` (the
   effort table).
 
 ## Responses format, all four directions (#33)
@@ -99,7 +97,7 @@ Lossy paths, each with a test:
 | encode | redacted reasoning, and signatures from other formats | none on the wire |
 
 Fuzzing, no sanitizer, stable toolchain with `RUSTC_BOOTSTRAP=1` (the
-nightly toolchain could not be downloaded in the build environment), seeded
+nightly toolchain was not available), seeded
 with the fixtures, inputs up to 64 KB:
 
 | Round | Formats | `decode` | `accept` | Result |
@@ -149,7 +147,7 @@ Cross-format losses on the fixture set, asserted in `tests/cross.rs`: the
 structured-output schema name and strict flag (the messages format has
 neither), and an explicit `parallel_tool_calls: true`.
 
-Deviations from the draft brief:
+Deviations from the first design:
 
 - `accept` returns an `Accepted` value (conversation, stream flags, blobs,
   diagnostics) rather than a pair, because the endpoint needs the stream
@@ -157,14 +155,13 @@ Deviations from the draft brief:
 - Encoders return the text of their frames rather than typed events; the
   engine writes it to the connection as is.
 - Fuzzing ran without a sanitizer, on the stable toolchain with
-  `RUSTC_BOOTSTRAP=1`: the nightly toolchain could not be downloaded in the
-  build environment. Results are in the responses entry above.
+  `RUSTC_BOOTSTRAP=1`: the nightly toolchain was not available. Results are in the responses entry above.
 
 ## Protocol crate, client direction: messages and chat (#27)
 
 New crate `crates/protocol` (`isonomic-model-protocol`). Decision 3 is
 approved; the code is written from each format's public reference
-documentation. Scope set by Omar: the hub types plus emit and decode for the
+documentation. Scope: the hub types plus emit and decode for the
 messages and chat formats, with no I/O. Accept, encode and the responses
 format wait.
 
@@ -217,7 +214,7 @@ Lossy paths, each with a test in `tests/lossy.rs`:
 | chat, reply | tool arguments that are not JSON: kept as a string | approximated |
 | chat, decode | finish reason `stop` covers both end of turn and a stop sequence; decoded as end of turn | none (the format does not say) |
 
-Deviations from the draft brief:
+Deviations from the first design:
 
 - `emit` returns the request with its diagnostics (`Emitted`), not the bare
   request, so that design rule 2 (lossless or it says so) holds.

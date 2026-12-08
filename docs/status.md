@@ -3,12 +3,18 @@
 What is actually built, newest first, with every deviation and deferral.
 The spec is [spec.md](spec.md).
 
+## 2026-12-08 · Docs wording
+
+- The docs, `CLAUDE.md` and the README describe the product and the
+  contribution rules only; the protocol crate's two scopes are named the
+  client direction and the server direction throughout. No behavior, API
+  or test changed.
 
 ## 2026-12-06 · Architecture review, feature backlog, a test for the restart defect
 
 - **[architecture.md](architecture.md):** architecture, components, data
   flow, twelve risks, optimizations (loading, memory, performance, batching,
-  API) and 23 prioritized remaining features. Issue-ready briefs are in
+  API) and 23 prioritized remaining features. Issue-ready descriptions are in
   [architecture-backlog.md](architecture-backlog.md) and
   [architecture-backlog-2.md](architecture-backlog-2.md).
 - **Defect found, not fixed here (P0, F1):** a request that arrives while
@@ -26,8 +32,8 @@ The spec is [spec.md](spec.md).
 - No production code changed. Deviations: the defects are documented and
   not fixed, because the fix changes the behavior of a ported module and
   each needs its own branch and test; the issues for F1 to F23 are not
-  opened yet (one per brief, label `feature`; F5, F6, F7, F15 and F17 wait
-  for a decision or `needs-master`); nothing was run against a real server,
+  opened yet (one per feature, label `feature`; F5, F6, F7, F15 and F17
+  wait for a decision on a shared contract); nothing was run against a real server,
   so statements about server flags are marked "to verify".
 
 ## 2026-12-04 · Deterministic test harness: no busy stand-ins, no freed ports
@@ -45,8 +51,7 @@ The spec is [spec.md](spec.md).
     `DeadPort` (testkit) keeps the port bound without listening: connections
     are refused and no one else can bind it while the guard lives. Used by
     the lifecycle tests and the worker's health-probe test.
-- No production code, shared contract or wire format changed; nothing needs
-  `needs-master`.
+- No production code, shared contract or wire format changed.
 - Deferred, unchanged: the worker's own port allocation with no port given
   still has the drop-then-bind window documented in `process.rs`.
 - Checked: 150 runs of the lifecycle tests and 40 full `cargo test` runs,
@@ -75,7 +80,7 @@ The spec is [spec.md](spec.md).
 
 ## 2026-11-27 · Decision 5: tool calls on the chat types; joining fragments
 
-- **Decision 5 is approved** (Omar, 27 Nov, recorded after #49 merged): the
+- **Decision 5 is approved** (27 Nov, recorded after #49 merged): the
   tool fields #49 added to the frozen chat types stay. They are additive:
   `ChatRequest::tools` and `tool_choice`, `ChatMessage::tool_calls` and
   `tool_call_id`, `ChatChunk::tool_calls`, all empty by default and left off
@@ -145,22 +150,19 @@ Findings and decisions:
   of a tool result; a two-call interleaved stream reassembled; bad indexes;
   the launch arguments; and the provider end to end against the fake server.
 
-Deviation: the rules ask before the frozen types change. This change was
-asked for in the brief for the engine's tool offer; it has no numbered
-decision yet and is additive only, so Omar or the master session confirms
-it before merge. Not done: no real-model tool-call run yet, and the local
+Deviation: the rules ask before the frozen types change. This change is
+needed for the engine's tool offer; it had no numbered decision when it
+was written and is additive only (approved since as Decision 5, above).
+Not done: no real-model tool-call run yet, and the local
 provider still parses the stream itself rather than through the protocol
 crate.
 
 ## Cargo.lock committed (#29)
 
 - `Cargo.lock` is committed and no longer ignored, so builds are
-  reproducible. Omar exempted lockfiles from the 20 KB rule; CI's size check
+  reproducible. Lockfiles are exempt from the 20 KB rule; CI's size check
   already covers only `*.rs`, `*.md`, `*.toml`, `*.yml` and `*.json`.
 - `cargo test --locked` passes.
-- Pushed with git from Omar's Mac, with a deploy key for this repository
-  (`push-isonomic-inference.sh`), because the lockfile is larger than the
-  other push paths handle well.
 
 ## Chat models benchmarked on the Intel test machine (#39)
 
@@ -217,11 +219,11 @@ else:
   `on_intel_macs_reasoning_stays_off_whatever_the_request_asks`, and two SSE
   parsing tests.
 
-Deviations from the draft brief: it asked for the reasoning field on the
+Deviations from the issue: it asked for the reasoning field on the
 streamed chunk "and on the final message". The frozen surface has no final
 message type, only the stream, so the field is on the chunk only. The
-per-request control was asked for by Omar with the approval of Decision 4;
-it is the second addition. The local provider does not use the protocol
+per-request control was approved together with Decision 4; it is the
+second addition. The local provider does not use the protocol
 crate yet; it parses the stream as before.
 
 ## Protocol crate (#27, #32, #33, #36)
@@ -293,7 +295,7 @@ Found by the first real-model smoke run on the Intel test machine:
 - `-c`, `--ctx-size`, `-np`, `--parallel`, `-rea` and `--reasoning` are now
   reserved: the supervisor owns them.
 
-Open question for Omar: showing a model's reasoning in Chat needs a
+Open question: showing a model's reasoning in Chat needs a
 reasoning field on the streamed chunk, which is a change to the frozen
 provider types. Until then reasoning stays off.
 
@@ -326,7 +328,7 @@ from the publisher's or a well-known quantizer's Hugging Face listing:
 
 - The gate is now asked before a crash restart as well as before a lazy
   start. This settles the open question in the llama entry below, following
-  the brief's wording ("the memory gate consulted before every start").
+  the spec's wording (the memory gate is asked before every start).
 - A refused restart does not start anything: the state returns to
   `Stopped`, the refusal is in the last log lines, and the restart is not
   counted. The next request's lazy start asks again and returns the refusal

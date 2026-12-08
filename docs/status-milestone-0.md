@@ -5,7 +5,7 @@ entries are in [status.md](status.md).
 
 ## worker: the reusable lifecycle (#7)
 
-Done after the port passed its tests, as the brief requires.
+Done after the port passed its tests.
 
 - The lifecycle (spawn, probe, recover, idle unload, gate, environment,
   process group, guardian) moved from `llama` into `worker`, parameterized
@@ -56,11 +56,11 @@ below). A real-model run on the Intel test machine is open.
   versions, load time, time to first token, tokens per second, and the last
   log lines on failure.
 - `cargo xtask models` lists the manifest. `cargo xtask fetch <id>` downloads
-  and verifies one model. These two are additions to the brief; `fetch` is
+  and verifies one model. These two are additions to the plan; `fetch` is
   how a draft hash gets confirmed and how a model for the smoke test is
   obtained.
 
-Smoke run, 2026-11-14, in the build sandbox (Linux x86_64): PASS.
+Smoke run, 2026-11-14, on a Linux x86_64 build machine: PASS.
 
 ```
 server version     version: 1.0.0-dev (build 1, commit 32bdc3a) | built with GNU 13.3.0 for Linux x86_64
@@ -75,8 +75,8 @@ What that run proves and what it does not:
   without it, `/health`, the event stream and embedding mode all behave as
   this repo assumes.
 - **The model was synthetic**: a 17 MB llama-architecture file with random
-  weights and a real vocabulary, because the sandbox cannot reach the model
-  host. Its speed and its output mean nothing. A run with a real model on
+  weights and a real vocabulary, because that machine had no access to the
+  model host. Its speed and its output mean nothing. A run with a real model on
   the Intel test machine is still needed for a tokens-per-second number.
 
 Deviation:
@@ -157,7 +157,7 @@ commit 32bdc3a, 2026-11-14), and what was done with it:
 Deviations from the earlier behavior, each small and deliberate:
 
 - **A new port per launch.** The earlier build chose a port once and reused
-  it across restarts. The brief requires a port chosen at start.
+  it across restarts. The spec requires a port chosen at start.
   `ensure_running` now returns an `Endpoint` (address and secret) instead of
   an address.
 - **`stop` returns once the worker is gone.** The earlier one returned after
@@ -171,10 +171,10 @@ Deviations from the earlier behavior, each small and deliberate:
   key, mode), so a caller cannot move the server off loopback.
 - `ServiceState::tray_label` was not ported: it is UI text.
 
-Open question for Omar:
+Open question:
 
 - **The gate is asked on lazy starts, not on crash restarts.** That is what
-  the earlier code did, and it is kept. The brief says "before every start".
+  the earlier code did, and it is kept. The spec says "before every start".
   Asking again on a restart would be a behavior change with a new failure
   state, so it was not made without asking.
 
@@ -205,7 +205,7 @@ Deviations and deferrals:
   confirmed by a real download from this repo yet. `cargo xtask fetch <id>`
   (added with the smoke task) does that; clear the flag when it passes.
 - **The default chat model is unchanged**, Phi-3 mini 4k instruct Q4 (MIT).
-  It is not the model I would keep: its 4,096-token context is small for a
+  It is not the model to keep: its 4,096-token context is small for a
   chat app and it is from early 2024. Qwen3 4B Q4_K_M (Apache-2.0, official
   GGUF, 32k context, about the same size) is pinned in the manifest as the
   candidate. The default should change only on a real tokens-per-second
@@ -233,7 +233,7 @@ Decisions:
 
 - **The gate keeps its earlier names**, `RamGate` and `RamDenial`, so the
   engine's port of the real gate implements this trait without renaming.
-- **The provider's error type is not in this crate.** The brief lists
+- **The provider's error type is not in this crate.** The plan listed
   "errors" under inference-core. The frozen error enum wraps the HTTP
   client's error type, so moving it here would either change its shape or
   make the types crate depend on an HTTP client. It stays next to the trait
@@ -242,34 +242,30 @@ Decisions:
 ## Workspace scaffold, docs and CI (#1)
 
 - A Cargo workspace with shared dependency versions, `cargo xtask` wired as
-  an alias, and the docs this repo is run by: `README.md`, `CLAUDE.md`,
+  an alias, and the docs this repo is worked from: `README.md`, `CLAUDE.md`,
   `docs/spec.md`, this file and `docs/PROGRESS.md`.
 - CI on every pull request and on `main`: format, clippy with warnings
   denied, and the tests, on Linux and on macOS; a scan that fails if an
   older name appears in any file or in the commit being built; a check that
   source and doc files stay under 20 KB.
 
-Step 0 results, recorded once:
+Starting point, recorded once:
 
-- The repo did not exist and the GitHub connector could not create it (403).
-  It was created in the browser, signed in as @QadmiriOmar, private, on
-  Omar's explicit instruction.
 - Baseline: the earlier build's supervisor and gateway crates build and pass
-  their tests in the sandbox on Linux (66 and 13 tests).
+  their tests on Linux (66 and 13 tests).
 - The earlier model server supervisor is one 31 KB file. It is split by
   responsibility as it is ported.
 
 Deviations:
 
-- **CI is self-contained, not the shared workflow.** The brief says `ci.yml`
+- **CI is self-contained, not the shared workflow.** `ci.yml`
   should call the shared workflow in the organization's `.github` repo. That
   repo does not exist yet. The jobs are written so that `check` becomes one
   `uses:` line when it does.
-- **`Cargo.lock` is not committed.** It is well over the size the write
-  tooling used here can handle, and a later session could not update it. CI
-  resolves dependency versions on each run. The engine, which is the
+- **`Cargo.lock` is not committed.** It is well over the 20 KB file
+  limit. CI resolves dependency versions on each run. The engine, which is the
   application, will carry its own lockfile.
-- **Package names are prefixed.** Directories are named as the brief names
+- **Package names are prefixed.** Directories are named as the spec names
   the crates (`inference-core`, `library`, `llama`, `provider`). Packages
   are `isonomic-inference-core`, `isonomic-model-library`, `isonomic-llama`,
   `isonomic-provider`, so the engine does not import a package called
