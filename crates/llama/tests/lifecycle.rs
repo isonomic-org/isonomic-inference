@@ -14,7 +14,7 @@ use std::time::Duration;
 use common::{wait_for_state, Rig, CRASHER, SLEEPER};
 use isonomic_inference_core::FixedGate;
 use isonomic_inference_testkit::{
-    process_gone, pump_until, wait_for_sleepers, wait_until, DeadPort,
+    process_gone, pump_until, wait_for_sleepers, wait_until, DeadPort, Launches, COUNTING_STANDIN,
 };
 use isonomic_llama::{LlamaError, ServiceState, LOG_RING_CAPACITY};
 
@@ -100,6 +100,74 @@ async fn kill_9_restarts_on_the_backoff_schedule() {
     assert_eq!(sup.restart_total(), 1);
     let new_pid = sup.pid().await.unwrap();
     assert_ne!(new_pid, pid);
+}
+
+/// A request that arrives while the monitor waits out a crash backoff must
+/// join that restart: one new worker, asked of the gate once, and nothing
+/// left running beside it.
+///
+/// Ignored because it fails today: the request launches a worker of its own
+/// and the monitor launches another when the backoff ends, so two workers
+/// hold the model. The defect and its fix are F1 in
+/// `docs/architecture-backlog.md`; remove the attribute with that fix. Run
+/// it with `cargo test -p isonomic-llama --test lifecycle -- --ignored`.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "known defect F1 (docs/architecture-backlog.md): a request during a crash backoff starts a second worker"]
+async fn a_request_during_a_crash_backoff_joins_the_restart() {
+    let rig = Rig::new().await;
+    // Declared before the supervisor, so it is dropped after it and kills
+    // any worker the supervisor lost track of, also when an assertion fails.
+    let launches = Launches::in_dir(rig.dir.path());
+    let mut config = rig.config(COUNTING_STANDIN);
+    config.steady_probe_interval = NEVER; // keep the steady probe out of the way
+    let sup = Arc::new(rig.supervisor(config));
+    sup.ensure_running().await.unwrap();
+    wait_until("the first launch to be recorded", || launches.count() == 1).await;
+    let first = sup.pid().await.unwrap();
+    assert_eq!(launches.pids(), [first]);
+
+    // Crash it; the monitor starts waiting out the first backoff (1 s).
+    kill(first);
+    wait_for_state(&sup, ServiceState::Starting).await;
+    wait_for_sleepers(&rig.clock, 2).await; // backoff + the parked steady probe
+    assert_eq!(sup.restart_total(), 0);
+
+    // A request arrives during the backoff. It is answered once the restart
+    // is done, which needs the clock to move.
+    let request = tokio::spawn({
+        let sup = Arc::clone(&sup);
+        async move { sup.ensure_running().await }
+    });
+    pump_until("the request to be answered", &rig.clock, SECOND, || {
+        request.is_finished()
+    })
+    .await;
+    let endpoint = request.await.unwrap().unwrap();
+    pump_until("the restart to happen", &rig.clock, SECOND, || {
+        sup.restart_total() == 1
+    })
+    .await;
+    wait_for_state(&sup, ServiceState::Healthy).await;
+
+    // The stand-in records each launch itself; wait for the current one.
+    let current = sup.pid().await.unwrap();
+    assert_ne!(current, first);
+    wait_until("the restarted worker to be recorded", || {
+        launches.pids().contains(&current)
+    })
+    .await;
+
+    // One restart, one new worker, and it is the only one alive.
+    assert_eq!(sup.restart_total(), 1);
+    assert_eq!(
+        launches.count(),
+        2,
+        "expected the first start and one restart, got launches {:?}",
+        launches.pids()
+    );
+    assert_eq!(launches.live(), [current]);
+    // And the request was given that worker, not one of its own.
+    assert_eq!(sup.endpoint().await, Some(endpoint));
 }
 
 #[tokio::test(flavor = "multi_thread")]

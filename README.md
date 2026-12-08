@@ -25,7 +25,8 @@ workers on top of `crates/worker`.
 
 What exists today is in [docs/status.md](docs/status.md). What the repo is
 meant to do is in [docs/spec.md](docs/spec.md). Where work stands, issue by
-issue, is in [docs/PROGRESS.md](docs/PROGRESS.md).
+issue, is in [docs/PROGRESS.md](docs/PROGRESS.md). How the parts fit, the risks and the
+remaining features are in [docs/architecture.md](docs/architecture.md).
 
 ## Verify
 
