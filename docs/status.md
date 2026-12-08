@@ -19,7 +19,20 @@ The spec is [spec.md](spec.md). Entries up to and including #29 are in
   crash-on-start loops through the breaker and `reset`, idle unload churn
   and steady load, 48 concurrent chat streams on one worker and one secret,
   streams dropped halfway. Each counts launches with the stand-in and
-  checks none is left alive. Ten consecutive runs passed.
+  checks none is left alive. Ten consecutive runs passed. The mixed test
+  runs ten rounds of one `stop` against seven requests on a running
+  worker, so it never enters a stop that overlaps a start or another stop;
+  those are defects below, and its first form, with stops from several
+  callers at once, failed on them from time to time.
+- **New defect, found by that test, no issue yet:** a `stop` that arrives
+  while another `stop` is waiting for the worker to exit returns at once
+  and reports `Stopped`. The next request then starts a second worker next
+  to the first, and the first `stop` returns without ending its worker,
+  which stays running. Ignored test
+  `overlapping_stops_never_leave_two_workers` in
+  `crates/llama/tests/stress.rs`; it fails the same way on every run. The
+  cause is in `stop_with` and `terminate` in `crates/worker/src/tasks.rs`,
+  the same code as #62 and #64.
 - **No test outcome rests on real time.** The repros that wait for a
   `stop` move the clock only while a task waits on it
   (`advance_while_waiting` in the testkit), so a slow machine cannot use

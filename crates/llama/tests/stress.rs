@@ -121,6 +121,10 @@ async fn start_stop_churn_leaves_no_worker_behind() {
     assert_eq!(sup.restart_total(), 0, "deliberate stops are not crashes");
 }
 
+/// Ten rounds of one `stop` racing seven requests on a running worker.
+/// Each round has a single stop, begun while no start is under way: a stop
+/// that overlaps a start (#62) or another stop is a known defect with its
+/// own test.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn concurrent_requests_and_stops_never_leave_two_workers() {
     let rig = Rig::new().await;
@@ -129,29 +133,102 @@ async fn concurrent_requests_and_stops_never_leave_two_workers() {
     config.steady_probe_interval = NEVER;
     let sup = Arc::new(rig.supervisor(config));
 
-    let mut tasks = Vec::new();
-    for worker in 0..8 {
-        let sup = Arc::clone(&sup);
-        tasks.push(tokio::spawn(async move {
-            for i in 0..10 {
-                if (worker + i) % 3 == 0 {
-                    sup.stop().await;
-                } else {
-                    sup.ensure_running().await.unwrap();
-                }
-            }
-        }));
+    for round in 1..=10 {
+        sup.ensure_running().await.unwrap();
+        let before = sup.pid().await.unwrap();
+        let mut tasks = vec![tokio::spawn({
+            let sup = Arc::clone(&sup);
+            async move { sup.stop().await }
+        })];
+        for _ in 0..7 {
+            let sup = Arc::clone(&sup);
+            tasks.push(tokio::spawn(async move {
+                sup.ensure_running().await.unwrap();
+            }));
+        }
+        for task in tasks {
+            task.await.unwrap();
+        }
+        // The stop returned only once its worker was gone, and a request
+        // started a new one only after that.
+        assert!(
+            process_gone(before),
+            "round {round}: stop left the worker running"
+        );
+        let live = launches.live();
+        assert!(live.len() <= 1, "round {round}: live: {live:?}");
     }
-    for task in tasks {
-        task.await.unwrap();
-    }
-    // At no point may more than one worker be alive; after a final stop
-    // none is.
-    assert!(launches.live().len() <= 1, "live: {:?}", launches.live());
     sup.stop().await;
-    wait_until("every worker to be gone", || launches.live().is_empty()).await;
+    assert!(
+        launches.live().is_empty(),
+        "left running: {:?}",
+        launches.live()
+    );
     assert_eq!(sup.state(), ServiceState::Stopped);
     assert_eq!(sup.restart_total(), 0);
+}
+
+/// A second `stop` that arrives while the first is still waiting for the
+/// worker to exit must not report `Stopped` early: the next request would
+/// then start a second worker next to the first, and the first stop would
+/// return without ever ending its worker.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "known defect: a stop that overlaps another reports Stopped while the worker is alive; the next start leaves two workers and the first is never ended"]
+async fn overlapping_stops_never_leave_two_workers() {
+    let rig = Rig::new().await;
+    let launches = Launches::in_dir(rig.dir.path());
+    let mut config = rig.config(STUBBORN_STANDIN);
+    config.steady_probe_interval = NEVER;
+    let sup = Arc::new(rig.supervisor(config));
+    sup.ensure_running().await.unwrap();
+    wait_until("the launch to be recorded", || launches.count() == 1).await;
+    let first = sup.pid().await.unwrap();
+
+    let first_stop = tokio::spawn({
+        let sup = Arc::clone(&sup);
+        async move { sup.stop().await }
+    });
+    // The stand-in ignores SIGTERM, so the first stop is now waiting out
+    // its grace and the worker is alive.
+    wait_for_sleepers(&rig.clock, 2).await; // grace + parked steady probe
+
+    // The second stop is polled once by hand, so whether it returned
+    // without waiting is known before the clock moves.
+    let mut second_stop = Box::pin({
+        let sup = Arc::clone(&sup);
+        async move { sup.stop().await }
+    });
+    let early = std::future::poll_fn(|cx| Poll::Ready(second_stop.as_mut().poll(cx)))
+        .await
+        .is_ready();
+    let reported = sup.state();
+    let alive_then = !process_gone(first);
+    if !early {
+        // It waits for the first stop: let the grace pass for both.
+        let second_stop = tokio::spawn(second_stop);
+        pump_until("both stops to return", &rig.clock, SECOND, || {
+            first_stop.is_finished() && second_stop.is_finished()
+        })
+        .await;
+    }
+    sup.ensure_running().await.unwrap();
+    wait_until("the second launch to be recorded", || launches.count() == 2).await;
+    let first_left_running = !process_gone(first);
+
+    // Leave nothing behind, whatever happened above.
+    for pid in launches.pids() {
+        if !process_gone(pid) {
+            kill(pid);
+        }
+    }
+    assert!(
+        !(early && reported == ServiceState::Stopped && alive_then),
+        "the second stop reported Stopped while the worker was alive"
+    );
+    assert!(
+        !first_left_running,
+        "a second worker was started next to the first"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

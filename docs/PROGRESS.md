@@ -82,8 +82,11 @@ P0 first, in this order, before anything else:
 Each P0 item now has an ignored test (F1 in `lifecycle.rs`, F2 in
 `crates/provider/tests/stress.rs`, F3 in `crates/llama/tests/stress.rs`).
 The supervisor defects #61, #62, #63 and #64 sit in the same code and are
-best fixed with F1 and F3; the other defects found on 8 December (#65 to
-#80) come after the P0 items.
+best fixed with F1 and F3, and so is the worker left running by two
+overlapping stops (no issue yet: open one; ignored test
+`overlapping_stops_never_leave_two_workers` in
+`crates/llama/tests/stress.rs`). The other defects found on 8 December
+(#65 to #80) come after the P0 items.
 
 Then:
 
