@@ -79,4 +79,5 @@ cargo xtask fetch phi-3-mini-4k-instruct-q4 --dir models
 
 ## Working here
 
-Read [CLAUDE.md](CLAUDE.md) first. It is binding.
+The rules for working in this repository are in [CLAUDE.md](CLAUDE.md).
+Read them first; they are binding.

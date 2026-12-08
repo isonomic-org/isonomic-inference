@@ -1,10 +1,10 @@
 # Isonomic Inference: architecture review and optimization plan
 
-Reviewed on 2026-12-06 at `eaf48a0`, from `CLAUDE.md`, [spec.md](spec.md),
-the status docs and the code. The spec says what the repo must do and
+Reviewed on 2026-12-06 at `eaf48a0`, from [spec.md](spec.md), the status
+docs and the code. The spec says what the repo must do and
 [status.md](status.md) what is built; this file says how the parts fit, where
 the risks are, and what to do next. Every remaining feature has an issue-ready
-brief in [architecture-backlog.md](architecture-backlog.md) (F1 to F12) and
+description in [architecture-backlog.md](architecture-backlog.md) (F1 to F12) and
 [architecture-backlog-2.md](architecture-backlog-2.md) (F13 to F23).
 
 How to read the findings: **confirmed** means reproduced or read directly in
@@ -181,14 +181,15 @@ Ordered by severity. R1 to R3 are defects in merged code.
   tool-call and limit behavior by construction.
 - F5, F15 and F17 touch the frozen chat types and need a numbered decision
   each (the next is Decision 6); F6 adds `GatewayError` variants, which the
-  engine matches on, so it is `needs-master`. The briefs say so.
+  engine matches on, so it is a shared-contract change. The backlog entries
+  say so.
 
 ## 6. Remaining features, prioritized
 
 P0 is correctness of what is merged; P1 is what Chat and the engine need for
 a complete local experience; P2 widens capability; P3 is reserved scope and
-verification debt. Each row is one issue (label `feature`); the briefs are
-in the backlog files.
+verification debt. Each row is one issue (label `feature`); the descriptions
+are in the backlog files.
 
 | # | P | Feature | Size | Needs |
 | --- | --- | --- | --- | --- |
@@ -197,8 +198,8 @@ in the backlog files.
 | F3 | P0 | Stop interrupts a start; endpoint without the lock | M | F1 |
 | F4 | P1 | Local provider decodes its stream with the protocol crate | M | — |
 | F5 | P1 | Token usage and timings on the stream | M | Decision; F4 |
-| F6 | P1 | Typed errors: context overflow, mid-stream crash, time-out | M | `needs-master` |
-| F7 | P1 | Memory gate is asked about the whole load, not the file | S | `needs-master` |
+| F6 | P1 | Typed errors: context overflow, mid-stream crash, time-out | M | Shared contract |
+| F7 | P1 | Memory gate is asked about the whole load, not the file | S | Shared contract |
 | F8 | P1 | Launch tuning owned by the config; network-fetch arguments reserved | M | — |
 | F9 | P1 | Faster readiness: start probe backs off from 100 ms | S | — |
 | F10 | P1 | Embeddings: batching, typed parsing, pooling and dimensions | M | — |
@@ -214,18 +215,18 @@ in the backlog files.
 | F20 | P3 | Refuse to start a worker where no guardian exists | S | — |
 | F21 | P3 | Verification debt: drafts, tool-call run, sanitizer fuzz, benchmark | M | Hardware |
 | F22 | P3 | Port handoff without the bind race | S | — |
-| F23 | P3 | Speech and image workers (reserved crates) | L | Brief from Omar |
+| F23 | P3 | Speech and image workers (reserved crates) | L | A spec per worker |
 
 Suggested batches, in this order: **A** F1, F2, F3 (the P0 defects, all in
 the supervisor; nothing else starts before these); **B** F4, F9, F12
 (provider and readiness, no contract change); **C** F6, F7, F8, F11 (errors,
-launch and gate; F6 and F7 are `needs-master`); **D** F10, F13; then
+launch and gate; F6 and F7 change a shared contract); **D** F10, F13; then
 decisions for F5, F15, F17.
 
 Not issues here, because they belong to the engine or are decisions about a
 shared contract:
 the model gateway and its blob store, the router and remote providers, the
-real memory gate and hardware profile, whether the P1b code stays, and
+real memory gate and hardware profile, whether the protocol crate's server direction stays, and
 catalogue updates without a release.
 
 ## 7. Method and limits of this review

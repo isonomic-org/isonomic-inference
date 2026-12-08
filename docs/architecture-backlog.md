@@ -1,9 +1,9 @@
 # Isonomic Inference: remaining features, F1 to F12
 
-Issue-ready briefs for the list in [architecture.md](architecture.md),
-section 6. One issue per brief, label `feature`, title as the heading. F13
+Issue-ready descriptions for the list in [architecture.md](architecture.md),
+section 6. One issue per entry, label `feature`, title as the heading. F13
 to F23 are in [architecture-backlog-2.md](architecture-backlog-2.md). Every
-brief follows the repo's shape: Context, Acceptance criteria, Files in scope,
+entry follows the repo's shape: Context, Acceptance criteria, Files in scope,
 Out of scope. All tests are hermetic and move time with `ManualClock`.
 
 ## F1 · One start at a time: a request during a restart joins it (P0)
@@ -92,7 +92,7 @@ named in `docs/PROGRESS.md`.
 context fill and the engine cannot meter local use.
 
 **Acceptance criteria.**
-- Omar approves the addition as a numbered decision before code is written.
+- The addition is approved as a numbered decision before code is written.
 - An optional `usage` (prompt, completion and reasoning tokens) on the final
   chunk, empty by default and additive; the request asks the server to
   include usage in the stream.
@@ -101,7 +101,7 @@ context fill and the engine cannot meter local use.
   explicitly deferred in `docs/status.md`.
 
 **Files in scope.** `crates/inference-core/src/chat.rs`, `crates/provider`,
-`crates/testkit`, docs. Label `needs-master`.
+`crates/testkit`, docs. A shared-contract change.
 
 **Out of scope.** Pricing; `cost` stays zero for local inference.
 
@@ -121,8 +121,7 @@ mid-stream is a transport error; nothing bounds the wait for the first byte.
 
 **Files in scope.** `crates/provider/src/provider.rs` (`GatewayError` only,
 not the trait), `local.rs`, `crates/testkit`, tests. The engine matches on
-`GatewayError`, so new variants change a shared contract: label
-`needs-master`.
+`GatewayError`, so new variants change a shared contract.
 
 **Out of scope.** Retrying a failed request.
 
@@ -141,7 +140,7 @@ still admit a load that swaps.
 
 **Files in scope.** `crates/inference-core/src/gate.rs`,
 `crates/worker/src/{spec,tasks}.rs`, `crates/llama/src/config.rs`. The gate
-is a contract with the engine: label `needs-master`.
+is a contract with the engine: a shared-contract change.
 
 **Out of scope.** The formula that turns an estimate into bytes: the
 engine's real gate owns it.

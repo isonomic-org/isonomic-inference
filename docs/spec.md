@@ -130,8 +130,7 @@ the engine's model gateway.
 
 `isonomic-model-protocol`: one internal vocabulary for a conversation with a
 model, and translation between it and the wire formats programs use to talk
-to models. The brief is "Kickoff: Isonomic Inference, model protocol crate
-(P1a)". The engine's model gateway uses it to call models, and Chat gets
+to models. The engine's model gateway uses it to call models, and Chat gets
 reasoning streamed apart from the answer.
 
 - **Pure.** No network, files, processes or clocks; no HTTP client or
@@ -153,7 +152,7 @@ reasoning streamed apart from the answer.
 - **Limits** on body size, JSON depth, turns, blocks, tools, schema size,
   inline blobs, stream lines, stream events and streamed tool calls.
 
-**P1a, the client direction** (`WireClient`), for the messages and chat
+**The client direction** (`WireClient`), for the messages and chat
 formats:
 
 - `emit`: conversation → wire request, with its diagnostics;
@@ -162,10 +161,10 @@ formats:
 - `decoder` with `StreamDecoder`: server-sent events → deltas; and
   `decode_error`: error bodies → the hub's error kinds.
 
-**P1b, the server direction** (`WireServer: WireClient`: accept and encode)
+**The server direction** (`WireServer: WireClient`: accept and encode)
 and the **responses** format are behind the `server` feature, off by
 default. They are built and tested (CI runs every feature) but are not part
-of the P1a surface.
+of the client surface.
 
 Fixtures in `crates/protocol/fixtures` cover messages and chat (and, with
 `server`, responses) × {text, single tool call, parallel tool calls,

@@ -1,6 +1,6 @@
 # Progress
 
-Updated at every issue boundary. A successor session resumes from here.
+Updated at every issue boundary. Work resumes from here.
 
 ## Milestone 0
 
@@ -29,24 +29,21 @@ Updated at every issue boundary. A successor session resumes from here.
 | 3 | #29 | Commit Cargo.lock | done |
 | 4 | #32 | Protocol: accept and encode for messages and chat; cross-format tests; fuzz targets | done |
 | 5 | #33 | Protocol: the responses format, both directions | done, behind the `server` feature |
-| 6 | #36 | Protocol: align with the P1a brief (client trait, parse, server code behind a feature) | done |
+| 6 | #36 | Protocol: client trait and parse; server code behind a feature | done |
 | 7 | #39 | Benchmark every chat model on the Intel test machine | done |
 | 8 | #49 | Tool calls on the local provider: tools, calls, results, streamed fragments | done |
 
-Work the issues in this order. Each one is a brief: Context, Acceptance
-criteria, Files in scope, Out of scope.
+Work the issues in this order. Each one states its Context, Acceptance
+criteria, Files in scope and Out of scope.
 
 ## Open
 
-- The P1a gate is met; item by item in `docs/status-protocol.md`.
-- P1b code (server direction, responses format) is in main behind the
-  `server` feature, merged early in #35. The master session decides whether
-  to keep it or revert it.
-- Merge rule: merge your own pull request once every check is green;
-  shared-contract changes get `needs-master` and wait. Open issues labelled
-  `master` come first.
-- Cargo.lock (#29) is committed; pushes that carry it go through git from
-  the Mac with this repository's deploy key.
+- The gate for the protocol crate's client direction is met; item by item
+  in `docs/status-protocol.md`.
+- The server direction and the responses format are in main behind the
+  `server` feature, merged early in #35. Whether they stay is an open
+  decision.
+- Cargo.lock (#29) is committed.
 - Tool calls (#49): `ChatRequest::tools`/`tool_choice`,
   `ChatMessage::tool_calls`/`tool_call_id`, `ChatChunk::tool_calls`; chat
   launches pass `--jinja`. A real-model tool-call run is still to do.
@@ -56,18 +53,17 @@ criteria, Files in scope, Out of scope.
 
 - Test harness (#52, on main as `eaf48a0`, 4 Dec): stand-in scripts no
   longer fail with "Text file busy" and dead ports stay reserved
-  (`DeadPort`); the suite is deterministic again, which unblocks the cloud
-  API keys work.
+  (`DeadPort`); the suite is deterministic again.
 
 - **P0 defects in merged code, first in line** (architecture review,
   6 Dec): F1 a request during a crash restart starts a second worker; F2
   idle unload can stop a model mid-request; F3 `stop` cannot interrupt a
-  first start. Briefs in `docs/architecture-backlog.md`. F1 has a test,
+  first start. Described in `docs/architecture-backlog.md`. F1 has a test,
   `a_request_during_a_crash_backoff_joins_the_restart` in
   `crates/llama/tests/lifecycle.rs`, `#[ignore]`d until the fix.
 - The same review (`docs/architecture.md`) lists 23 remaining features,
-  briefs F1 to F23 in `docs/architecture-backlog*.md`. Issues are still to
-  be opened, one per brief, label `feature`, F1 to F3 first.
+  F1 to F23 in `docs/architecture-backlog*.md`. Issues are still to
+  be opened, one per feature, label `feature`, F1 to F3 first.
 
 ## Next issues
 
@@ -85,7 +81,7 @@ Then:
    streams, `parse_body` for whole replies and `decode_error` for failures,
    plus a `BlobStore` over the engine's content store.
 2. Move the local provider's stream parsing onto the protocol crate's chat
-   decoder (the brief's follow-up after the gate).
+   decoder (F4).
 3. Run the fuzz targets under the address sanitizer once a nightly
    toolchain is available. Re-run the Intel benchmark (#39) after a restart,
    with swap empty, to replace its lower bounds.

@@ -6,8 +6,8 @@ must do, [docs/status.md](docs/status.md) for what is built, and
 
 ## Identity and names
 
-- All work is authored as **Omar Qadmiri** (@QadmiriOmar), commit email
-  omar@isonomic.com. No other account name appears anywhere.
+- Commits are authored as **Omar Qadmiri** (@QadmiriOmar), commit email
+  omar@isonomic.com.
 - Never write an older repo name or an older product name in code, comments,
   commit messages, branch names, issues or docs. CI scans for this.
 - Environment variables that belong to Isonomic use the `ISONOMIC_` prefix.
@@ -15,16 +15,14 @@ must do, [docs/status.md](docs/status.md) for what is built, and
 
 ## Process
 
-- One task per branch and pull request. Issues are briefs: Context,
-  Acceptance criteria, Files in scope, Out of scope.
-- End every pull request with ready, blocked: …, failed: … or waiting: …,
-  and merge it yourself once every check is green. Exception: a change to a
-  shared contract (the session event schema once frozen, the SDK wire
-  interface, or isonomic-org/.github) gets the label `needs-master` and
-  waits for the master session to merge it. Merge the master session's CI
-  pull request in this repo once it is green.
-- Before each new task, handle any open issue labelled `master` first: that
-  is how the master session reaches this repo.
+- One task per branch and pull request. An issue states its Context,
+  Acceptance criteria, Files in scope and Out of scope.
+- End every pull request with ready, blocked: …, failed: … or waiting: …;
+  it is merged once every check is green. Exception: a change to a shared
+  contract (the session event schema once frozen, the SDK wire interface,
+  or isonomic-org/.github) gets the label `needs-master` and waits for a
+  maintainer to merge it.
+- Before each new task, handle any open issue labelled `master` first.
 - CI is the organization's shared Rust workflow plus this repo's protocol
   dependency allow-list job.
 - A pull request is ready only when all checks are green.
@@ -36,9 +34,7 @@ must do, [docs/status.md](docs/status.md) for what is built, and
 ## Code
 
 - Keep every source and doc file under 20 KB. Split by responsibility.
-  Larger files have failed to write through the tooling used here.
-  Lockfiles are exempt: `Cargo.lock` is committed, and pushes that carry it
-  go through git.
+  Lockfiles are exempt: `Cargo.lock` is committed.
 - Hermetic tests are the default: stand-in binaries, the fake model server
   and an injected clock (`ManualClock`). No test may depend on the machine's
   free memory, real timers, a GPU or the network. Tests move time with
@@ -69,7 +65,7 @@ cargo clippy --all-targets --all-features -- -D warnings
 cargo test
 ```
 
-## Stop and ask Omar when
+## Stop and ask the maintainer when
 
 - you cannot push or build;
 - the frozen provider trait would need to change;

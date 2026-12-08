@@ -1,7 +1,7 @@
 # Isonomic Inference: remaining features, F13 to F23
 
 Continues [architecture-backlog.md](architecture-backlog.md). One issue per
-brief, label `feature`, title as the heading.
+entry, label `feature`, title as the heading.
 
 ## F13 · Downloads: resume, free-space check, cancel, single flight (P1)
 
@@ -34,7 +34,7 @@ for the default chat model, 22 GB for the largest. The spec currently
 requires the re-hash, so this changes spec wording.
 
 **Acceptance criteria.**
-- Omar approves the spec change first.
+- The spec change is approved first.
 - After a successful verification a marker records size, modification time
   and hash. A later call with a matching marker and unchanged size and time
   skips the hash; anything else re-hashes.
@@ -59,7 +59,7 @@ hub already models the rest; local chat cannot use them.
 - The fake server echoes what it received; tests assert each field.
 
 **Files in scope.** `crates/inference-core/src/chat.rs`,
-`crates/provider/src/local.rs`, `crates/testkit`. Label `needs-master`.
+`crates/provider/src/local.rs`, `crates/testkit`. A shared-contract change.
 
 **Out of scope.** Grammar constraints beyond a JSON schema.
 
@@ -179,17 +179,17 @@ to bind it; another process can take it in between (documented deferral).
 
 **Out of scope.** Passing a listening socket to the worker.
 
-## F23 · Speech and image workers (P3, needs a brief)
+## F23 · Speech and image workers (P3, needs a spec)
 
 **Context.** `speech` and `image` are reserved crate names, to be workers on
 top of `crates/worker`. The spec lists them as out of scope for now.
 
 **Acceptance criteria.**
-- Omar supplies a brief per worker (which program, which wire surface,
+- A spec per worker is agreed first (which program, which wire surface,
   whether the frozen trait grows or a second trait is added).
 - Then: a `WorkerSpec` per worker under the same launch rules, a fake
   server, hermetic lifecycle tests, an opt-in smoke step.
 
 **Files in scope.** New `crates/speech`, `crates/image`; `docs/spec.md`.
 
-**Out of scope.** Anything before the brief exists.
+**Out of scope.** Anything before the spec exists.
