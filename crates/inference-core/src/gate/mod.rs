@@ -10,6 +10,10 @@
 
 use std::fmt;
 
+mod reserving;
+
+pub use reserving::{Reservation, ReservingGate};
+
 /// Why the gate refused to admit a model load. Surfaced as is, so a refusal
 /// always has a clear reason (refuse rather than thrash).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,6 +40,17 @@ impl fmt::Display for RamDenial {
 pub trait RamGate: Send + Sync {
     /// May a model with this on-disk size be loaded right now?
     fn admit(&self, model_bytes: u64) -> Result<(), RamDenial>;
+
+    /// Admit a load and hold its memory until the returned [`Reservation`]
+    /// is dropped: the supervisor holds it from admission until the model
+    /// server is healthy (its memory is then in use and seen as such) or
+    /// the launch has ended. A gate that does not track loads in progress
+    /// keeps this default, which only asks [`admit`](Self::admit). Wrap a
+    /// gate in [`ReservingGate`] to make concurrent admissions see each
+    /// other.
+    fn reserve(&self, model_bytes: u64) -> Result<Reservation, RamDenial> {
+        self.admit(model_bytes).map(|()| Reservation::none())
+    }
 }
 
 /// A gate with a fixed budget: admits a model when its file fits. For tests
