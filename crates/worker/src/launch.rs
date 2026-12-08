@@ -8,7 +8,6 @@ use std::sync::Arc;
 
 use isonomic_inference_core::timeout;
 use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
-
 use tokio::process::Child;
 
 use crate::process::{self, Guardian};
