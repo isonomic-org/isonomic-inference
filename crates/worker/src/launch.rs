@@ -14,6 +14,10 @@ use crate::process::{self, Guardian};
 use crate::spec::{SecretMode, WorkerError};
 use crate::supervisor::{push_log, Endpoint, Shared};
 
+/// The longest log line kept, in bytes before decoding. The rest of a longer
+/// line is read and dropped.
+const MAX_LOG_LINE: usize = 4096;
+
 /// One launch of the worker.
 pub(crate) struct Launch {
     pub child: Child,
@@ -96,9 +100,83 @@ where
     R: AsyncRead + Unpin + Send + 'static,
 {
     tokio::spawn(async move {
-        let mut lines = BufReader::new(reader).lines();
-        while let Ok(Some(line)) = lines.next_line().await {
+        let mut reader = BufReader::new(reader);
+        // Read to the end of the stream whatever it holds: a line that is not
+        // UTF-8 is decoded lossily, and closing the pipe early would end the
+        // worker with SIGPIPE on its next write.
+        while let Some(line) = read_log_line(&mut reader).await {
             push_log(&shared, format!("[{label}] {line}"));
         }
     });
+}
+
+/// The next line, without its line ending, cut to [`MAX_LOG_LINE`] bytes and
+/// then decoded lossily (a character cut in two becomes U+FFFD). `None` at the end of the stream or on a read
+/// error.
+pub(crate) async fn read_log_line<R>(reader: &mut BufReader<R>) -> Option<String>
+where
+    R: AsyncRead + Unpin,
+{
+    let mut line: Vec<u8> = Vec::new();
+    let mut read_any = false;
+    loop {
+        let buf = match reader.fill_buf().await {
+            Ok(buf) => buf,
+            // A read error on a pipe does not clear by retrying; stopping
+            // here avoids spinning on it.
+            Err(_) => return None,
+        };
+        if buf.is_empty() {
+            // End of the stream: a last line without a line ending counts.
+            return read_any.then(|| decode(&line));
+        }
+        read_any = true;
+        let (chunk, used, done) = match buf.iter().position(|&b| b == b'\n') {
+            Some(at) => (&buf[..at], at + 1, true),
+            None => (buf, buf.len(), false),
+        };
+        let room = MAX_LOG_LINE.saturating_sub(line.len());
+        line.extend_from_slice(&chunk[..chunk.len().min(room)]);
+        reader.consume(used);
+        if done {
+            return Some(decode(&line));
+        }
+    }
+}
+
+fn decode(line: &[u8]) -> String {
+    let line = line.strip_suffix(b"\r").unwrap_or(line);
+    String::from_utf8_lossy(line).into_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    async fn lines(input: &[u8]) -> Vec<String> {
+        let mut reader = BufReader::with_capacity(16, input);
+        let mut out = Vec::new();
+        while let Some(line) = read_log_line(&mut reader).await {
+            out.push(line);
+        }
+        out
+    }
+
+    #[tokio::test]
+    async fn lines_that_are_not_utf8_are_kept_and_reading_goes_on() {
+        let got = lines(b"bad \xff byte\nafter\r\nlast").await;
+        assert_eq!(got, ["bad \u{fffd} byte", "after", "last"]);
+        assert!(lines(b"").await.is_empty());
+        assert_eq!(lines(b"\n\n").await, ["", ""]);
+    }
+
+    #[tokio::test]
+    async fn a_long_line_is_cut_and_the_next_one_is_whole() {
+        let mut input = vec![b'x'; MAX_LOG_LINE * 3];
+        input.extend_from_slice(b"\nnext\n");
+        let got = lines(&input).await;
+        assert_eq!(got.len(), 2);
+        assert_eq!(got[0].len(), MAX_LOG_LINE);
+        assert_eq!(got[1], "next");
+    }
 }

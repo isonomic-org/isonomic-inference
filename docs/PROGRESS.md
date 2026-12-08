@@ -73,11 +73,9 @@ criteria, Files in scope and Out of scope.
 
 Bugs first, in this order:
 
-1. #65: a log line that is not UTF-8 ends log capture (ignored test in
-   `crates/llama/tests/races.rs`).
-2. #69: a stream error or a cut-off stream ends as a normal reply (ignored
+1. #69: a stream error or a cut-off stream ends as a normal reply (ignored
    tests in `crates/provider/tests/stress.rs`).
-3. The other defects found on 8 December (#70 to #80), and the
+2. The other defects found on 8 December (#70 to #80), and the
    catalogue entries #56 to #59.
 
 Then:
