@@ -236,7 +236,7 @@ apart the crashes are.
 - Test: crash, restart, advance 10 minutes healthy, crash, assert a 1 s
   backoff.
 
-**Files in scope.** `crates/worker/src/tasks.rs`, lifecycle tests,
+**Files in scope.** `crates/worker/src/actor/upkeep.rs`, lifecycle tests,
 `docs/spec.md`.
 
 **Out of scope.** The breaker thresholds.

@@ -24,8 +24,8 @@ pub use config::{
     ENV_ALLOW_LIST, HEALTH_PATH, RESERVED_ARGS, WORKER_NAME,
 };
 pub use isonomic_worker::{
-    probe_http, restart_backoff_secs, should_trip_breaker, Endpoint, ServiceState, BREAKER_WINDOW,
-    LOG_RING_CAPACITY,
+    probe_http, restart_backoff_secs, should_trip_breaker, ActivityGuard, Endpoint, ServiceState,
+    BREAKER_WINDOW, LOG_RING_CAPACITY,
 };
 
 /// Errors from starting or running the server. The same type every worker

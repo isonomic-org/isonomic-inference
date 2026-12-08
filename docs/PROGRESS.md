@@ -55,12 +55,10 @@ criteria, Files in scope and Out of scope.
   longer fail with "Text file busy" and dead ports stay reserved
   (`DeadPort`); the suite is deterministic again.
 
-- **P0 defects in merged code, first in line** (architecture review,
-  6 Dec): F1 a request during a crash restart starts a second worker; F2
-  idle unload can stop a model mid-request; F3 `stop` cannot interrupt a
-  first start. Described in `docs/architecture-backlog.md`. F1 has a test,
-  `a_request_during_a_crash_backoff_joins_the_restart` in
-  `crates/llama/tests/lifecycle.rs`, `#[ignore]`d until the fix.
+- **P0 lifecycle defects fixed** (8 Dec): F1 (#84), F2 (#85) and F3 (#86),
+  with #61 to #64, #66, #67 and #83. One task per supervisor now owns the
+  worker (`crates/worker/src/actor/`); see the newest entry in
+  `docs/status.md`.
 - The same review (`docs/architecture.md`) lists 23 remaining features,
   F1 to F23 in `docs/architecture-backlog*.md`. Issues are open for F1
   (#84), F2 (#85), F3 (#86) and F10 (#87), label `enhancement`; the
@@ -70,28 +68,22 @@ criteria, Files in scope and Out of scope.
   directory, a size limit from the spec, one download per file in a
   process, and no `.part` left after a failure (#71 fixed).
 
-- Status docs: `docs/status.md` holds the entries after #29; older ones
-  are in `docs/status-archive.md` (split on 8 Dec to stay under the size
-  limit). The ignored repros wait on the test clock only
+- Status docs: `docs/status.md` holds the entries from 6 Dec on; older
+  ones are in `docs/status-archive.md` (moved on 8 Dec to stay under the
+  size limit). The ignored repros wait on the test clock only
   (`advance_while_waiting` in the testkit); none depends on real time.
 
 ## Next issues
 
-P0 first, in this order, before anything else:
+Bugs first, in this order:
 
-1. F1 (#84): one start at a time; a request during a restart joins it. Done when
-   the ignored test passes without `#[ignore]`.
-2. F2 (#85): requests in flight keep the model loaded.
-3. F3 (#86): `stop` interrupts a start; the endpoint is read without the lock.
-
-Each P0 item now has an ignored test (F1 in `lifecycle.rs`, F2 in
-`crates/provider/tests/stress.rs`, F3 in `crates/llama/tests/stress.rs`).
-The supervisor defects #61, #62, #63 and #64 sit in the same code and are
-best fixed with F1 and F3, and so is the worker left running by two
-overlapping stops (#83; ignored test
-`overlapping_stops_never_leave_two_workers` in
-`crates/llama/tests/stress.rs`). The other defects found on 8 December
-(#65 to #80, except #71, which is fixed) come after the P0 items.
+1. #65: a log line that is not UTF-8 ends log capture (ignored test in
+   `crates/llama/tests/races.rs`).
+2. #69: a stream error or a cut-off stream ends as a normal reply (ignored
+   tests in `crates/provider/tests/stress.rs`).
+3. The other defects found on 8 December (#68, #70, #72 to #80; #71 is
+   fixed), and the
+   catalogue entries #56 to #59.
 
 Then:
 
@@ -111,5 +103,4 @@ Then:
    `docs/status.md`.
 2. Run the three commands under "Before pushing" in `CLAUDE.md`. They must
    pass before any change.
-3. Take the first P0 defect (F1, F2, F3) that is not merged. Only when
-   all three are merged, take the first other task above.
+3. Take the first open item under "Next issues" above.

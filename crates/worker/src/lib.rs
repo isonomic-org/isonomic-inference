@@ -16,15 +16,16 @@
 //! What differs between kinds of worker is a [`WorkerSpec`]: the binary, its
 //! arguments and its health probe. `isonomic-llama` is the first user.
 
+mod actor;
 mod health;
+mod launch;
 mod process;
 mod spec;
 mod state;
 mod supervisor;
-mod tasks;
 
+pub use actor::BREAKER_WINDOW;
 pub use health::probe_http;
 pub use spec::{HealthProbe, HttpProbe, SecretMode, WorkerError, WorkerSpec};
 pub use state::{restart_backoff_secs, should_trip_breaker, ServiceState};
-pub use supervisor::{Endpoint, WorkerSupervisor, LOG_RING_CAPACITY};
-pub use tasks::BREAKER_WINDOW;
+pub use supervisor::{ActivityGuard, Endpoint, WorkerSupervisor, LOG_RING_CAPACITY};

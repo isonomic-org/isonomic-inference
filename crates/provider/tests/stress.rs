@@ -123,7 +123,6 @@ async fn streams_dropped_halfway_do_not_disturb_the_others() {
 /// wait for it. Today only chunks count as activity, so a prompt that takes
 /// longer than the idle timeout to evaluate is cut off.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "known defect #85: idle unload stops the worker while a request is in flight"]
 async fn an_open_stream_keeps_the_worker_loaded() {
     let dir = tempfile::tempdir().unwrap();
     let server = FakeModelServer::start().await;
