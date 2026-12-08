@@ -10,6 +10,26 @@ The spec is [spec.md](spec.md).
   client direction and the server direction throughout. No behavior, API
   or test changed.
 
+## 2026-12-08 · Stress tests, cross-crate tests and known-defect repros
+
+- **Stress tests that pass** (`crates/llama/tests/stress.rs`,
+  `crates/provider/tests/stress.rs`): concurrent cold starts (one worker,
+  one gate check), start/stop churn, mixed requests and stops, kill -9 and
+  crash-on-start loops through the breaker and `reset`, idle unload churn
+  and steady load, 48 concurrent chat streams on one worker and one secret,
+  streams dropped halfway. Each counts launches with the stand-in and
+  checks none is left alive. Ten consecutive runs passed.
+- **Known defects, one `#[ignore]`d test each, with the issue in the
+  reason:** supervisor #61, #62, #64, #65; local provider #69; download #71;
+  protocol #72 to #79; F2, F3 and F10 of `architecture-backlog.md` now have
+  a test too. Run them with `cargo test -- --ignored` (protocol server-side
+  ones need `--features server`). Found by reading, no test yet: #63, #66,
+  #67, #68, #70; the xtask CLI items are #80.
+- No production code changed; no shared contract, wire format or the
+  frozen trait changed, so nothing needs `needs-master`. Deviation: the
+  defects are reported and not fixed here, because each fix changes the
+  behavior of a ported module and needs its own branch.
+
 ## 2026-12-06 · Architecture review, feature backlog, a test for the restart defect
 
 - **[architecture.md](architecture.md):** architecture, components, data

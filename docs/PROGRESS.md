@@ -74,6 +74,12 @@ P0 first, in this order, before anything else:
 2. F2: requests in flight keep the model loaded.
 3. F3: `stop` interrupts a start; the endpoint is read without the lock.
 
+Each P0 item now has an ignored test (F1 in `lifecycle.rs`, F2 in
+`crates/provider/tests/stress.rs`, F3 in `crates/llama/tests/stress.rs`).
+The supervisor defects #61, #62, #63 and #64 sit in the same code and are
+best fixed with F1 and F3; the other defects found on 8 December (#65 to
+#80) come after the P0 items.
+
 Then:
 
 1. The engine's model gateway calls models through this crate: it needs

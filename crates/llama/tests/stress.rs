@@ -1,0 +1,387 @@
+// Copyright 2026 Anud Inc.
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Stress tests for the supervised worker: many concurrent requests on a
+//! cold supervisor, start and stop churn, crash loops through the breaker
+//! and back, and the races between `stop`, a start and the fast path. Every
+//! test counts launches with the stand-in itself and checks that no worker
+//! is left running. Time is a clock the tests move by hand.
+#![cfg(unix)]
+
+mod common;
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+
+use common::{wait_for_state, Rig};
+use isonomic_inference_core::{RamDenial, RamGate};
+use isonomic_inference_testkit::{
+    process_gone, pump_until, wait_for_sleepers, wait_until, Launches, COUNTING_STANDIN,
+};
+use isonomic_llama::{LlamaError, ServiceState};
+
+const SECOND: Duration = Duration::from_secs(1);
+/// Longer than any test moves the clock.
+const NEVER: Duration = Duration::from_secs(100 * 24 * 3600);
+
+/// Like `COUNTING_STANDIN`, but exits at once while `{dir}/crash` exists.
+const FLAKY_STANDIN: &str = "#!/bin/sh\n\
+if [ -e \"{dir}/crash\" ]; then echo crashing; exit 1; fi\n\
+printf '%s\\n' \"$$\" >> \"{dir}/launches.txt\"\n\
+exec /bin/sleep 3600\n";
+
+/// Like `COUNTING_STANDIN`, but ignores SIGTERM, so a graceful stop has to
+/// wait out the whole grace period before the kill.
+const STUBBORN_STANDIN: &str = "#!/bin/sh\n\
+trap '' TERM\n\
+printf '%s\\n' \"$$\" >> \"{dir}/launches.txt\"\n\
+while :; do /bin/sleep 1; done\n";
+
+fn kill(pid: u32) {
+    let status = std::process::Command::new("/bin/kill")
+        .args(["-KILL", &pid.to_string()])
+        .status()
+        .unwrap();
+    assert!(status.success());
+}
+
+/// A gate that admits everything and counts how often it was asked.
+#[derive(Default)]
+struct CountingGate(AtomicUsize);
+
+impl RamGate for CountingGate {
+    fn admit(&self, _model_bytes: u64) -> Result<(), RamDenial> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn many_concurrent_requests_on_a_cold_supervisor_start_one_worker() {
+    let rig = Rig::new().await;
+    let launches = Launches::in_dir(rig.dir.path());
+    let mut config = rig.config(COUNTING_STANDIN);
+    config.steady_probe_interval = NEVER;
+    let gate = Arc::new(CountingGate::default());
+    let sup = Arc::new(rig.supervisor_with_gate(config, gate.clone()));
+
+    let requests: Vec<_> = (0..64)
+        .map(|_| {
+            let sup = Arc::clone(&sup);
+            tokio::spawn(async move { sup.ensure_running().await })
+        })
+        .collect();
+    let mut endpoints = Vec::new();
+    for request in requests {
+        endpoints.push(request.await.unwrap().unwrap());
+    }
+    assert!(endpoints.windows(2).all(|w| w[0] == w[1]));
+    wait_until("the launch to be recorded", || launches.count() == 1).await;
+    let pid = sup.pid().await.unwrap();
+    assert_eq!(launches.pids(), [pid]);
+    assert_eq!(launches.live(), [pid]);
+    assert_eq!(
+        gate.0.load(Ordering::SeqCst),
+        1,
+        "the gate is asked once per launch"
+    );
+    assert_eq!(sup.state(), ServiceState::Healthy);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn start_stop_churn_leaves_no_worker_behind() {
+    let rig = Rig::new().await;
+    let launches = Launches::in_dir(rig.dir.path());
+    let mut config = rig.config(COUNTING_STANDIN);
+    config.steady_probe_interval = NEVER;
+    let sup = rig.supervisor(config);
+
+    for round in 1..=25 {
+        sup.ensure_running().await.unwrap();
+        let pid = sup.pid().await.unwrap();
+        wait_until("the launch to be recorded", || launches.count() == round).await;
+        sup.stop().await;
+        assert_eq!(sup.state(), ServiceState::Stopped);
+        assert!(
+            process_gone(pid),
+            "round {round}: stop left the worker running"
+        );
+        assert!(sup.pid().await.is_none());
+    }
+    assert_eq!(launches.count(), 25);
+    assert!(
+        launches.live().is_empty(),
+        "left running: {:?}",
+        launches.live()
+    );
+    assert_eq!(sup.restart_total(), 0, "deliberate stops are not crashes");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn concurrent_requests_and_stops_never_leave_two_workers() {
+    let rig = Rig::new().await;
+    let launches = Launches::in_dir(rig.dir.path());
+    let mut config = rig.config(COUNTING_STANDIN);
+    config.steady_probe_interval = NEVER;
+    let sup = Arc::new(rig.supervisor(config));
+
+    let mut tasks = Vec::new();
+    for worker in 0..8 {
+        let sup = Arc::clone(&sup);
+        tasks.push(tokio::spawn(async move {
+            for i in 0..10 {
+                if (worker + i) % 3 == 0 {
+                    sup.stop().await;
+                } else {
+                    sup.ensure_running().await.unwrap();
+                }
+            }
+        }));
+    }
+    for task in tasks {
+        task.await.unwrap();
+    }
+    // At no point may more than one worker be alive; after a final stop
+    // none is.
+    assert!(launches.live().len() <= 1, "live: {:?}", launches.live());
+    sup.stop().await;
+    wait_until("every worker to be gone", || launches.live().is_empty()).await;
+    assert_eq!(sup.state(), ServiceState::Stopped);
+    assert_eq!(sup.restart_total(), 0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_crash_loop_trips_the_breaker_and_reset_recovers() {
+    let rig = Rig::new().await;
+    let launches = Launches::in_dir(rig.dir.path());
+    let mut config = rig.config(COUNTING_STANDIN);
+    config.steady_probe_interval = NEVER;
+    config.backoff = |_| SECOND;
+    let sup = rig.supervisor(config);
+    sup.ensure_running().await.unwrap();
+
+    // Five crashes are restarted; the sixth inside the window trips the breaker.
+    for crash in 1..=6u32 {
+        wait_until("the launch to be recorded", || {
+            launches.count() == crash as usize
+        })
+        .await;
+        wait_for_state(&sup, ServiceState::Healthy).await;
+        let pid = sup.pid().await.unwrap();
+        kill(pid);
+        if crash == 6 {
+            break;
+        }
+        wait_for_state(&sup, ServiceState::Starting).await;
+        wait_for_sleepers(&rig.clock, 2).await; // backoff + parked steady probe
+        rig.clock.advance(SECOND);
+        wait_until("the restart to be counted", || sup.restart_total() == crash).await;
+    }
+    wait_for_state(&sup, ServiceState::Degraded).await;
+    assert_eq!(sup.restart_total(), 5);
+    assert!(launches.live().is_empty(), "degraded with workers alive");
+    assert!(matches!(
+        sup.ensure_running().await.unwrap_err(),
+        LlamaError::Degraded
+    ));
+
+    // Report and retry: a reset clears the breaker and the next request starts.
+    sup.reset().await;
+    assert_eq!(sup.state(), ServiceState::Stopped);
+    sup.ensure_running().await.unwrap();
+    wait_until("the new launch to be recorded", || launches.count() == 7).await;
+    assert_eq!(launches.live().len(), 1);
+    assert_eq!(sup.state(), ServiceState::Healthy);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_worker_that_crashes_on_start_trips_the_breaker_without_leaks() {
+    let rig = Rig::new().await;
+    let launches = Launches::in_dir(rig.dir.path());
+    let mut config = rig.config(FLAKY_STANDIN);
+    config.steady_probe_interval = NEVER;
+    config.backoff = |_| SECOND;
+    let sup = rig.supervisor(config);
+    sup.ensure_running().await.unwrap();
+    wait_until("the first launch to be recorded", || launches.count() == 1).await;
+
+    // From now on every launch dies at once; the fake server still answers
+    // the probe, so each restart looks healthy and is then found dead.
+    std::fs::write(rig.dir.path().join("crash"), b"").unwrap();
+    kill(sup.pid().await.unwrap());
+    pump_until("the breaker to trip", &rig.clock, SECOND, || {
+        sup.state() == ServiceState::Degraded
+    })
+    .await;
+    assert_eq!(sup.restart_total(), 5);
+    assert_eq!(
+        launches.count(),
+        1,
+        "crashing launches never record themselves"
+    );
+    assert!(launches.live().is_empty());
+
+    // The cause is fixed; a reset brings it back.
+    std::fs::remove_file(rig.dir.path().join("crash")).unwrap();
+    sup.reset().await;
+    sup.ensure_running().await.unwrap();
+    wait_until("the new launch to be recorded", || launches.count() == 2).await;
+    assert_eq!(launches.live().len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn idle_unload_and_lazy_restart_churn() {
+    let rig = Rig::new().await;
+    let launches = Launches::in_dir(rig.dir.path());
+    let mut config = rig.config(COUNTING_STANDIN);
+    config.steady_probe_interval = NEVER;
+    config.idle_unload = Some(Duration::from_secs(60));
+    let sup = rig.supervisor(config);
+
+    for round in 1..=10 {
+        sup.ensure_running().await.unwrap();
+        wait_until("the launch to be recorded", || launches.count() == round).await;
+        let pid = sup.pid().await.unwrap();
+        pump_until(
+            "the idle unload",
+            &rig.clock,
+            Duration::from_secs(10),
+            || sup.state() == ServiceState::Stopped,
+        )
+        .await;
+        wait_until("the unloaded worker to be gone", || process_gone(pid)).await;
+    }
+    assert!(launches.live().is_empty());
+    assert_eq!(sup.restart_total(), 0, "idle unloads are not crashes");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn steady_activity_keeps_the_worker_loaded_under_load() {
+    let rig = Rig::new().await;
+    let launches = Launches::in_dir(rig.dir.path());
+    let mut config = rig.config(COUNTING_STANDIN);
+    config.steady_probe_interval = NEVER;
+    config.idle_unload = Some(Duration::from_secs(60));
+    let sup = Arc::new(rig.supervisor(config));
+    sup.ensure_running().await.unwrap();
+    wait_until("the launch to be recorded", || launches.count() == 1).await;
+
+    // Ten minutes of clock time with a request every 10 s from 8 callers.
+    for _ in 0..60 {
+        let calls: Vec<_> = (0..8)
+            .map(|_| {
+                let sup = Arc::clone(&sup);
+                tokio::spawn(async move { sup.ensure_running().await })
+            })
+            .collect();
+        for call in calls {
+            call.await.unwrap().unwrap();
+        }
+        rig.clock.advance(Duration::from_secs(10));
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(sup.state(), ServiceState::Healthy);
+    assert_eq!(launches.count(), 1, "the worker was unloaded while in use");
+}
+
+/// A caller that gives up on a slow first start (a client that disconnects,
+/// or a `select!` with a deadline) must not leave the supervisor reporting
+/// `Starting` with the pid of a worker that is gone.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "known defect: a cancelled ensure_running leaves the state Starting and a stale pid (#61)"]
+async fn a_cancelled_start_leaves_a_consistent_state() {
+    let rig = Rig::new().await;
+    let launches = Launches::in_dir(rig.dir.path());
+    let mut config = rig.config(COUNTING_STANDIN);
+    config.steady_probe_interval = NEVER;
+    let sup = Arc::new(rig.supervisor(config));
+    rig.server.set_hung(true); // the start probe never gets an answer
+
+    let start = tokio::spawn({
+        let sup = Arc::clone(&sup);
+        async move { sup.ensure_running().await }
+    });
+    wait_until("the launch to be recorded", || launches.count() == 1).await;
+    let pid = launches.pids()[0];
+    start.abort();
+    let _ = start.await;
+    wait_until("the abandoned worker to be gone", || process_gone(pid)).await;
+    rig.server.set_hung(false);
+
+    assert_eq!(sup.state(), ServiceState::Stopped, "stuck in Starting");
+    assert_eq!(sup.pid().await, None, "pid of a worker that is gone");
+}
+
+/// While `stop` waits out the grace period, the worker is on its way out.
+/// A request in that window must not be handed the dying worker's endpoint.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "known defect: during stop the state stays Healthy and requests get the dying worker (#64)"]
+async fn a_request_during_a_stop_is_not_given_the_dying_worker() {
+    let rig = Rig::new().await;
+    let launches = Launches::in_dir(rig.dir.path());
+    let mut config = rig.config(STUBBORN_STANDIN);
+    config.steady_probe_interval = NEVER;
+    let sup = Arc::new(rig.supervisor(config));
+    let old = sup.ensure_running().await.unwrap();
+    wait_until("the launch to be recorded", || launches.count() == 1).await;
+
+    let stop = tokio::spawn({
+        let sup = Arc::clone(&sup);
+        async move { sup.stop().await }
+    });
+    // The stand-in ignores SIGTERM, so stop is now waiting out its grace.
+    wait_for_sleepers(&rig.clock, 2).await; // grace + parked steady probe
+    assert_ne!(
+        sup.state(),
+        ServiceState::Healthy,
+        "a worker being stopped is reported healthy"
+    );
+    rig.clock.advance(Duration::from_secs(5));
+    stop.await.unwrap();
+    let new = sup.ensure_running().await.unwrap();
+    assert_ne!(new, old);
+}
+
+/// `stop` during a slow first start must end it within the stop grace, not
+/// wait for the start deadline (two minutes by default).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "known defect: stop waits behind a first start until the start deadline (F3 in docs/architecture-backlog.md)"]
+async fn stop_interrupts_a_first_start() {
+    let rig = Rig::new().await;
+    let launches = Launches::in_dir(rig.dir.path());
+    let mut config = rig.config(COUNTING_STANDIN);
+    config.steady_probe_interval = NEVER;
+    let sup = Arc::new(rig.supervisor(config));
+    rig.server.set_hung(true);
+
+    let start = tokio::spawn({
+        let sup = Arc::clone(&sup);
+        async move { sup.ensure_running().await }
+    });
+    wait_until("the launch to be recorded", || launches.count() == 1).await;
+    let pid = launches.pids()[0];
+    let stop = tokio::spawn({
+        let sup = Arc::clone(&sup);
+        async move { sup.stop().await }
+    });
+    // Ten seconds of clock time: twice the stop grace, far from the deadline.
+    for _ in 0..100 {
+        if stop.is_finished() {
+            break;
+        }
+        rig.clock.advance(Duration::from_millis(100));
+        tokio::time::sleep(Duration::from_millis(2)).await;
+    }
+    let finished = stop.is_finished();
+    rig.server.set_hung(false);
+    // Let the start finish either way so nothing is left behind.
+    pump_until("the start to end", &rig.clock, SECOND, || {
+        start.is_finished()
+    })
+    .await;
+    let _ = start.await;
+    sup.stop().await;
+    assert!(finished, "stop was still waiting behind the start");
+    assert!(process_gone(pid));
+}
