@@ -1,25 +1,23 @@
 // Copyright 2026 Anud Inc.
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The worker supervisor: lazy start, state, logs and the public handle.
-//! The background tasks that keep a running worker alive are in `tasks.rs`.
+//! The worker supervisor's public handle: lazy start, stop, state, logs and
+//! the activity guard. The task that owns the worker is in `actor.rs`.
 
 use std::collections::VecDeque;
 use std::fmt;
 use std::net::SocketAddr;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::atomic::{fence, AtomicU32, AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
-use isonomic_inference_core::{timeout, Clock, RamGate, SystemClock};
-use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
-use tokio::process::Child;
-use tokio::sync::{watch, Mutex};
+use isonomic_inference_core::{Clock, RamGate, SystemClock};
+use tokio::sync::{mpsc, oneshot, watch};
 
-use crate::process::{self, Guardian};
-use crate::spec::{SecretMode, WorkerError, WorkerSpec};
+use crate::actor::{self, Command};
+use crate::process;
+use crate::spec::{WorkerError, WorkerSpec};
 use crate::state::ServiceState;
-use crate::tasks;
 
 /// How many log lines are retained (last 50).
 pub const LOG_RING_CAPACITY: usize = 50;
@@ -55,40 +53,57 @@ pub(crate) struct Shared {
     pub clock: Arc<dyn Clock>,
     pub state_tx: watch::Sender<ServiceState>,
     pub state_rx: watch::Receiver<ServiceState>,
-    /// Pid of the worker that is currently running (0 = none). Cleared when
-    /// the worker has exited and been reaped.
-    pub live_tx: watch::Sender<u32>,
+    /// The current launch's pid and endpoint, written only by the actor.
+    pub view_tx: watch::Sender<View>,
     pub logs: std::sync::Mutex<VecDeque<String>>,
     pub restarts: std::sync::Mutex<VecDeque<Instant>>,
     pub last_used: std::sync::Mutex<Instant>,
     pub restart_total: AtomicU32,
-    /// Set during a deliberate stop (explicit stop / idle unload / drop) so the
-    /// monitor doesn't count the exit as a crash.
-    pub stopping: AtomicBool,
-    /// Bumped on every deliberate stop; background tasks from an older
-    /// generation exit instead of acting.
-    pub generation: AtomicU64,
-    /// Process-group id of the current worker (0 = none). Used for teardown.
+    /// Requests in flight. While any is, idle unload waits.
+    pub active: AtomicUsize,
+    /// Process-group id of the current worker (0 = none), set while it runs
+    /// and is not reaped. Used for teardown on drop.
     pub pgid: AtomicU32,
 }
 
-pub(crate) struct ControlState {
+/// What callers can read about the current launch without waiting.
+#[derive(Clone, Default)]
+pub(crate) struct View {
+    /// Pid of the worker that is running and not yet reaped.
     pub pid: Option<u32>,
+    /// Where the current (or most recent) launch listens.
     pub endpoint: Option<Endpoint>,
 }
 
-/// One launch of the worker.
-pub(crate) struct Launch {
-    pub child: Child,
-    pub pid: u32,
-    pub endpoint: Endpoint,
-    pub guardian: Guardian,
-}
-
 /// Supervises a single worker. Dropping it tears the process group down.
+///
+/// One task, started on first use, owns the worker process and handles
+/// every start, stop and restart in turn. Callers only send it requests and
+/// wait for the answer, so a caller that gives up changes nothing but its
+/// own wait.
 pub struct WorkerSupervisor {
     shared: Arc<Shared>,
-    control: Arc<Mutex<ControlState>>,
+    commands: OnceLock<mpsc::UnboundedSender<Command>>,
+}
+
+/// Held while a request is in flight: idle unload does not stop the worker
+/// while any guard is alive. Dropping the last one restarts the idle timer.
+#[must_use = "the request counts as in flight only while the guard is held"]
+pub struct ActivityGuard {
+    shared: Arc<Shared>,
+}
+
+impl Drop for ActivityGuard {
+    fn drop(&mut self) {
+        touch(&self.shared);
+        self.shared.active.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+impl fmt::Debug for ActivityGuard {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ActivityGuard").finish_non_exhaustive()
+    }
 }
 
 impl WorkerSupervisor {
@@ -100,7 +115,7 @@ impl WorkerSupervisor {
     /// supervisor makes goes through it.
     pub fn with_clock(spec: WorkerSpec, gate: Arc<dyn RamGate>, clock: Arc<dyn Clock>) -> Self {
         let (state_tx, state_rx) = watch::channel(ServiceState::Stopped);
-        let (live_tx, _) = watch::channel(0);
+        let (view_tx, _) = watch::channel(View::default());
         let now = clock.now();
         Self {
             shared: Arc::new(Shared {
@@ -109,23 +124,19 @@ impl WorkerSupervisor {
                 clock,
                 state_tx,
                 state_rx,
-                live_tx,
+                view_tx,
                 logs: std::sync::Mutex::new(VecDeque::with_capacity(LOG_RING_CAPACITY)),
                 restarts: std::sync::Mutex::new(VecDeque::new()),
                 last_used: std::sync::Mutex::new(now),
                 restart_total: AtomicU32::new(0),
-                stopping: AtomicBool::new(false),
-                generation: AtomicU64::new(0),
+                active: AtomicUsize::new(0),
                 pgid: AtomicU32::new(0),
             }),
-            control: Arc::new(Mutex::new(ControlState {
-                pid: None,
-                endpoint: None,
-            })),
+            commands: OnceLock::new(),
         }
     }
 
-    /// Current lifecycle state (stopped / starting / healthy / degraded).
+    /// Current lifecycle state.
     pub fn state(&self) -> ServiceState {
         *self.shared.state_tx.borrow()
     }
@@ -155,14 +166,16 @@ impl WorkerSupervisor {
         self.shared.restart_total.load(Ordering::SeqCst)
     }
 
-    /// Where the current (or most recent) launch listens.
+    /// Where the current (or most recent) launch listens. Never waits for a
+    /// start or a stop.
     pub async fn endpoint(&self) -> Option<Endpoint> {
-        self.control.lock().await.endpoint.clone()
+        self.shared.view_tx.borrow().endpoint.clone()
     }
 
-    /// The current worker pid, if one is running.
+    /// The current worker pid, if one is running. Never waits for a start
+    /// or a stop.
     pub async fn pid(&self) -> Option<u32> {
-        self.control.lock().await.pid
+        self.shared.view_tx.borrow().pid
     }
 
     /// Record activity so the idle-unload timer restarts.
@@ -170,125 +183,93 @@ impl WorkerSupervisor {
         touch(&self.shared);
     }
 
+    /// Mark a request as in flight until the guard is dropped. Take it
+    /// before [`ensure_running`](Self::ensure_running), so an idle unload
+    /// either sees it or has already begun and the start waits for it.
+    pub fn activity(&self) -> ActivityGuard {
+        self.shared.active.fetch_add(1, Ordering::SeqCst);
+        fence(Ordering::SeqCst);
+        touch(&self.shared);
+        ActivityGuard {
+            shared: Arc::clone(&self.shared),
+        }
+    }
+
     /// Lazy start: ensure the worker is running and healthy, starting it on
-    /// demand. Consults the memory gate before any spawn (refuses with a
+    /// demand. A call that arrives while a start or restart is under way
+    /// joins it. Consults the memory gate before any spawn (refuses with a
     /// clear reason rather than thrashing). Returns where to reach it.
+    ///
+    /// Cancelling the call is safe: if every caller waiting on a first
+    /// start gives up, that start is ended.
     pub async fn ensure_running(&self) -> Result<Endpoint, WorkerError> {
         self.touch();
         match self.state() {
             ServiceState::Degraded => return Err(WorkerError::Degraded),
             ServiceState::Healthy => {
-                if let Some(endpoint) = self.endpoint().await {
+                if let Some(endpoint) = self.shared.view_tx.borrow().endpoint.clone() {
                     return Ok(endpoint);
                 }
             }
             _ => {}
         }
-
-        let mut ctl = self.control.lock().await;
-        // Re-check under the lock: another caller may have finished starting it.
-        match *self.shared.state_tx.borrow() {
-            ServiceState::Degraded => return Err(WorkerError::Degraded),
-            ServiceState::Healthy => {
-                if let Some(endpoint) = ctl.endpoint.clone() {
-                    return Ok(endpoint);
-                }
-            }
-            _ => {}
-        }
-
-        self.shared.spec.validate()?;
-        tasks::admit(&self.shared).await?;
-
-        self.shared.stopping.store(false, Ordering::SeqCst);
-        let generation = self.shared.generation.load(Ordering::SeqCst);
-        self.shared.state_tx.send_replace(ServiceState::Starting);
-
-        let shared = &self.shared;
-        let Launch {
-            mut child,
-            pid,
-            endpoint,
-            mut guardian,
-        } = match launch(shared) {
-            Ok(launch) => launch,
-            Err(err) => {
-                shared.state_tx.send_replace(ServiceState::Stopped);
-                return Err(err);
-            }
+        let (answer, answered) = oneshot::channel();
+        let mut waiting = Waiting {
+            supervisor: self,
+            armed: true,
         };
-        ctl.pid = Some(pid);
-        ctl.endpoint = Some(endpoint.clone());
-
-        let deadline = shared.clock.now() + shared.spec.start_timeout;
-        let failure = loop {
-            if probe(shared, &endpoint).await {
-                break None;
-            }
-            if child.try_wait().ok().flatten().is_some() {
-                break Some(WorkerError::StartFailed);
-            }
-            if shared.clock.now() >= deadline {
-                // The worker is not reaped yet, so its group id is still ours.
-                process::kill_group_now(pid);
-                let _ = child.wait().await;
-                break Some(WorkerError::StartTimeout(shared.spec.start_timeout));
-            }
-            shared.clock.sleep(shared.spec.probe_interval).await;
-        };
-        if let Some(err) = failure {
-            process::reap_group(&mut guardian, pid);
-            ctl.pid = None;
-            shared.pgid.store(0, Ordering::SeqCst);
-            shared.live_tx.send_replace(0);
-            shared.state_tx.send_replace(ServiceState::Stopped);
-            return Err(err);
+        self.send(Command::Start(answer));
+        let result = answered.await.unwrap_or(Err(WorkerError::Stopped));
+        waiting.armed = false;
+        if result.is_ok() {
+            self.touch();
         }
-
-        shared.state_tx.send_replace(ServiceState::Healthy);
-        self.touch();
-        tokio::spawn(tasks::run_monitor(
-            Arc::clone(shared),
-            Arc::clone(&self.control),
-            child,
-            guardian,
-            pid,
-            generation,
-        ));
-        tokio::spawn(tasks::run_steady_probe(
-            Arc::clone(shared),
-            Arc::clone(&self.control),
-            generation,
-        ));
-        if let Some(idle) = shared.spec.idle_unload {
-            tokio::spawn(tasks::run_idle_watcher(
-                Arc::clone(shared),
-                Arc::clone(&self.control),
-                idle,
-                generation,
-            ));
-        }
-        Ok(endpoint)
+        result
     }
 
     /// Deliberate stop (also used by idle unload): SIGTERM to the process
-    /// group, a grace period, then SIGKILL. Not counted as a crash.
+    /// group, a grace period, then SIGKILL. Not counted as a crash. Returns
+    /// once the worker is gone; a start under way is ended and its callers
+    /// get [`WorkerError::Stopped`]. Overlapping stops all return together.
     pub async fn stop(&self) {
-        tasks::stop_with(&self.shared, &self.control).await;
+        let (answer, answered) = oneshot::channel();
+        self.send(Command::Stop(answer));
+        let _ = answered.await;
     }
 
     /// "Report and retry": clear the breaker window and return to Stopped so
     /// the next request can lazily start again.
     pub async fn reset(&self) {
-        tasks::stop_with(&self.shared, &self.control).await;
+        self.stop().await;
         self.shared.restarts.lock().expect("restarts lock").clear();
+    }
+
+    fn send(&self, command: Command) {
+        let commands = self
+            .commands
+            .get_or_init(|| actor::spawn(Arc::clone(&self.shared)));
+        // If the task is gone (its runtime ended), the answer channel closes
+        // and the caller sees that.
+        let _ = commands.send(command);
+    }
+}
+
+/// Tells the actor when a caller stops waiting for a start.
+struct Waiting<'a> {
+    supervisor: &'a WorkerSupervisor,
+    armed: bool,
+}
+
+impl Drop for Waiting<'_> {
+    fn drop(&mut self) {
+        if self.armed {
+            self.supervisor.send(Command::Abandoned);
+        }
     }
 }
 
 impl Drop for WorkerSupervisor {
     fn drop(&mut self) {
-        self.shared.stopping.store(true, Ordering::SeqCst);
-        self.shared.generation.fetch_add(1, Ordering::SeqCst);
         // Non-zero only while the worker is running and not yet reaped, so
         // the group id is still ours.
         let pgid = self.shared.pgid.swap(0, Ordering::SeqCst);
@@ -298,65 +279,6 @@ impl Drop for WorkerSupervisor {
 
 pub(crate) fn touch(shared: &Shared) {
     *shared.last_used.lock().expect("last_used lock") = shared.clock.now();
-}
-
-/// Start the worker: a loopback address and a secret chosen for this launch,
-/// an environment built from the allow-list, its own process group.
-pub(crate) fn launch(shared: &Arc<Shared>) -> Result<Launch, WorkerError> {
-    let spec = &shared.spec;
-    spec.validate()?;
-    let addr = process::alloc_loopback_addr(spec.port)?;
-    let mut env = spec.env.clone();
-    let api_key = match &spec.secret {
-        SecretMode::PerLaunch { env_var } => {
-            let key = process::new_secret()?;
-            env.push((env_var.clone(), key.clone()));
-            Some(key)
-        }
-        SecretMode::Disabled => None,
-    };
-    let args = spec.command_line(addr);
-    let mut spawned =
-        process::spawn_worker(&spec.binary_path, &args, &env).map_err(WorkerError::Spawn)?;
-    let pid = spawned.pid;
-    if let Some(stdout) = spawned.child.stdout.take() {
-        spawn_log_pump(Arc::clone(shared), stdout, "stdout");
-    }
-    if let Some(stderr) = spawned.child.stderr.take() {
-        spawn_log_pump(Arc::clone(shared), stderr, "stderr");
-    }
-    push_log(
-        shared,
-        format!("spawned {} (pid {pid}) on {addr}", spec.name),
-    );
-    shared.pgid.store(pid, Ordering::SeqCst);
-    shared.live_tx.send_replace(pid);
-    Ok(Launch {
-        child: spawned.child,
-        pid,
-        endpoint: Endpoint { addr, api_key },
-        guardian: spawned.guardian,
-    })
-}
-
-/// One bounded health probe against `endpoint`.
-pub(crate) async fn probe(shared: &Shared, endpoint: &Endpoint) -> bool {
-    let attempt = shared.spec.probe.check(endpoint);
-    timeout(shared.clock.as_ref(), shared.spec.probe_timeout, attempt)
-        .await
-        .unwrap_or(false)
-}
-
-fn spawn_log_pump<R>(shared: Arc<Shared>, reader: R, label: &'static str)
-where
-    R: AsyncRead + Unpin + Send + 'static,
-{
-    tokio::spawn(async move {
-        let mut lines = BufReader::new(reader).lines();
-        while let Ok(Some(line)) = lines.next_line().await {
-            push_log(&shared, format!("[{label}] {line}"));
-        }
-    });
 }
 
 pub(crate) fn push_log(shared: &Shared, line: String) {

@@ -179,7 +179,6 @@ async fn concurrent_requests_and_stops_never_leave_two_workers() {
 /// then start a second worker next to the first, and the first stop would
 /// return without ever ending its worker.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "known defect #83: a stop that overlaps another reports Stopped while the worker is alive; the next start leaves two workers and the first is never ended"]
 async fn overlapping_stops_never_leave_two_workers() {
     let rig = Rig::new().await;
     let launches = Launches::in_dir(rig.dir.path());
@@ -386,7 +385,6 @@ async fn steady_activity_keeps_the_worker_loaded_under_load() {
 /// or a `select!` with a deadline) must not leave the supervisor reporting
 /// `Starting` with the pid of a worker that is gone.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "known defect: a cancelled ensure_running leaves the state Starting and a stale pid (#61)"]
 async fn a_cancelled_start_leaves_a_consistent_state() {
     let rig = Rig::new().await;
     let launches = Launches::in_dir(rig.dir.path());
@@ -413,7 +411,6 @@ async fn a_cancelled_start_leaves_a_consistent_state() {
 /// While `stop` waits out the grace period, the worker is on its way out.
 /// A request in that window must not be handed the dying worker's endpoint.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "known defect: during stop the state stays Healthy and requests get the dying worker (#64)"]
 async fn a_request_during_a_stop_is_not_given_the_dying_worker() {
     let rig = Rig::new().await;
     let launches = Launches::in_dir(rig.dir.path());
@@ -443,7 +440,6 @@ async fn a_request_during_a_stop_is_not_given_the_dying_worker() {
 /// `stop` during a slow first start must end it within the stop grace, not
 /// wait for the start deadline (two minutes by default).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "known defect #86: stop waits behind a first start until the start deadline"]
 async fn stop_interrupts_a_first_start() {
     let rig = Rig::new().await;
     let launches = Launches::in_dir(rig.dir.path());

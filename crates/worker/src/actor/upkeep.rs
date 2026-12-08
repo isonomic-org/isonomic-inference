@@ -1,0 +1,157 @@
+// Copyright 2026 Anud Inc.
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The actor's upkeep of a worker it started: crash restarts with backoff
+//! and the breaker, the steady health probe, and idle unload.
+
+use std::sync::atomic::{fence, Ordering};
+use std::time::Duration;
+
+use super::{probe_after, Actor, Phase, BREAKER_WINDOW};
+use crate::launch::{admit, launch};
+use crate::process;
+use crate::spec::WorkerError;
+use crate::state::{should_trip_breaker, ServiceState};
+use crate::supervisor::push_log;
+
+impl Actor {
+    pub(super) fn crashed(&mut self) {
+        self.start_error = None;
+        push_log(
+            &self.shared,
+            format!("{} exited unexpectedly", self.shared.spec.name),
+        );
+        let tripped = {
+            let mut restarts = self.shared.restarts.lock().expect("restarts lock");
+            let now = self.shared.clock.now();
+            restarts.push_back(now);
+            while let Some(front) = restarts.front() {
+                if now.duration_since(*front) > BREAKER_WINDOW {
+                    restarts.pop_front();
+                } else {
+                    break;
+                }
+            }
+            should_trip_breaker(restarts.len() as u32)
+        };
+        if tripped {
+            push_log(
+                &self.shared,
+                "circuit breaker tripped: >5 restarts in 10 min, entering degraded".to_string(),
+            );
+            return self.degrade(WorkerError::Degraded);
+        }
+        self.phase = Phase::Backoff;
+        self.publish(ServiceState::Starting);
+        let backoff = (self.shared.spec.backoff)(self.attempt);
+        self.attempt = self.attempt.saturating_add(1);
+        self.timer = Some(self.shared.clock.sleep(backoff));
+    }
+
+    pub(super) async fn on_timer(&mut self) {
+        match self.phase {
+            Phase::Backoff => self.restart().await,
+            Phase::Stopping => {
+                // The grace is over: kill what is left. Not reaped yet, so
+                // the group id is still ours.
+                if let Some(launch) = &self.launch {
+                    process::kill_group_now(launch.pid);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The backoff is over: ask the gate again, then launch.
+    pub(super) async fn restart(&mut self) {
+        // A refusal stops here: the worker is not restarted, the state goes
+        // back to Stopped, and the next request's lazy start asks again.
+        if let Err(reason) = admit(&self.shared).await {
+            push_log(&self.shared, format!("restart refused: {reason}"));
+            return self.fail_start(reason);
+        }
+        self.shared.restart_total.fetch_add(1, Ordering::SeqCst);
+        match launch(&self.shared) {
+            Ok(launch) => self.started(launch, true),
+            Err(err) => {
+                push_log(&self.shared, format!("respawn failed: {err}"));
+                self.degrade(err);
+            }
+        }
+    }
+
+    pub(super) fn on_steady_tick(&mut self) {
+        match self.phase {
+            Phase::Healthy => {
+                if let Some(launch) = &self.launch {
+                    let probe = probe_after(&self.shared, launch.endpoint.clone(), None);
+                    self.steady_probe = Some(probe);
+                }
+            }
+            // A restart is under way: keep the schedule.
+            Phase::Starting { restart: true } | Phase::Backoff => self.arm_steady(),
+            _ => {}
+        }
+    }
+
+    pub(super) fn on_steady_probe(&mut self, ok: bool) {
+        self.arm_steady();
+        if ok {
+            self.steady_failures = 0;
+            return;
+        }
+        self.steady_failures += 1;
+        if self.steady_failures >= 2 {
+            push_log(
+                &self.shared,
+                "health probe failed twice while process alive: killing for restart".to_string(),
+            );
+            if let Some(launch) = &self.launch {
+                process::kill_pid(launch.pid);
+            }
+            self.steady_failures = 0;
+        }
+    }
+
+    pub(super) fn on_idle_tick(&mut self) {
+        let Some(idle) = self.shared.spec.idle_unload else {
+            return;
+        };
+        match self.phase {
+            Phase::Healthy => {}
+            Phase::Starting { restart: true } | Phase::Backoff => return self.arm_idle(),
+            _ => return,
+        }
+        let last_used = *self.shared.last_used.lock().expect("last_used lock");
+        let idle_for = self.shared.clock.now().saturating_duration_since(last_used);
+        if idle_for < idle || self.shared.active.load(Ordering::SeqCst) > 0 {
+            return self.arm_idle();
+        }
+        // Say the worker is going before looking at requests a last time: a
+        // request that starts now either is seen here or sees the stop and
+        // waits for the next start.
+        self.publish(ServiceState::Stopping);
+        fence(Ordering::SeqCst);
+        if self.shared.active.load(Ordering::SeqCst) > 0 {
+            self.publish(ServiceState::Healthy);
+            return self.arm_idle();
+        }
+        push_log(
+            &self.shared,
+            format!("idle for {idle:?}: unloading {}", self.shared.spec.name),
+        );
+        self.stop(None);
+    }
+
+    pub(super) fn arm_steady(&mut self) {
+        let interval = self.shared.spec.steady_probe_interval;
+        self.steady_sleep = Some(self.shared.clock.sleep(interval));
+    }
+
+    pub(super) fn arm_idle(&mut self) {
+        if let Some(idle) = self.shared.spec.idle_unload {
+            let check = (idle / 2).max(Duration::from_millis(25));
+            self.idle_sleep = Some(self.shared.clock.sleep(check));
+        }
+    }
+}

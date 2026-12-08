@@ -9,6 +9,9 @@ pub enum ServiceState {
     Stopped,
     Starting,
     Healthy,
+    /// A deliberate stop or an idle unload is ending the worker. Requests
+    /// wait for the next start.
+    Stopping,
     /// Circuit breaker tripped: more than 5 restarts in 10 minutes.
     Degraded,
 }
@@ -20,6 +23,7 @@ impl ServiceState {
             ServiceState::Stopped => "stopped",
             ServiceState::Starting => "starting",
             ServiceState::Healthy => "healthy",
+            ServiceState::Stopping => "stopping",
             ServiceState::Degraded => "degraded",
         }
     }
@@ -30,6 +34,7 @@ impl ServiceState {
             "stopped" => Some(ServiceState::Stopped),
             "starting" => Some(ServiceState::Starting),
             "healthy" => Some(ServiceState::Healthy),
+            "stopping" => Some(ServiceState::Stopping),
             "degraded" => Some(ServiceState::Degraded),
             _ => None,
         }
@@ -74,6 +79,7 @@ mod tests {
             ServiceState::Stopped,
             ServiceState::Starting,
             ServiceState::Healthy,
+            ServiceState::Stopping,
             ServiceState::Degraded,
         ] {
             assert_eq!(ServiceState::parse(state.as_str()), Some(state));

@@ -20,7 +20,7 @@ use isonomic_inference_core::{RamDenial, RamGate};
 use isonomic_inference_testkit::{
     advance_while_waiting, process_gone, wait_until, Launches, COUNTING_STANDIN,
 };
-use isonomic_llama::ServiceState;
+use isonomic_llama::{LlamaError, ServiceState};
 
 const SECOND: Duration = Duration::from_secs(1);
 /// Longer than any test moves the clock.
@@ -59,15 +59,14 @@ async fn poll_once<F: Future + Unpin>(future: &mut F) -> Poll<F::Output> {
 }
 
 /// `stop` called while a start is between the memory gate and the launch.
-/// Once `stop` has returned, the worker must stay stopped: its exit is not
-/// a crash and it is not launched again.
+/// The stop wins: the start returns `Stopped` without launching, and the
+/// worker stays stopped: nothing is counted as a crash or launched again.
 ///
 /// The test runs on one thread and the gate itself takes the first step of
 /// the stop, so the order of events is fixed. When `stop` returns, the task
 /// that watched the worker has already decided what its exit was: a crash
 /// leaves a restart waiting on the clock for the backoff.
 #[tokio::test]
-#[ignore = "known defect: a stop that overlaps a start is undone and the worker is relaunched (#62)"]
 async fn a_stop_during_a_start_is_not_undone() {
     let rig = Rig::new().await;
     let launches = Launches::in_dir(rig.dir.path());
@@ -81,8 +80,12 @@ async fn a_stop_during_a_start_is_not_undone() {
         async move { sup.stop().await }
     }));
 
-    // The stop begins inside this start and waits for it to let go.
-    sup.ensure_running().await.unwrap();
+    // The stop begins inside this start and ends it.
+    let started = sup.ensure_running().await;
+    assert!(
+        matches!(started, Err(LlamaError::Stopped)),
+        "the start was not ended by the stop: {started:?}"
+    );
     let stop = gate.step.lock().unwrap().take();
     stop.expect("the stop to be waiting for the start").await;
     assert_eq!(sup.state(), ServiceState::Stopped);
@@ -107,15 +110,14 @@ async fn a_stop_during_a_start_is_not_undone() {
     );
     assert_eq!(
         launches.count(),
-        1,
-        "the worker was launched again after stop"
+        0,
+        "the worker was launched although the stop came first"
     );
     assert_eq!(sup.state(), ServiceState::Stopped);
 }
 
 /// After a caller abandons a first start, `stop` must still return.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "known defect: after a cancelled start, stop waits forever for a worker no one reaps (#61)"]
 async fn stop_returns_after_a_cancelled_start() {
     let rig = Rig::new().await;
     let launches = Launches::in_dir(rig.dir.path());
