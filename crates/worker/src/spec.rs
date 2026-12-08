@@ -205,6 +205,27 @@ pub enum WorkerError {
     ReservedArg(String),
     #[error("io error: {0}")]
     Io(#[from] std::io::Error),
+    #[error("worker was stopped before it became ready")]
+    Stopped,
+}
+
+impl WorkerError {
+    /// A copy for each caller that waited on the same start. I/O errors keep
+    /// their kind and message.
+    pub(crate) fn duplicate(&self) -> WorkerError {
+        let io = |err: &std::io::Error| std::io::Error::new(err.kind(), err.to_string());
+        match self {
+            WorkerError::RamDenied(denial) => WorkerError::RamDenied(denial.clone()),
+            WorkerError::Degraded => WorkerError::Degraded,
+            WorkerError::StartFailed => WorkerError::StartFailed,
+            WorkerError::StartTimeout(limit) => WorkerError::StartTimeout(*limit),
+            WorkerError::Spawn(err) => WorkerError::Spawn(io(err)),
+            WorkerError::EnvNotAllowed(name) => WorkerError::EnvNotAllowed(name.clone()),
+            WorkerError::ReservedArg(arg) => WorkerError::ReservedArg(arg.clone()),
+            WorkerError::Io(err) => WorkerError::Io(io(err)),
+            WorkerError::Stopped => WorkerError::Stopped,
+        }
+    }
 }
 
 #[cfg(test)]

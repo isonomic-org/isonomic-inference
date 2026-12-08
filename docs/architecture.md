@@ -55,8 +55,8 @@ crate here and `inference-core` has no process, network or file code.
 What is solid and should not be reopened: the launch hardening (environment
 from an allow-list, loopback, per-launch port and secret kept off the command
 line, process group, guardian that survives SIGKILL of the parent); the
-generation counter that retires background tasks on a deliberate stop; the
-injected clock on every policy wait; the `.part`-then-rename download; and
+single task that owns each worker and orders its starts, stops and
+restarts (`crates/worker/src/actor/`, since #84); the injected clock on every policy wait; the `.part`-then-rename download; and
 the protocol crate's limits, diagnostics and constant-memory decoders.
 
 ## 3. Data flow
