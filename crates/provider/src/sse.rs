@@ -21,12 +21,15 @@ pub(crate) fn parse_sse_line(line: &str) -> Result<SseEvent, GatewayError> {
     if line.is_empty() || line.starts_with(':') {
         return Ok(SseEvent::Ignore);
     }
-    // Some servers report a failure on a line of its own.
-    if let Some(message) = line.strip_prefix("error:") {
-        return Err(GatewayError::Protocol(format!(
-            "the server reported an error in the stream: {}",
-            message.trim()
-        )));
+    // The model server reports some failures on a line of their own,
+    // `error: {...}` with the same object as an error event.
+    if let Some(rest) = line.strip_prefix("error:") {
+        let rest = rest.trim();
+        let message = match serde_json::from_str::<serde_json::Value>(rest) {
+            Ok(value) => error_message(&value),
+            Err(_) => rest.to_string(),
+        };
+        return Err(stream_error(&message));
     }
     let Some(data) = line.strip_prefix("data:") else {
         return Ok(SseEvent::Ignore);
@@ -40,13 +43,7 @@ pub(crate) fn parse_sse_line(line: &str) -> Result<SseEvent, GatewayError> {
     // A failure part-way through generation arrives as an event with an
     // `error` object and no choices.
     if let Some(error) = value.get("error").filter(|e| !e.is_null()) {
-        let message = error["message"]
-            .as_str()
-            .map(str::to_string)
-            .unwrap_or_else(|| error.to_string());
-        return Err(GatewayError::Protocol(format!(
-            "the server reported an error in the stream: {message}"
-        )));
+        return Err(stream_error(&error_message(error)));
     }
     let delta = value["choices"][0]["delta"]["content"]
         .as_str()
@@ -70,6 +67,23 @@ pub(crate) fn parse_sse_line(line: &str) -> Result<SseEvent, GatewayError> {
         finish_reason,
         tool_calls,
     }))
+}
+
+/// The readable part of an error object: its `message`, a plain string as
+/// is, or else the object itself.
+fn error_message(error: &serde_json::Value) -> String {
+    let error = error.get("error").unwrap_or(error);
+    error["message"]
+        .as_str()
+        .or_else(|| error.as_str())
+        .map(str::to_string)
+        .unwrap_or_else(|| error.to_string())
+}
+
+fn stream_error(message: &str) -> GatewayError {
+    GatewayError::Protocol(format!(
+        "the server reported an error in the stream: {message}"
+    ))
 }
 
 /// Tool-call fragments from `choices[0].delta.tool_calls`. The first
@@ -184,6 +198,15 @@ mod tests {
         assert!(matches!(
             parse_sse_line("error: out of memory"),
             Err(GatewayError::Protocol(m)) if m.contains("out of memory")
+        ));
+        // The shape the model server sends, and a plain string.
+        assert!(matches!(
+            parse_sse_line(r#"error: {"code":500,"message":"context full","type":"server_error"}"#),
+            Err(GatewayError::Protocol(m)) if m.ends_with(": context full")
+        ));
+        assert!(matches!(
+            parse_sse_line(r#"data: {"error":"boom"}"#),
+            Err(GatewayError::Protocol(m)) if m.ends_with(": boom")
         ));
         // A null error field is not an error.
         assert!(matches!(

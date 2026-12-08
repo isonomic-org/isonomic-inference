@@ -256,8 +256,10 @@ impl InferenceProvider for LocalLlama {
                     break;
                 }
             }
-            // Without the end marker the reply may be cut short: say so
-            // rather than end as if it were complete.
+            // The model server always ends a stream with `[DONE]`. Without
+            // it the reply may be cut short: say so rather than end as if it
+            // were complete. A server that leaves the marker out is not
+            // supported.
             if !done {
                 Err(GatewayError::Protocol(
                     "the stream ended before the server marked it complete".to_string(),
