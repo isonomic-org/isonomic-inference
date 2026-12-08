@@ -59,6 +59,9 @@ criteria, Files in scope and Out of scope.
   with #61 to #64, #66, #67 and #83. One task per supervisor now owns the
   worker (`crates/worker/src/actor/`); see the newest entry in
   `docs/status.md`.
+- **Launch checks** (8 Dec): the API key comes only from the supervisor,
+  health probes go without the secret, and an answer only counts from a
+  live worker; see the newest entry in `docs/status.md`.
 - The same review (`docs/architecture.md`) lists 23 remaining features,
   F1 to F23 in `docs/architecture-backlog*.md`. Issues are open for F1
   (#84), F2 (#85), F3 (#86) and F10 (#87), label `enhancement`; the

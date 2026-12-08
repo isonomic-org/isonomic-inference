@@ -244,6 +244,12 @@ impl Actor {
         let Some(launch) = self.launch.as_mut() else {
             return;
         };
+        // An answer only counts while this launch's process is alive: if it
+        // exited, whatever answered on its port is not the worker, and it
+        // must not be handed the endpoint and its secret.
+        if healthy && matches!(launch.child_exited(), Some(true)) {
+            return self.on_exit();
+        }
         if healthy {
             let endpoint = launch.endpoint.clone();
             self.phase = Phase::Healthy;

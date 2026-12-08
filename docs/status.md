@@ -4,6 +4,33 @@ What is actually built, newest first, with every deviation and deferral.
 The spec is [spec.md](spec.md). Entries up to and including #29 are in
 [status-archive.md](status-archive.md).
 
+## 2026-12-08 · Launch checks: the secret goes only to the worker
+
+- **The API key comes only from the supervisor.** `LLAMA_API_KEY` is no
+  longer on the llama worker's environment allow-list: a configuration
+  that sets it is refused before anything starts, with or without a
+  per-launch secret (`ApiKeyMode::Disabled` included). The supervisor
+  still hands each launch its own secret.
+- **Health probes go without the secret.** `HttpProbe::get` no longer
+  sends the launch secret; the llama server's `/health` is public, so the
+  secret is only sent once the worker has answered as healthy.
+  `HttpProbe::get_with_secret` is there for a worker whose health path
+  needs it.
+- **An answer counts only from a live worker.** If the worker has exited
+  by the time a start probe is answered, the answer came from something
+  else on the port: the start fails (`StartFailed`), or a restart is
+  counted as a crash, and the endpoint is not handed out.
+- **The steady probe's kill goes through the child handle**, which only
+  signals a process that has not been reaped yet, instead of a raw pid.
+- Tests: `crates/llama/tests/hardening.rs` (API key in the environment
+  with no secret; an answer after the worker exited), `crates/worker/src/spec.rs`
+  (which probe sends the secret). The crash stand-in in the llama tests now
+  stays up until its first start is done, since an early exit is no
+  longer taken for a start.
+- Still open: the port is chosen and released before the worker binds it
+  (F22). A process that takes the port in between and answers while the
+  worker is alive is not detected.
+
 ## 2026-12-08 · One task owns each worker: P0 lifecycle fixes
 
 Fixes #84 (F1), #86 (F3), #85 (F2), #61, #62, #63, #64, #66, #67 and #83.

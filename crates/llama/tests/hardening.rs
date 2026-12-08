@@ -12,7 +12,9 @@ use std::path::Path;
 use std::time::Duration;
 
 use common::{Rig, SLEEPER};
-use isonomic_inference_testkit::{process_gone, read_lines, wait_until, RECORDING_STANDIN};
+use isonomic_inference_testkit::{
+    process_gone, pump_until, read_lines, wait_until, RECORDING_STANDIN,
+};
 use isonomic_llama::{ApiKeyMode, LlamaError, ServiceState, API_KEY_ENV, ENV_ALLOW_LIST};
 
 /// Variables a POSIX shell adds to its own environment. The stand-in is a
@@ -53,7 +55,7 @@ async fn the_worker_environment_contains_only_allow_listed_variables() {
     let (env, _) = recorded(rig.dir.path()).await;
     for (name, _) in &env {
         assert!(
-            ENV_ALLOW_LIST.contains(&name.as_str()),
+            ENV_ALLOW_LIST.contains(&name.as_str()) || name == API_KEY_ENV,
             "{name} reached the worker but is not on the allow-list"
         );
     }
@@ -93,17 +95,15 @@ async fn the_worker_listens_on_loopback_with_a_new_secret_for_every_launch() {
     assert!(first.addr.ip().is_loopback());
 
     // The secret reaches the server through its environment, never its
-    // command line, and is sent on every request, the health probe included.
+    // command line. The health probe does not carry it: the health path is
+    // public, so the secret only goes to a server that answered as healthy.
     let key = first.api_key.clone().expect("a secret per launch");
     assert_eq!(key.len(), 64);
     assert_eq!(value(&env, API_KEY_ENV), Some(key.as_str()));
     assert!(args.iter().all(|a| !a.contains(&key)));
     let probes = rig.server.requests_to("GET /health");
     assert!(!probes.is_empty());
-    let expected = format!("Bearer {key}");
-    assert!(probes
-        .iter()
-        .all(|p| p.authorization.as_deref() == Some(expected.as_str())));
+    assert!(probes.iter().all(|p| p.authorization.is_none()));
     assert!(
         !format!("{first:?}").contains(&key),
         "Debug must redact the secret"
@@ -131,6 +131,19 @@ async fn a_server_without_an_api_key_option_can_run_without_a_secret() {
     assert!(env.is_empty(), "nothing at all is passed: {env:?}");
     let probes = rig.server.requests_to("GET /health");
     assert!(probes.iter().all(|p| p.authorization.is_none()));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_configuration_cannot_supply_the_api_key_even_without_a_secret() {
+    let rig = Rig::new().await;
+    let mut config = rig.config(RECORDING_STANDIN);
+    config.api_key = ApiKeyMode::Disabled;
+    config.env = vec![(API_KEY_ENV.to_string(), "chosen-elsewhere".to_string())];
+    let sup = rig.supervisor(config);
+    let err = sup.ensure_running().await.unwrap_err();
+    assert!(matches!(err, LlamaError::EnvNotAllowed(ref n) if n == API_KEY_ENV));
+    assert!(sup.pid().await.is_none());
+    assert!(!rig.dir.path().join("args.txt").exists());
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -191,4 +204,50 @@ async fn the_worker_dies_with_its_parent() {
     parent.wait().unwrap();
 
     wait_until("the orphaned worker to be killed", || process_gone(worker)).await;
+}
+
+/// Whether `pid` has exited and waits to be reaped.
+fn is_zombie(pid: u32) -> bool {
+    let out = std::process::Command::new("ps")
+        .args(["-o", "stat=", "-p", &pid.to_string()])
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&out.stdout)
+        .trim_start()
+        .starts_with('Z')
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_answer_on_the_port_after_the_worker_exited_is_not_a_start() {
+    let rig = Rig::new().await;
+    // The worker runs until told to go, then exits without being asked.
+    let script = "#!/bin/sh\nwhile [ ! -e \"$(dirname \"$0\")/go\" ]; do sleep 0.01; done\n";
+    let config = rig.config(script);
+    let interval = config.probe_interval;
+    let sup = std::sync::Arc::new(rig.supervisor(config));
+    // The first probe goes unanswered while the worker is alive.
+    rig.server.set_hung(true);
+    let start = tokio::spawn({
+        let sup = sup.clone();
+        async move { sup.ensure_running().await }
+    });
+    wait_until("the first probe", || {
+        !rig.server.requests_to("GET /health").is_empty()
+    })
+    .await;
+    let pid = sup.pid().await.expect("a worker is running");
+    rig.server.set_hung(false);
+
+    // The worker exits between two probes.
+    std::fs::write(rig.dir.path().join("go"), "").unwrap();
+    wait_until("the worker to exit", || is_zombie(pid)).await;
+
+    // The next probe is answered on the port: that is not the worker.
+    pump_until("the next probe", &rig.clock, interval, || {
+        rig.server.requests_to("GET /health").len() >= 2
+    })
+    .await;
+    let err = start.await.unwrap().unwrap_err();
+    assert!(matches!(err, LlamaError::StartFailed), "{err:?}");
+    assert_eq!(sup.state(), ServiceState::Stopped);
 }

@@ -33,11 +33,27 @@ pub trait HealthProbe: Send + Sync + 'static {
 #[derive(Debug, Clone)]
 pub struct HttpProbe {
     path: String,
+    send_secret: bool,
 }
 
 impl HttpProbe {
+    /// `GET {path}` without the launch secret. Use this when the worker
+    /// answers its health path without one: the secret then only ever goes
+    /// to a worker that has already answered as healthy.
     pub fn get(path: impl Into<String>) -> Self {
-        Self { path: path.into() }
+        Self {
+            path: path.into(),
+            send_secret: false,
+        }
+    }
+
+    /// `GET {path}` with the launch secret as a bearer token, for a worker
+    /// whose health path requires it.
+    pub fn get_with_secret(path: impl Into<String>) -> Self {
+        Self {
+            path: path.into(),
+            send_secret: true,
+        }
     }
 }
 
@@ -49,7 +65,7 @@ impl HealthProbe for HttpProbe {
         Box::pin(probe_http(
             endpoint.addr,
             &self.path,
-            endpoint.api_key.as_deref(),
+            endpoint.api_key.as_deref().filter(|_| self.send_secret),
         ))
     }
 }
@@ -240,6 +256,41 @@ mod tests {
             |addr| vec!["--listen".into(), addr.to_string().into()],
             HttpProbe::get("/ready"),
         )
+    }
+
+    /// Answers one request with 200 and hands back what it was sent.
+    async fn one_request() -> (SocketAddr, tokio::task::JoinHandle<String>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let seen = tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 512];
+            let n = sock.read(&mut buf).await.unwrap();
+            let _ = sock
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                .await;
+            String::from_utf8_lossy(&buf[..n]).to_string()
+        });
+        (addr, seen)
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_probe_sends_the_secret_only_when_asked_to() {
+        for (probe, sends) in [
+            (HttpProbe::get("/ready"), false),
+            (HttpProbe::get_with_secret("/ready"), true),
+        ] {
+            let (addr, seen) = one_request().await;
+            let endpoint = Endpoint {
+                addr,
+                api_key: Some("s3cret".to_string()),
+            };
+            assert!(probe.check(&endpoint).await);
+            let request = seen.await.unwrap();
+            assert!(request.starts_with("GET /ready HTTP/1.1\r\n"));
+            assert_eq!(request.contains("Authorization: Bearer s3cret"), sends);
+        }
     }
 
     #[test]
