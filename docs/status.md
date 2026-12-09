@@ -6,6 +6,26 @@ xtask fix of 8 December, are in
 [status-archive-2.md](status-archive-2.md); earlier ones are in
 [status-archive.md](status-archive.md).
 
+## 2026-12-09 · The restart backoff starts again after ten healthy minutes (F12)
+
+Fixes #110.
+
+- The wait before a crash restart doubled with every crash for as long
+  as the worker stayed loaded, so a worker that is never unloaded (idle
+  unload off, or always in use) waited the full 60 s from its seventh
+  crash on, however far apart the crashes were. Now a crash after the
+  worker has been healthy for the breaker window (`BREAKER_WINDOW`, 10
+  minutes) since its last start restarts after 1 s again, and the backoff
+  grows from there (`crashed` in `crates/worker/src/actor/upkeep.rs`).
+- The breaker's count of restarts in the window is unchanged.
+- Test: `crates/worker/tests/backoff.rs` on `ManualClock`: crashes close
+  together wait 1 s, 2 s and, after 599 s healthy, 4 s; after 600 s
+  healthy the next waits 1 s and the one after 2 s. It fails without the
+  change.
+- `docs/spec.md` now says precisely when the start timeout ends a start:
+  it is checked after each failed start probe, so the first probe at or
+  past 120 s ends it.
+
 ## 2026-12-09 · Embeddings in batches, read as numbers (F10)
 
 Fixes #87.
