@@ -7,8 +7,10 @@
 use std::sync::atomic::{fence, Ordering};
 use std::time::Duration;
 
-use super::{probe_after, Actor, Phase, BREAKER_WINDOW};
-use crate::launch::{admit, launch};
+use super::{probe_after, Actor, Phase, BREAKER_WINDOW, MAX_PORT_RETRIES};
+use isonomic_inference_core::Reservation;
+
+use crate::launch::{admit, launch, Launch};
 use crate::process;
 use crate::spec::WorkerError;
 use crate::state::{should_trip_breaker, ServiceState};
@@ -79,6 +81,7 @@ impl Actor {
             }
         };
         self.shared.restart_total.fetch_add(1, Ordering::SeqCst);
+        self.port_retries = 0;
         match launch(&self.shared, reservation) {
             Ok(launch) => self.started(launch, true),
             Err(err) => {
@@ -86,6 +89,52 @@ impl Actor {
                 self.degrade(err);
             }
         }
+    }
+
+    /// A launch that exited while starting because another process holds
+    /// its port is launched again on a new port, at most
+    /// [`MAX_PORT_RETRIES`] times per start, without counting a crash. The
+    /// port is chosen by the supervisor and released before the worker
+    /// binds it, so another process can take it in between. Whether that
+    /// happened is told by [`process::port_taken`] once the worker is gone.
+    pub(super) fn retry_on_taken_port(&mut self, ended: &mut Launch) -> bool {
+        let Phase::Starting { restart } = self.phase else {
+            return false;
+        };
+        // A timed-out start was ended by the supervisor, not by the port.
+        if self.start_error.is_some() || self.shared.spec.port.is_some() {
+            return false;
+        }
+        let port = ended.endpoint.addr.port();
+        if !process::port_taken(ended.endpoint.addr) {
+            return false;
+        }
+        if self.port_retries >= MAX_PORT_RETRIES {
+            push_log(
+                &self.shared,
+                format!("port {port} was taken by another process again: giving up"),
+            );
+            return false;
+        }
+        self.port_retries += 1;
+        push_log(
+            &self.shared,
+            format!("port {port} was taken by another process: launching on a new port"),
+        );
+        // The memory admitted for the start stays held for the new launch.
+        let reservation = ended.reservation.take().unwrap_or_else(Reservation::none);
+        match launch(&self.shared, reservation) {
+            Ok(next) => self.started(next, restart),
+            Err(err) => {
+                push_log(&self.shared, format!("relaunch failed: {err}"));
+                if restart {
+                    self.degrade(err);
+                } else {
+                    self.fail_start(err);
+                }
+            }
+        }
+        true
     }
 
     pub(super) fn on_steady_tick(&mut self) {
