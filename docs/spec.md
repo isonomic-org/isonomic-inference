@@ -45,6 +45,14 @@ Types every other crate agrees on. No process, network or file-system code.
   it cannot change; a test enforces it. `cargo xtask check-catalogue` asks
   the host, by hand and without a download, whether each address still
   serves the recorded size and SHA-256.
+- An entry joins the catalogue only once its file has been loaded by the
+  bundled model server and has answered (a chat turn, or an embedding).
+  A chat model whose own template does not render a conversation stays out
+  until the catalogue can give it a template that does.
+- `always_reasons` (optional, default false): the model reasons before
+  every answer and its template ignores the switch that turns reasoning
+  off. The local provider refuses a request with reasoning off for it (see
+  provider), and a list can say so.
 - Download with streaming hash verification. Bytes go to a `.part` file of
   their own that is renamed only after the hash matches, and that is removed
   on every other outcome. A cached file is hashed again before it is
@@ -134,7 +142,14 @@ serving both takes two instances.
   - per-request reasoning: `ChatRequest::reasoning` (off or on) is sent as
     the chat template's `enable_thinking`, over the launch default; unset
     keeps the launch default. `ReasoningPolicy::AlwaysOff` keeps reasoning
-    off for every request; it is the default on Intel Macs;
+    off for every request; it is the default on Intel Macs. For a model
+    marked `always_reasons` (`LocalLlama::with_always_reasons`), a request
+    whose choice resolves to off is refused before the server starts
+    (`GatewayError::Unavailable`, naming the model and saying to ask with
+    reasoning on), instead of reasoning until the token limit and answering
+    with no text. An unset choice still keeps the launch default and is
+    served; the model reasons either way, so the token limit has to leave
+    room for the answer after the reasoning;
   - embeddings;
   - model listing with the capability of the server instance;
   - health from the worker's state;

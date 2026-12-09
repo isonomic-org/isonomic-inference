@@ -79,22 +79,6 @@
       "tags": ["tools", "vision", "code"],
       "license": {"name": "Apache-2.0", "commercial_use": true, "url": "https://huggingface.co/mistralai/Devstral-Small-2-24B-Instruct-2512"},
       "draft": true
-    },
-    {
-      "id": "magistral-small-2509-q4-k-m",
-      "name": "Magistral Small 2509 (Q4_K_M)",
-      "publisher": "Mistral AI",
-      "about": "A reasoning model that thinks step by step before it answers.",
-      "file_name": "Magistral-Small-2509-Q4_K_M.gguf",
-      "source_url": "https://huggingface.co/mistralai/Magistral-Small-2509-GGUF/resolve/429b90d8a8f0037241db6fab46a20b0f90859b03/Magistral-Small-2509-Q4_K_M.gguf",
-      "sha256": "d3a024d29e0e8f35d9353f5d4f08fc3715406835c8ae1328ce2f3bd212a43434",
-      "size_bytes": 14334432256,
-      "context_length": 40960,
-      "min_ram_gb": 32,
-      "capabilities": ["chat"],
-      "tags": ["reasoning"],
-      "license": {"name": "Apache-2.0", "commercial_use": true, "url": "https://huggingface.co/mistralai/Magistral-Small-2509"},
-      "draft": true
     }
   ]
 }
