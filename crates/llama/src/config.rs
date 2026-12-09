@@ -156,7 +156,8 @@ pub struct LlamaConfig {
     pub idle_unload: Option<Duration>,
     /// How long to wait for the server to become healthy after spawn.
     pub start_timeout: Duration,
-    /// Interval between health probes while starting.
+    /// The longest wait between health probes while starting (5 s). The
+    /// waits start at 100 ms and double up to it.
     pub probe_interval: Duration,
     /// Interval between health probes at steady state (30 s).
     pub steady_probe_interval: Duration,
