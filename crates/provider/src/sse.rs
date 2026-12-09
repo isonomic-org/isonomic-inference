@@ -15,8 +15,19 @@ pub(crate) enum SseEvent {
     Ignore,
 }
 
-/// Parse a single SSE line from an OpenAI-compatible streaming response.
+/// Parse one line on its own, as the first line of a stream.
+#[cfg(test)]
 pub(crate) fn parse_sse_line(line: &str) -> Result<SseEvent, GatewayError> {
+    parse_stream_line(line, &mut ToolIndexer::default())
+}
+
+/// Parse a single SSE line from an OpenAI-compatible streaming response.
+/// `indexer` carries what earlier lines of the same stream said about tool
+/// calls.
+pub(crate) fn parse_stream_line(
+    line: &str,
+    indexer: &mut ToolIndexer,
+) -> Result<SseEvent, GatewayError> {
     let line = line.trim();
     if line.is_empty() || line.starts_with(':') {
         return Ok(SseEvent::Ignore);
@@ -60,7 +71,7 @@ pub(crate) fn parse_sse_line(line: &str) -> Result<SseEvent, GatewayError> {
     let finish_reason = value["choices"][0]["finish_reason"]
         .as_str()
         .map(|s| s.to_string());
-    let tool_calls = parse_tool_call_deltas(&delta_obj["tool_calls"])?;
+    let tool_calls = parse_tool_call_deltas(&delta_obj["tool_calls"], indexer)?;
     Ok(SseEvent::Chunk(ChatChunk {
         delta,
         reasoning,
@@ -86,40 +97,74 @@ fn stream_error(message: &str) -> GatewayError {
     ))
 }
 
+/// Where the tool calls of one stream go. A fragment with an index goes
+/// there. A fragment without one but with an id goes where that id went
+/// before, or else to the next index not yet used, so a server that sends
+/// each call in its own event without an index still gets one call each.
+#[derive(Debug, Default)]
+pub(crate) struct ToolIndexer {
+    by_id: std::collections::HashMap<String, u32>,
+    /// One past the highest index used so far.
+    next: u64,
+}
+
+impl ToolIndexer {
+    fn place(&mut self, index: Option<u32>, id: Option<&str>) -> Result<u32, GatewayError> {
+        let index = match (index, id) {
+            (Some(index), _) => index,
+            (None, Some(id)) => match self.by_id.get(id) {
+                Some(&index) => index,
+                None => u32::try_from(self.next).map_err(|_| {
+                    GatewayError::Protocol("no tool call index is left for a new call".into())
+                })?,
+            },
+            // A later fragment without an index could belong to any call.
+            (None, None) => {
+                return Err(GatewayError::Protocol(
+                    "a tool call fragment has neither an index nor an id".into(),
+                ))
+            }
+        };
+        if let Some(id) = id {
+            self.by_id.entry(id.to_string()).or_insert(index);
+        }
+        self.next = self.next.max(u64::from(index) + 1);
+        Ok(index)
+    }
+}
+
 /// Tool-call fragments from `choices[0].delta.tool_calls`. The first
 /// fragment of a call carries its id and name; later ones carry only its
 /// index and more argument text. An empty id or name counts as absent, as
 /// some servers repeat them empty on later fragments. Join them with
 /// `ToolCallAssembler`, which refuses fragments that contradict each other.
-fn parse_tool_call_deltas(calls: &serde_json::Value) -> Result<Vec<ToolCallDelta>, GatewayError> {
+fn parse_tool_call_deltas(
+    calls: &serde_json::Value,
+    indexer: &mut ToolIndexer,
+) -> Result<Vec<ToolCallDelta>, GatewayError> {
     let Some(calls) = calls.as_array() else {
         return Ok(Vec::new());
     };
     let text = |v: &serde_json::Value| v.as_str().filter(|s| !s.is_empty()).map(|s| s.to_string());
     calls
         .iter()
-        .enumerate()
-        .map(|(position, call)| {
-            let index = match &call["index"] {
-                // Without an index, only a call's first fragment (with its
-                // id) can be placed: by its position. A later fragment
-                // without one could belong to any call, so it is refused.
-                serde_json::Value::Null if text(&call["id"]).is_some() => position as u64,
-                serde_json::Value::Null => {
-                    return Err(GatewayError::Protocol(
-                        "a tool call fragment has neither an index nor an id".into(),
-                    ))
+        .map(|call| {
+            let given = match &call["index"] {
+                serde_json::Value::Null => None,
+                v => {
+                    let index = v.as_u64().ok_or_else(|| {
+                        GatewayError::Protocol(format!("bad tool call index: {v}"))
+                    })?;
+                    Some(u32::try_from(index).map_err(|_| {
+                        GatewayError::Protocol(format!("tool call index {index} too large"))
+                    })?)
                 }
-                v => v
-                    .as_u64()
-                    .ok_or_else(|| GatewayError::Protocol(format!("bad tool call index: {v}")))?,
             };
-            let index = u32::try_from(index).map_err(|_| {
-                GatewayError::Protocol(format!("tool call index {index} too large"))
-            })?;
+            let id = text(&call["id"]);
+            let index = indexer.place(given, id.as_deref())?;
             Ok(ToolCallDelta {
                 index,
-                id: text(&call["id"]),
+                id,
                 name: text(&call["function"]["name"]),
                 arguments: call["function"]["arguments"]
                     .as_str()
@@ -361,6 +406,42 @@ mod tests {
         assert_eq!((c.tool_calls[0].index, c.tool_calls[1].index), (0, 1));
         assert_eq!(c.tool_calls[1].id.as_deref(), Some("y"));
         assert_eq!(c.tool_calls[1].arguments, "");
+    }
+
+    #[test]
+    fn calls_without_an_index_in_their_own_events_each_get_one() {
+        let mut indexer = ToolIndexer::default();
+        let event = |id: &str, args: &str| {
+            format!(
+                r#"data: {{"choices":[{{"delta":{{"tool_calls":[{{"id":"{id}","function":{{"name":"f","arguments":"{args}"}}}}]}}}}]}}"#
+            )
+        };
+        let mut indexes = Vec::new();
+        for (id, args) in [("a", "{}"), ("b", "{}"), ("a", "")] {
+            match parse_stream_line(&event(id, args), &mut indexer).unwrap() {
+                SseEvent::Chunk(c) => indexes.push(c.tool_calls[0].index),
+                other => panic!("{other:?}"),
+            }
+        }
+        assert_eq!(
+            indexes,
+            [0, 1, 0],
+            "a new id takes the next index, a known one its own"
+        );
+    }
+
+    #[test]
+    fn explicit_and_missing_indexes_mix() {
+        let mut indexer = ToolIndexer::default();
+        assert_eq!(indexer.place(Some(0), Some("a")).unwrap(), 0);
+        assert_eq!(indexer.place(None, Some("b")).unwrap(), 1);
+        assert_eq!(indexer.place(None, Some("a")).unwrap(), 0);
+        assert_eq!(indexer.place(Some(5), None).unwrap(), 5);
+        assert_eq!(indexer.place(None, Some("c")).unwrap(), 6);
+        // Past the highest index there is no room for a new call.
+        assert_eq!(indexer.place(Some(u32::MAX), Some("d")).unwrap(), u32::MAX);
+        assert!(indexer.place(None, Some("e")).is_err());
+        assert_eq!(indexer.place(None, Some("d")).unwrap(), u32::MAX);
     }
 
     #[test]

@@ -205,28 +205,45 @@ mod tests {
 /// them; a later fragment of the same index with a different id or name is
 /// refused, as it would splice two calls into one. A call that never got a
 /// name is refused at the end; one that never got an id is given
-/// `call_<index>`.
+/// `call_<index>`, with a suffix if the model gave that id to another call.
 #[derive(Debug, Clone, Default)]
 pub struct ToolCallAssembler {
     calls: std::collections::BTreeMap<u32, ChatToolCall>,
 }
 
 impl ToolCallAssembler {
-    /// Add one chunk's fragments, in order.
+    /// Add one chunk's fragments, in order. A chunk that is refused leaves
+    /// the assembler as it was: every id and name is checked first, against
+    /// the calls so far and the chunk's own earlier fragments, and only then
+    /// is anything applied. Appending arguments cannot fail.
     pub fn push(&mut self, deltas: &[ToolCallDelta]) -> Result<(), String> {
+        let mut seen: std::collections::BTreeMap<u32, (Option<&str>, Option<&str>)> =
+            std::collections::BTreeMap::new();
         for d in deltas {
-            let call = self.calls.entry(d.index).or_default();
-            for (have, new, what) in [
-                (&mut call.id, &d.id, "id"),
-                (&mut call.name, &d.name, "name"),
-            ] {
-                match new {
-                    Some(new) if have.is_empty() => *have = new.clone(),
-                    Some(new) if have != new => {
+            let current = self.calls.get(&d.index);
+            let (id, name) = seen.entry(d.index).or_insert_with(|| {
+                (
+                    current.map(|c| c.id.as_str()).filter(|s| !s.is_empty()),
+                    current.map(|c| c.name.as_str()).filter(|s| !s.is_empty()),
+                )
+            });
+            for (have, new, what) in [(id, &d.id, "id"), (name, &d.name, "name")] {
+                match (have.as_deref(), new.as_deref()) {
+                    (None, Some(new)) => *have = Some(new),
+                    (Some(have), Some(new)) if have != new => {
                         return Err(format!("tool call {} got a second {what}", d.index))
                     }
                     _ => {}
                 }
+            }
+        }
+        for d in deltas {
+            let call = self.calls.entry(d.index).or_default();
+            if let (true, Some(id)) = (call.id.is_empty(), &d.id) {
+                call.id = id.clone();
+            }
+            if let (true, Some(name)) = (call.name.is_empty(), &d.name) {
+                call.name = name.clone();
             }
             call.arguments.push_str(&d.arguments);
         }
@@ -238,8 +255,15 @@ impl ToolCallAssembler {
         self.calls.is_empty()
     }
 
-    /// The whole calls, in index order.
+    /// The whole calls, in index order. A generated id never repeats an id
+    /// the model gave.
     pub fn finish(self) -> Result<Vec<ChatToolCall>, String> {
+        let mut taken: std::collections::HashSet<String> = self
+            .calls
+            .values()
+            .filter(|c| !c.id.is_empty())
+            .map(|c| c.id.clone())
+            .collect();
         self.calls
             .into_iter()
             .map(|(index, mut call)| {
@@ -247,7 +271,14 @@ impl ToolCallAssembler {
                     return Err(format!("tool call {index} has no name"));
                 }
                 if call.id.is_empty() {
-                    call.id = format!("call_{index}");
+                    let mut id = format!("call_{index}");
+                    let mut n = 1;
+                    while taken.contains(&id) {
+                        id = format!("call_{index}_{n}");
+                        n += 1;
+                    }
+                    taken.insert(id.clone());
+                    call.id = id;
                 }
                 Ok(call)
             })
@@ -286,6 +317,31 @@ mod assembler_tests {
         a.push(&[d(0, Some("a"), Some("f"), "")]).unwrap();
         assert!(a.clone().push(&[d(0, Some("b"), None, "")]).is_err());
         assert!(a.push(&[d(0, None, Some("g"), "")]).is_err());
+    }
+
+    #[test]
+    fn a_refused_chunk_leaves_the_assembler_unchanged() {
+        let mut a = ToolCallAssembler::default();
+        a.push(&[d(0, Some("a"), Some("f"), "{")]).unwrap();
+        // The first fragment would apply; the second contradicts call 0.
+        let refused = [d(0, None, None, "\"x\":1"), d(0, Some("b"), None, "")];
+        assert!(a.push(&refused).is_err());
+        a.push(&[d(0, None, None, "}")]).unwrap();
+        assert_eq!(a.finish().unwrap()[0].arguments, "{}");
+    }
+
+    #[test]
+    fn a_generated_id_never_repeats_a_given_one() {
+        let mut a = ToolCallAssembler::default();
+        a.push(&[
+            d(0, None, Some("f"), "{}"),
+            d(1, Some("call_0"), Some("g"), "{}"),
+        ])
+        .unwrap();
+        let calls = a.finish().unwrap();
+        assert_eq!(calls[1].id, "call_0");
+        assert_ne!(calls[0].id, "call_0");
+        assert!(calls[0].id.starts_with("call_0_"));
     }
 
     #[test]
