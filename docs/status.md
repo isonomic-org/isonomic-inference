@@ -4,6 +4,26 @@ What is actually built, newest first, with every deviation and deferral.
 The spec is [spec.md](spec.md). Entries up to and including 4 December
 2026 are in [status-archive.md](status-archive.md).
 
+## 2026-12-08 · Protocol: usage totals and stream encoding cost
+
+- **Usage totals:** the responses format's `total_tokens`, the one count
+  the crate adds up from two wire values, is capped at the largest count
+  instead of wrapping (whole replies and the stream's closing event). The
+  chat and messages formats copy counts and add none. Tests in
+  `crates/protocol/tests/usage_totals.rs` carry `u64::MAX` counts through
+  every format, both directions.
+- **Stream encoding in linear time:** the responses stream encoder appended
+  each text or refusal delta by rebuilding the part's whole text, so a long
+  reply took time in proportion to the square of its length. Parts now
+  keep their text in a growing buffer (`wire/responses/part.rs`). The other
+  encoders and the decoders already appended in place.
+  `crates/protocol/tests/stream_cost.rs` counts the bytes each encoder and
+  decoder allocates, with a counting allocator and no clock: four times the
+  deltas must cost under six times the bytes, in every format, for text,
+  refusal, reasoning and tool arguments, and 200,000 responses text deltas
+  must stay under 16 KiB per delta.
+- No wire format, shared contract or frozen type changed.
+
 ## 2026-12-08 · Model download: plain file names, a size limit, one download per file
 
 - **File names** (`crates/library/src/file_name.rs`): `ensure_model_with`
@@ -42,26 +62,6 @@ The spec is [spec.md](spec.md). Entries up to and including 4 December
   and hashing off the async threads remain. Until resume exists, a dropped
   download removes its part file rather than keeping it.
   No shared contract, wire format or the frozen trait changed.
-
-## 2026-12-08 · Protocol: usage totals and stream encoding cost
-
-- **Usage totals:** the responses format's `total_tokens`, the one count
-  the crate adds up from two wire values, is capped at the largest count
-  instead of wrapping (whole replies and the stream's closing event). The
-  chat and messages formats copy counts and add none. Tests in
-  `crates/protocol/tests/usage_totals.rs` carry `u64::MAX` counts through
-  every format, both directions.
-- **Stream encoding in linear time:** the responses stream encoder appended
-  each text or refusal delta by rebuilding the part's whole text, so a long
-  reply took time in proportion to the square of its length. Parts now
-  keep their text in a growing buffer (`wire/responses/part.rs`). The other
-  encoders and the decoders already appended in place.
-  `crates/protocol/tests/stream_cost.rs` counts the bytes each encoder and
-  decoder allocates, with a counting allocator and no clock: four times the
-  deltas must cost under six times the bytes, in every format, for text,
-  refusal, reasoning and tool arguments, and 200,000 responses text deltas
-  must stay under 16 KiB per delta.
-- No wire format, shared contract or frozen type changed.
 
 ## 2026-12-08 · Log capture reads every line to the end
 
