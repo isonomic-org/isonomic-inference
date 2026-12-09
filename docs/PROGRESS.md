@@ -67,7 +67,7 @@ criteria, Files in scope and Out of scope.
 - F10 (9 Dec, #87): embeddings go out in batches, are read straight into
   `f32` vectors (anything else is a protocol error), a refused input is
   named by its index, and `LlamaConfig::pooling` sets the pooling.
-- F11 (9 Dec): `LlamaConfig::minimum_build` checks the server build
+- F11 (9 Dec, #115): `LlamaConfig::minimum_build` checks the server build
   (`TESTED_BUILD` = 12387) before a start asks the gate.
 
 - **P0 lifecycle defects fixed** (8 Dec): F1 (#84), F2 (#85) and F3 (#86),

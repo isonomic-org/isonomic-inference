@@ -211,9 +211,24 @@ async fn a_binary_that_hangs_on_its_version_is_killed_on_the_clock() {
 async fn server_build_reads_the_build_and_validates_the_config_first() {
     let rig = Rig::new().await;
     let mut config: LlamaConfig = rig.config(&prints(CURRENT));
+    config.env = vec![("TMPDIR".to_string(), "/tmp/isonomic-test".to_string())];
     assert_eq!(
         server_build(&config, rig.clock.as_ref()).await.unwrap(),
         12387
+    );
+    // The allow-listed variable reaches the version run, and nothing else
+    // but what the shell adds itself.
+    let env = read_lines(&rig.dir.path().join("version-env.txt"));
+    assert!(
+        env.contains(&"TMPDIR=/tmp/isonomic-test".to_string()),
+        "{env:?}"
+    );
+    assert!(
+        env.iter().all(|l| l.starts_with("TMPDIR=")
+            || ["PWD=", "OLDPWD=", "SHLVL=", "_="]
+                .iter()
+                .any(|p| l.starts_with(p))),
+        "{env:?}"
     );
 
     config.env = vec![("LD_PRELOAD".to_string(), "/x".to_string())];

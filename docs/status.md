@@ -27,8 +27,9 @@ Fixes #115.
   restart.
 - Both version formats are read: `version: <release> (build <n>, commit
   <hash>)` (current builds, on stderr) and `version: <n> (<hash>)` (older
-  ones). A build made from a source tree without its history reports a low
-  number such as 1; leave `minimum_build` unset for such a build.
+  ones). A build made without its source history reports build 0, read as
+  unreadable, and a shallow clone a low number such as 1; leave
+  `minimum_build` unset for such a build.
 - While the check runs, a `stop` waits for it (at most `version_timeout`).
 - `server_build(&config, &clock)` reads the build on its own;
   `cargo xtask smoke` reports it next to the tested build.

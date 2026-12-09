@@ -29,9 +29,11 @@ const QUOTE_LIMIT: usize = 120;
 /// The build number in the server's version output.
 ///
 /// Current builds print `version: <release> (build <n>, commit <hash>)`;
-/// older ones printed `version: <n> (<hash>)`. `None` if neither is there.
+/// older ones printed `version: <n> (<hash>)`. `None` if neither is there,
+/// and for build 0, which is what a build made without its source history
+/// reports: it says nothing about the version.
 pub fn parse_build(output: &str) -> Option<u32> {
-    output.lines().find_map(|line| {
+    let build = output.lines().find_map(|line| {
         let rest = line.trim().strip_prefix("version:")?.trim_start();
         if let Some(at) = rest.find("(build ") {
             return leading_number(&rest[at + "(build ".len()..]);
@@ -39,7 +41,8 @@ pub fn parse_build(output: &str) -> Option<u32> {
         let number = leading_number(rest)?;
         let after = rest.trim_start_matches(|c: char| c.is_ascii_digit());
         after.starts_with(" (").then_some(number)
-    })
+    });
+    build.filter(|&n| n != 0)
 }
 
 fn leading_number(text: &str) -> Option<u32> {
@@ -147,6 +150,7 @@ mod tests {
             "version: 4567abc",
             "the version: 4567 (abc)",
             "version: 99999999999 (abc)",
+            "version: 1.0.0-dev (build 0, commit unknown)",
         ] {
             assert_eq!(parse_build(text), None, "{text:?}");
         }

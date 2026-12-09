@@ -50,8 +50,10 @@ pub enum RunError {
 }
 
 /// Run `binary` with `args` once, to its end, the way a worker is started:
-/// an environment of `env` only (nothing inherited; the caller passes the
-/// allow-listed one), no input, its own process group with a guardian, so
+/// an environment of `env` only (nothing inherited). This does not check
+/// `env`: the caller passes one already checked against its allow-list, as
+/// a start does with [`WorkerSpec::validate`](crate::WorkerSpec::validate).
+/// No input, its own process group with a guardian, so
 /// nothing it starts outlives it or this process. It is given `limit` on
 /// `clock`; then its whole group is killed. What it leaves in its group
 /// once it exits is killed too.
@@ -89,6 +91,10 @@ pub async fn run_once(
     match finished {
         None => {
             run.kill();
+            // The binary itself, even if its guardian is already gone (and
+            // with it the right to signal the group): a child not yet
+            // reaped is still this one, so the wait below ends.
+            let _ = run.0.child.start_kill();
             let _ = run.0.child.wait().await;
             Err(RunError::TimedOut(limit))
         }

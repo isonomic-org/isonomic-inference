@@ -112,7 +112,9 @@ process and handles starts, stops, restarts and unloads one at a time.
 - **Stop.** SIGTERM to the process group, a 5 s grace, then SIGKILL. Returns
   once the worker is gone. A stop ends a start or a restart under way (its
   callers get `WorkerError::Stopped`); overlapping stops all return
-  together, once the worker is gone. `pid` and `endpoint` never wait.
+  together, once the worker is gone. A stop asked while the binary's
+  preflight check runs waits for that check to end (for the server build
+  check, at most its `version_timeout`). `pid` and `endpoint` never wait.
 
 How a worker is started:
 
