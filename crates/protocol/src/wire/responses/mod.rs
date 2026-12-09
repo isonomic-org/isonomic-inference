@@ -9,6 +9,7 @@ mod accept;
 mod decode;
 mod emit;
 mod encode;
+mod part;
 mod reply;
 pub mod types;
 
