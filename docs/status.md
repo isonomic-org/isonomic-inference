@@ -6,6 +6,33 @@ The spec is [spec.md](spec.md). Older entries of 9 December 2026 are in
 [status-archive-2.md](status-archive-2.md), and earlier ones in
 [status-archive.md](status-archive.md).
 
+## 2026-12-09 · Worker metrics and a reason for every state change (F16)
+
+Fixes #120.
+
+- `WorkerSupervisor::metrics()` returns a `WorkerMetrics` snapshot, all
+  on the supervisor's clock: the state and the `StateReason` it was
+  entered for, launches (first starts, restarts and relaunches on a new
+  port), restarts, the last load time (spawn to first passing probe), the
+  last exit status, the memory gate's last refusal, the time since last
+  activity, and the last time to first chunk (`crates/worker/src/metrics.rs`).
+- Reasons: created, lazy start, ready, crash, hung (killed after two
+  failed steady probes), idle, stop (also every caller giving up on a
+  start), gate, start failed (also a restart that timed out), breaker.
+  `subscribe_changes()` streams each state with its reason; `subscribe()`
+  is unchanged.
+- Every log line, the worker's and the supervisor's own, is cut at
+  `MAX_LOG_LINE` (4096 bytes) at a character boundary. Before, only the
+  worker's output was cut, and its `[stderr] ` prefix came on top.
+- `LocalLlama::chat` records the time from sending a request to its first
+  streamed chunk with `WorkerSupervisor::record_first_chunk`, measured on
+  the supervisor's clock (`now()`). Only the last request's time is kept;
+  the engine reads it from the snapshot. Nothing is exported.
+- Tests: `crates/worker/tests/metrics.rs` (the snapshot across a start, a
+  crash and an idle unload; the gate, hung and stop reasons; a restart
+  that times out; long log lines) and `crates/provider/tests/first_chunk.rs`, on `ManualClock`.
+  100 runs in a row passed with all cores busy.
+
 ## 2026-12-09 · Error lines in every format; errors without a message
 
 Fixes #124.

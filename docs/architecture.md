@@ -211,7 +211,7 @@ are in the backlog files.
 | F13 | P1 | Downloads: resume, free-space check, cancel, single flight | L | — |
 | F14 | P2 | Verified marker for cached models | S | Approval (spec) |
 | F15 | P2 | Request controls: stop, top-p, seed, structured output | M | Decision |
-| F16 | P2 | Worker metrics and state reasons | M | — |
+| F16 | P2 | Worker metrics and state reasons | M | done (9 Dec) |
 | F17 | P2 | Vision input: projector file and image content | L | Decision |
 | F18 | P2 | Multi-file weights in the catalogue and downloader | M | — |
 | F19 | P2 | Per-request keep-alive and explicit unload | S | F2 |
