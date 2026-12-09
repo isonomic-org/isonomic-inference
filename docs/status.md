@@ -21,11 +21,11 @@ Fixes #57.
   fails on any entry without one, and on an address that does not end in
   the entry's file name.
 - `cargo xtask check-catalogue [<id>...]` sends one HEAD request per entry
-  (redirects not followed, 30 s limit each) and compares the host's `x-linked-size` and
-  `x-linked-etag` with the entry, and `x-repo-commit` with the pin (a
-  missing header is a failure). It needs
-  the network and is run by hand, not in CI; its comparison is unit-tested
-  offline. On 9 December all 36 entries matched.
+  (redirects not followed, 30 s limit each) and compares the host's
+  `x-linked-size` and `x-linked-etag` with the entry, and `x-repo-commit`
+  with the pin; a missing header is a failure. It needs the network and is
+  run by hand, not in CI; its comparison is unit-tested offline. On
+  9 December all 36 entries matched.
 - Not done here: the engine could compare a download's `content-length`
   with `size_bytes` before writing anything.
 
