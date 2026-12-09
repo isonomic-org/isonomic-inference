@@ -21,6 +21,46 @@ Fixes #111.
   was checked to compile (`cargo check --target x86_64-pc-windows-gnu`);
   no test runs there, since nothing targets it.
 
+## 2026-12-09 · The local chat stream is decoded by the protocol crate (F4)
+
+Fixes #116.
+
+- `LocalLlama::chat` feeds the response bytes to the protocol crate's event
+  framing (`SseParser`) and chat decoder (`Chat::parse_event`,
+  `ChatDecoder`) under the default `Limits`, and maps each event's deltas
+  to one `ChatChunk` (`ChatStreamDecoder` in `crates/provider/src/sse.rs`).
+  The provider's own line parser (`LineBuffer`, `parse_stream_line`) is
+  gone: one line and one event are held at a time, each under a limit, and
+  at most 512 tool-call ids are remembered. Nothing after `[DONE]` is
+  read, so a bad line after it does not fail a complete reply.
+- A line over `max_line_bytes` (1 MiB) or an event over `max_event_bytes`
+  (4 MiB) ends the stream with `GatewayError::Protocol`; the chunks before
+  it are still delivered (`a_line_over_the_limit_is_a_protocol_error` in
+  `tests/stress.rs`, unit tests with small limits).
+- Kept, with their tests: an error event or an `error:` line ends the
+  stream with `GatewayError::Protocol` and the server's message; a stream
+  without `[DONE]` is an error; a line ends at LF, CRLF or a bare CR; a
+  last line without an ending still counts (the end of the bytes ends it);
+  tool calls without an index are placed by their id (`ToolIndexer`, which
+  reads such an event again with the places filled in). The provider's
+  integration tests pass unchanged.
+- Protocol crate, internal only: the event framing reads a line
+  `error: <value>` (not a standard field) as an event named `error`, and
+  the chat decoder reads an event named `error` as an error (an error
+  object, wrapped or not, a JSON string or plain text). Remote chat
+  streams get the same; the messages and responses formats now also get
+  an event for such a line and read its data as usual. No public API changed
+  (`crates/protocol/tests/wire_tolerance.rs`).
+- Differences from the old parser: a line that is not UTF-8 is a protocol
+  error rather than decoded lossily; at most 512 tool calls per stream
+  (`max_stream_tool_calls`); a call's id and name come only on its first
+  fragment, and a fragment with no new text gives no `ToolCallDelta`;
+  several `data:` lines of one event are joined, as event streams define;
+  a line with leading spaces is not read (event streams define that too);
+  an `error` field that is `true` is no longer an error. An error without
+  a message names its code or type. A refusal is still not carried by
+  `ChatChunk`.
+
 ## 2026-12-09 · Launch tuning owned by the config; fetch arguments reserved (F8)
 
 Fixes #113.
@@ -267,35 +307,6 @@ Fixes #57.
   9 December all 36 entries matched.
 - Not done here: the engine could compare a download's `content-length`
   with `size_bytes` before writing anything.
-
-## 2026-12-08 · Protocol: shapes compatible servers send (#72 to #79)
-
-- **Explicit nulls (#72):** `null` in an optional field means absent in
-  every format's wire types; a chat chunk with `"error": null` is read as a
-  chunk, and a bare error string keeps its message.
-- **Messages:** a string `tool_result.content` is one text block (#73); a
-  thinking block without a signature keeps its reasoning, and an empty
-  signature reads as none (#74); emit drops a citation that is not in the
-  format's own location shape, with a diagnostic, the same rule as the
-  encoder (#75); tool input given at a block's start is held back and
-  replaced by streamed non-empty fragments when they follow; given out
-  before the stop if none came, after which a late fragment is left out
-  with a notice. The arguments are one JSON value (#79).
-- **Chat:** the in-stream error types `request_too_large` and
-  `timeout_error` decode to their kinds without an HTTP status (#78).
-- **Responses:** only a completed reply (or one with no status) is a
-  normal end; `failed`, `cancelled` and other statuses keep their name as
-  the stop reason, and a reply's error object becomes a diagnostic (#76).
-  After the end, closing events and a trailing `[DONE]` are accepted and
-  ignored, and an `error` event is refused as in the other formats (#77).
-  A function call added twice at the same output index, or without one,
-  is refused (#79).
-- The repro tests are no longer ignored; they moved, with tests for the
-  edges above, to `crates/protocol/tests/wire_tolerance.rs` and
-  `wire_tolerance_server.rs`. Deviation: the messages wire type
-  `ContentBlock::Thinking::signature` is now an `Option`; that type is the
-  crate's own wire type, not the frozen hub types. No shared contract
-  changed.
 
 ## 2026-12-09 · Tool calls without an index; a refused chunk changes nothing
 

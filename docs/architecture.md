@@ -65,8 +65,9 @@ the protocol crate's limits, diagnostics and constant-memory decoders.
 (fast path if `Healthy`; otherwise validate spec → `RamGate::admit(file
 size)` → spawn → probe until 200 or the start deadline) → `POST
 /v1/chat/completions` with `stream: true` and the launch secret → bytes →
-`LineBuffer` → `parse_sse_line` → `ChatChunk` (answer, reasoning, tool-call
-fragments) → caller. Every chunk calls `touch`, which resets the idle timer.
+the protocol crate's `SseParser` and chat decoder, under its limits →
+`ChatStreamDecoder` → one `ChatChunk` per event (answer, reasoning,
+tool-call fragments) → caller. Every chunk calls `touch`, which resets the idle timer.
 
 **Embeddings.** Same start path against an instance launched with
 `--embeddings` (and `--pooling` when `LlamaConfig::pooling` is set); one
@@ -198,7 +199,7 @@ are in the backlog files.
 | F1 | P0 | One start at a time: a request during a restart joins it | M | — |
 | F2 | P0 | Requests in flight keep the model loaded | S | — |
 | F3 | P0 | Stop interrupts a start; endpoint without the lock | M | F1 |
-| F4 | P1 | Local provider decodes its stream with the protocol crate | M | — |
+| F4 | P1 | Local provider decodes its stream with the protocol crate | M | done (9 Dec) |
 | F5 | P1 | Token usage and timings on the stream | M | Decision; F4 |
 | F6 | P1 | Typed errors: context overflow, mid-stream crash, time-out | M | Shared contract |
 | F7 | P1 | Memory gate is asked about the whole load, not the file | S | Shared contract |

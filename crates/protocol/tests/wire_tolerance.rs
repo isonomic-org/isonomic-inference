@@ -206,3 +206,34 @@ fn tool_input_after_the_start_input_was_given_out_is_left_out() {
     assert_eq!(tool_args(&deltas), "{\"a\":1}");
     assert!(deltas.iter().any(|d| matches!(d, Delta::Notice { .. })));
 }
+
+#[test]
+fn a_chat_error_line_ends_the_stream_with_its_message() {
+    // The shape a model server sends on a line of its own, and the same as
+    // a named event: an error object, wrapped or not, a string, plain text.
+    for (frame, message) in [
+        (
+            "error: {\"code\":500,\"message\":\"context full\",\"type\":\"server_error\"}\n\n",
+            "context full",
+        ),
+        (
+            "event: error\ndata: {\"error\":{\"message\":\"wrapped\"}}\n\n",
+            "wrapped",
+        ),
+        ("error: \"quoted\"\n\n", "quoted"),
+        ("error: out of memory\n\n", "out of memory"),
+    ] {
+        let s = format!(
+            "data: {{\"choices\":[{{\"index\":0,\"delta\":{{\"content\":\"hi\"}}}}]}}\n\n{frame}"
+        );
+        let mut d = StreamDecoder::<Chat>::new(Limits::default());
+        let deltas = d.push(s.as_bytes()).unwrap();
+        let got = deltas.iter().find_map(|d| match d {
+            Delta::Error { error } => Some(error.message.as_str()),
+            _ => None,
+        });
+        assert_eq!(got, Some(message), "{frame}");
+        assert!(d.is_done(), "{frame}");
+        assert!(d.finish().is_ok());
+    }
+}
