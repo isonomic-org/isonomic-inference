@@ -22,10 +22,21 @@ pub(super) fn parse_event(frame: &SseFrame, limits: &Limits) -> Result<Event, Pr
     }
     limits.check_text_depth(data)?;
     let value: Value = serde_json::from_str(data)?;
-    if let Some(error) = value.get("error") {
-        return Ok(Event::Error(
-            serde_json::from_value(error.clone()).unwrap_or_default(),
-        ));
+    // An error is an object, or a bare message; `null` (or `false`) means
+    // no error, and the chunk is read as usual.
+    match value.get("error") {
+        Some(error @ Value::Object(_)) => {
+            return Ok(Event::Error(
+                serde_json::from_value(error.clone()).unwrap_or_default(),
+            ));
+        }
+        Some(Value::String(message)) => {
+            return Ok(Event::Error(ErrorBody {
+                message: message.clone(),
+                ..ErrorBody::default()
+            }));
+        }
+        _ => {}
     }
     Ok(Event::Chunk(serde_json::from_value(value)?))
 }
@@ -272,6 +283,8 @@ fn hub_error(body: &ErrorBody, status: Option<u16>) -> HubError {
         ("not_found_error", _) => ErrorKind::NotFound,
         ("unavailable_error", _) => ErrorKind::Overloaded,
         ("server_error", _) => ErrorKind::Server,
+        ("request_too_large", _) => ErrorKind::RequestTooLarge,
+        ("timeout_error", _) => ErrorKind::Timeout,
         _ => status.map_or(ErrorKind::Other, ErrorKind::from_status),
     };
     HubError {

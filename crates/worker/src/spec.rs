@@ -207,9 +207,9 @@ fn default_backoff(attempt: u32) -> Duration {
 pub enum WorkerError {
     #[error("memory gate refused start: {0}")]
     RamDenied(RamDenial),
-    #[error("worker is degraded (circuit breaker tripped); see last_logs()")]
+    #[error("worker is degraded (circuit breaker tripped); see the worker's last log lines")]
     Degraded,
-    #[error("worker exited during startup; see last_logs()")]
+    #[error("worker exited during startup; see the worker's last log lines")]
     StartFailed,
     #[error("worker failed to become healthy within {0:?}")]
     StartTimeout(Duration),
