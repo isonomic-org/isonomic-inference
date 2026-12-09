@@ -98,25 +98,29 @@ impl Actor {
     /// binds it, so another process can take it in between. Whether that
     /// happened is told by binding the port once the worker is gone.
     pub(super) fn retry_on_taken_port(&mut self, ended: &mut Launch) -> bool {
-        let starting = matches!(self.phase, Phase::Starting { .. });
+        let Phase::Starting { restart } = self.phase else {
+            return false;
+        };
         // A timed-out start was ended by the supervisor, not by the port.
-        if !starting || self.start_error.is_some() || self.shared.spec.port.is_some() {
+        if self.start_error.is_some() || self.shared.spec.port.is_some() {
             return false;
         }
-        if self.port_retries >= MAX_PORT_RETRIES || !process::port_taken(ended.endpoint.addr) {
+        let port = ended.endpoint.addr.port();
+        if !process::port_taken(ended.endpoint.addr) {
+            return false;
+        }
+        if self.port_retries >= MAX_PORT_RETRIES {
+            push_log(
+                &self.shared,
+                format!("port {port} was taken by another process again: giving up"),
+            );
             return false;
         }
         self.port_retries += 1;
         push_log(
             &self.shared,
-            format!(
-                "port {} was taken by another process: launching on a new port",
-                ended.endpoint.addr.port()
-            ),
+            format!("port {port} was taken by another process: launching on a new port"),
         );
-        let Phase::Starting { restart } = self.phase else {
-            return false;
-        };
         // The memory admitted for the start stays held for the new launch.
         let reservation = ended.reservation.take().unwrap_or_else(Reservation::none);
         match launch(&self.shared, reservation) {

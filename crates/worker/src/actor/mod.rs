@@ -265,7 +265,6 @@ impl Actor {
             // sees it as such.
             launch.reservation = None;
             let endpoint = launch.endpoint.clone();
-            self.port_retries = 0;
             self.phase = Phase::Healthy;
             self.publish(ServiceState::Healthy);
             touch(&self.shared);
@@ -310,6 +309,9 @@ impl Actor {
         if self.retry_on_taken_port(&mut launch) {
             return;
         }
+        // Gone: its memory is given back before anyone is answered, so a
+        // caller that sees the stop or the failure also sees the memory free.
+        drop(launch);
         match self.phase {
             Phase::Stopping => self.stopped(),
             Phase::Starting { restart: false } => {

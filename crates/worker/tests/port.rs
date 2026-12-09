@@ -149,3 +149,51 @@ async fn a_start_gives_up_after_its_port_was_taken_too_often() {
     );
     assert_eq!(sup.state(), ServiceState::Stopped);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restart_whose_port_was_taken_counts_one_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let (sup, clock) = supervisor(dir.path(), &[2]);
+    let first = tokio::spawn({
+        let sup = sup.clone();
+        async move { sup.ensure_running().await }
+    });
+    pump_until("the first start", &clock, Duration::from_secs(5), || {
+        first.is_finished()
+    })
+    .await;
+    first.await.unwrap().unwrap();
+    let pid = sup.pid().await.unwrap();
+
+    // The worker crashes; its restart's port is taken.
+    let killed = std::process::Command::new("/bin/kill")
+        .args(["-KILL", &pid.to_string()])
+        .status()
+        .unwrap();
+    assert!(killed.success());
+    let addrs = dir.path().join("addrs.txt");
+    pump_until(
+        "the restart to launch",
+        &clock,
+        Duration::from_secs(1),
+        || read_lines(&addrs).len() >= 2,
+    )
+    .await;
+    let _holder = take_port_of_launch(dir.path(), 2).await;
+
+    pump_until(
+        "the third launch to be healthy",
+        &clock,
+        Duration::from_secs(5),
+        || read_lines(&addrs).len() == 3 && sup.state() == ServiceState::Healthy,
+    )
+    .await;
+    assert_eq!(sup.restart_total(), 1, "one crash, one restart");
+    let crashes = sup
+        .last_logs()
+        .iter()
+        .filter(|l| l.contains("exited unexpectedly"))
+        .count();
+    assert_eq!(crashes, 1, "the taken port is not a crash");
+    sup.stop().await;
+}
