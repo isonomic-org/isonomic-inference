@@ -19,7 +19,8 @@ pub enum StateReason {
     Created,
     /// A request asked for the worker and it was not running.
     LazyStart,
-    /// The worker answered its health probe.
+    /// The worker answered its health probe, or was kept because a request
+    /// began just as it was to be unloaded.
     Ready,
     /// The worker exited without being asked to.
     Crash,
@@ -31,7 +32,9 @@ pub enum StateReason {
     Stop,
     /// The memory gate refused a start or a restart.
     Gate,
-    /// A start failed: the worker exited, timed out or could not be spawned.
+    /// A first start failed (the worker exited before it was healthy, timed
+    /// out or could not be spawned), or a restart timed out or could not be
+    /// spawned. A restart that exits before it is healthy is a crash.
     StartFailed,
     /// More than five restarts in ten minutes.
     Breaker,
@@ -85,7 +88,8 @@ pub struct WorkerMetrics {
     /// chunk, or `touch`.
     pub since_activity: Duration,
     /// From a chat request being sent to its first streamed chunk, for the
-    /// last request that got one (recorded by the provider).
+    /// request whose first chunk arrived last (recorded by the provider).
+    /// With overlapping requests that need not be the last one sent.
     pub last_first_chunk: Option<Duration>,
 }
 

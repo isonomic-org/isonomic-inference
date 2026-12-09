@@ -18,7 +18,7 @@ Fixes #120.
   activity, and the last time to first chunk (`crates/worker/src/metrics.rs`).
 - Reasons: created, lazy start, ready, crash, hung (killed after two
   failed steady probes), idle, stop (also every caller giving up on a
-  start), gate, start failed, breaker. `subscribe_changes()` streams each
+  start), gate, start failed (also a restart that timed out), breaker. `subscribe_changes()` streams each
   state with its reason; `subscribe()` is unchanged.
 - Every log line, the worker's and the supervisor's own, is cut at
   `MAX_LOG_LINE` (4096 bytes) at a character boundary. Before, only the
@@ -28,8 +28,8 @@ Fixes #120.
   the supervisor's clock (`now()`). Only the last request's time is kept;
   the engine reads it from the snapshot. Nothing is exported.
 - Tests: `crates/worker/tests/metrics.rs` (the snapshot across a start, a
-  crash and an idle unload; the gate, hung and stop reasons; long log
-  lines) and `crates/provider/tests/first_chunk.rs`, on `ManualClock`.
+  crash and an idle unload; the gate, hung and stop reasons; a restart
+  that times out; long log lines) and `crates/provider/tests/first_chunk.rs`, on `ManualClock`.
   100 runs in a row passed with all cores busy.
 
 ## 2026-12-09 · No worker starts where there is no guardian (F20)

@@ -1,7 +1,8 @@
 # Isonomic Inference: status, entries from 6 to 8 December 2026
 
 Entries moved out of [status.md](status.md) to keep it small, newest first.
-Older ones are in [status-archive.md](status-archive.md).
+Newer ones are in [status-archive-3.md](status-archive-3.md); older ones
+are in [status-archive.md](status-archive.md).
 
 ## 2026-12-08 · Protocol: shapes compatible servers send (#72 to #79)
 
