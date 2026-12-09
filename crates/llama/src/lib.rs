@@ -12,6 +12,7 @@
 //! variable and its one-job-per-instance rule.
 
 mod config;
+mod reserved;
 mod tuning;
 
 use std::ops::Deref;
@@ -21,13 +22,14 @@ use isonomic_inference_core::{Clock, RamGate, SystemClock};
 use isonomic_worker::WorkerSupervisor;
 
 pub use config::{
-    ApiKeyMode, LlamaConfig, Reasoning, ServerMode, API_KEY_ENV, DEFAULT_CONTEXT_SIZE,
-    ENV_ALLOW_LIST, HEALTH_PATH, RESERVED_ARGS, WORKER_NAME,
+    ApiKeyMode, LlamaConfig, Pooling, Reasoning, ServerMode, API_KEY_ENV, DEFAULT_CONTEXT_SIZE,
+    ENV_ALLOW_LIST, HEALTH_PATH, WORKER_NAME,
 };
 pub use isonomic_worker::{
     probe_http, restart_backoff_secs, should_trip_breaker, ActivityGuard, Endpoint, ServiceState,
     BREAKER_WINDOW, LOG_RING_CAPACITY,
 };
+pub use reserved::RESERVED_ARGS;
 pub use tuning::{GpuLayers, LaunchTuning};
 
 /// Errors from starting or running the server. The same type every worker

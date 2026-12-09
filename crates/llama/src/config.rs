@@ -9,6 +9,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use crate::reserved::RESERVED_ARGS;
 use crate::tuning::LaunchTuning;
 use isonomic_worker::{restart_backoff_secs, HttpProbe, SecretMode, WorkerError, WorkerSpec};
 
@@ -29,96 +30,6 @@ pub const API_KEY_ENV: &str = "LLAMA_API_KEY";
 /// only the supervisor sets it, with the secret it chose for the launch, so
 /// a configuration can never supply one, with or without a secret.
 pub const ENV_ALLOW_LIST: &[&str] = &["HOME", "TMPDIR", "LANG"];
-
-/// Arguments the supervisor owns. They may not appear in `extra_args`.
-///
-/// Besides where to listen, what to load and the launch settings, these are
-/// every argument of the tested server build (see `docs/status.md`) that
-/// makes it fetch a model or reach another machine: models come from the
-/// verified download, never from the server itself, and the server talks to
-/// nobody but its caller. The environment variables that set the same options are not
-/// on [`ENV_ALLOW_LIST`]. The server reads `_` as `-` in a long argument,
-/// and so does the check: `--hf_repo` is refused like `--hf-repo`.
-pub const RESERVED_ARGS: &[&str] = &[
-    "--host",
-    "--port",
-    "-m",
-    "--model",
-    "--api-key",
-    "--api-key-file",
-    "--embedding",
-    "--embeddings",
-    "-c",
-    "--ctx-size",
-    "-np",
-    "--parallel",
-    "-rea",
-    "--reasoning",
-    "--jinja",
-    "--no-jinja",
-    // Sharing the port with another process.
-    "--reuse-port",
-    // Launch tuning (`LaunchTuning`).
-    "-ngl",
-    "--gpu-layers",
-    "--n-gpu-layers",
-    "-t",
-    "--threads",
-    "-b",
-    "--batch-size",
-    "-lm",
-    "--load-mode",
-    // Memory locking and mapping as older builds spell them.
-    "--mlock",
-    "--no-mmap",
-    // Fetch a model, a projector or a draft model from the network.
-    "-mu",
-    "--model-url",
-    "-mmu",
-    "--mmproj-url",
-    "-hf",
-    "-hfr",
-    "--hf-repo",
-    "-hff",
-    "--hf-file",
-    "-hft",
-    "--hf-token",
-    "-hfd",
-    "-hfrd",
-    "--hf-repo-draft",
-    "--spec-draft-hf",
-    "-dr",
-    "--docker-repo",
-    // Built-in presets that download their own model.
-    "--embd-gemma-default",
-    "--fim-qwen-1.5b-default",
-    "--fim-qwen-3b-default",
-    "--fim-qwen-7b-default",
-    "--fim-qwen-7b-spec",
-    "--fim-qwen-14b-spec",
-    "--fim-qwen-30b-default",
-    "--gpt-oss-20b-default",
-    "--gpt-oss-120b-default",
-    "--vision-gemma-4b-default",
-    "--vision-gemma-12b-default",
-    // Reach other machines: remote compute, a tunnel that makes the server
-    // reachable from elsewhere, remote tool runtimes, tool servers and the
-    // web interface's proxy to them, media addresses on the local network. The server's own tools run on this machine outside the
-    // engine's permissions, so they are reserved with them.
-    "--rpc",
-    "--connect",
-    "--connect-code",
-    "--tools",
-    "--tools-runtime",
-    "--allow-unauthenticated-tools",
-    "--mcp-servers-config",
-    "--mcp-servers-json",
-    "--ui-mcp-proxy",
-    "--webui-mcp-proxy",
-    "-ag",
-    "--agent",
-    "--media-allow-private-urls",
-];
 
 /// Default context window per launch, in tokens. The server's own default is
 /// the model's full trained context, which for recent models (262K for
@@ -162,6 +73,31 @@ pub enum ServerMode {
     Embedding,
 }
 
+/// How an embedding launch pools the model's token vectors into one vector
+/// per input (`--pooling`). Unset, the server uses the pooling the model
+/// file declares. The embeddings route the provider uses serves pooled
+/// vectors only, so there is no "none" here; reranking ("rank") is a
+/// different job and not offered either.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pooling {
+    /// The average of all token vectors.
+    Mean,
+    /// The vector of the first (classification) token.
+    Cls,
+    /// The vector of the last token.
+    Last,
+}
+
+impl Pooling {
+    fn as_arg(self) -> &'static str {
+        match self {
+            Pooling::Mean => "mean",
+            Pooling::Cls => "cls",
+            Pooling::Last => "last",
+        }
+    }
+}
+
 /// Whether the server is started with a secret.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ApiKeyMode {
@@ -193,6 +129,9 @@ pub struct LlamaConfig {
     /// GPU layers, threads, batch size and memory locking. Unset by
     /// default: the server's own defaults apply and nothing is sent.
     pub tuning: LaunchTuning,
+    /// Pooling for embedding launches (`--pooling`); `None` keeps the
+    /// model's own. Ignored for chat launches.
+    pub pooling: Option<Pooling>,
     /// `None` (production): a free loopback port is chosen at every launch.
     /// `Some` is a seam for tests, where a fake server already owns a port.
     pub port: Option<u16>,
@@ -229,6 +168,7 @@ impl LlamaConfig {
             parallel: 1,
             reasoning: Reasoning::Off,
             tuning: LaunchTuning::default(),
+            pooling: None,
             port: None,
             api_key: ApiKeyMode::PerLaunch,
             idle_unload: Some(Duration::from_secs(5 * 60)),
@@ -297,6 +237,7 @@ struct ServerOptions {
     parallel: u32,
     reasoning: Reasoning,
     tuning: LaunchTuning,
+    pooling: Option<Pooling>,
 }
 
 impl LlamaConfig {
@@ -307,6 +248,7 @@ impl LlamaConfig {
             parallel: self.parallel,
             reasoning: self.reasoning,
             tuning: self.tuning,
+            pooling: self.pooling,
         }
     }
 }
@@ -325,6 +267,10 @@ fn owned_args(addr: SocketAddr, model: &Path, options: &ServerOptions) -> Vec<Os
     ];
     if options.mode == ServerMode::Embedding {
         args.push("--embeddings".into());
+        if let Some(pooling) = options.pooling {
+            args.push("--pooling".into());
+            args.push(pooling.as_arg().into());
+        }
     }
     args.push("-c".into());
     args.push(options.context_size.to_string().into());
@@ -394,20 +340,38 @@ mod tests {
         let addr: SocketAddr = "127.0.0.1:1".parse().unwrap();
         let mut cfg = config();
         cfg.mode = ServerMode::Embedding;
-        cfg.extra_args = vec!["--pooling".to_string(), "mean".to_string()];
+        cfg.extra_args = vec!["--threads".to_string(), "4".to_string()];
         let args = strings(cfg.server_args(addr));
         assert_eq!(
             &args[6..],
-            [
-                "--embeddings",
-                "-c",
-                "8192",
-                "-np",
-                "1",
-                "--pooling",
-                "mean"
-            ]
+            ["--embeddings", "-c", "8192", "-np", "1", "--threads", "4"]
         );
+    }
+
+    #[test]
+    fn pooling_is_a_typed_setting_of_embedding_launches_only() {
+        let addr: SocketAddr = "127.0.0.1:1".parse().unwrap();
+        let mut cfg = config();
+        cfg.mode = ServerMode::Embedding;
+        // Unset: the model's own pooling, no flag.
+        assert!(!strings(cfg.server_args(addr)).contains(&"--pooling".to_string()));
+        for (pooling, arg) in [
+            (Pooling::Mean, "mean"),
+            (Pooling::Cls, "cls"),
+            (Pooling::Last, "last"),
+        ] {
+            cfg.pooling = Some(pooling);
+            let args = strings(cfg.server_args(addr));
+            assert_eq!(&args[6..9], ["--embeddings", "--pooling", arg]);
+            // The same command line through the worker spec.
+            assert_eq!(strings((cfg.to_spec().args)(addr)), args);
+        }
+        // A chat launch has nothing to pool.
+        cfg.mode = ServerMode::Chat;
+        assert!(!strings(cfg.server_args(addr)).contains(&"--pooling".to_string()));
+        // The typed field is the only way to set it.
+        cfg.extra_args = vec!["--pooling=cls".to_string()];
+        assert!(matches!(cfg.validate(), Err(WorkerError::ReservedArg(_))));
     }
 
     #[test]

@@ -17,5 +17,5 @@ pub use isonomic_inference_core::{
     ChatChunk, ChatMessage, ChatRequest, ChatTool, ChatToolCall, CostEstimate, EmbedRequest,
     Embeddings, ModelInfo, ProviderHealth, ProviderId, ReasoningChoice, ToolCallDelta,
 };
-pub use local::{LocalLlama, ReasoningPolicy};
+pub use local::{LocalLlama, ReasoningPolicy, DEFAULT_EMBEDDING_BATCH};
 pub use provider::{ChatStream, GatewayError, InferenceProvider};

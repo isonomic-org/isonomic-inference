@@ -14,7 +14,7 @@ pub mod port;
 pub mod standin;
 pub mod wait;
 
-pub use fake_server::{FakeModelServer, Recorded};
+pub use fake_server::{fake_embedding, FakeModelServer, Recorded, FAKE_EMBED_INPUT_LIMIT};
 #[cfg(unix)]
 pub use launches::Launches;
 pub use launches::COUNTING_STANDIN;

@@ -9,7 +9,9 @@ use std::net::SocketAddr;
 use std::num::NonZeroU32;
 use std::path::PathBuf;
 
-use isonomic_llama::{GpuLayers, LaunchTuning, LlamaConfig, LlamaError, ServerMode, RESERVED_ARGS};
+use isonomic_llama::{
+    GpuLayers, LaunchTuning, LlamaConfig, LlamaError, Pooling, ServerMode, RESERVED_ARGS,
+};
 
 #[cfg(unix)]
 mod common;
@@ -113,13 +115,16 @@ fn every_field_together_in_a_fixed_order_before_extra_args() {
         batch_size: n(2048),
         memory_lock: Some(true),
     };
-    cfg.extra_args = vec!["--pooling".to_string(), "mean".to_string()];
+    cfg.pooling = Some(Pooling::Mean);
+    cfg.extra_args = vec!["-ub".to_string(), "256".to_string()];
     assert!(cfg.validate().is_ok());
     let args = strings(cfg.server_args(addr()));
     assert_eq!(
         &args[6..],
         [
             "--embeddings",
+            "--pooling",
+            "mean",
             "-c",
             "8192",
             "-np",
@@ -132,8 +137,8 @@ fn every_field_together_in_a_fixed_order_before_extra_args() {
             "2048",
             "--load-mode",
             "mmap+mlock",
-            "--pooling",
-            "mean"
+            "-ub",
+            "256"
         ]
     );
 }
