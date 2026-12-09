@@ -201,7 +201,7 @@ are in the backlog files.
 | F6 | P1 | Typed errors: context overflow, mid-stream crash, time-out | M | Shared contract |
 | F7 | P1 | Memory gate is asked about the whole load, not the file | S | Shared contract |
 | F8 | P1 | Launch tuning owned by the config; network-fetch arguments reserved | M | — |
-| F9 | P1 | Faster readiness: start probe backs off from 100 ms | S | — |
+| F9 | P1 | Faster readiness: start probe backs off from 100 ms | S | done (9 Dec) |
 | F10 | P1 | Embeddings: batching, typed parsing, pooling and dimensions | M | — |
 | F11 | P1 | Server build check at launch | S | done (9 Dec): `minimum_build`, `TESTED_BUILD` |
 | F12 | P1 | Restart backoff resets after a stable period | S | — |
