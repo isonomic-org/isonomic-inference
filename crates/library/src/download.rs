@@ -199,7 +199,7 @@ pub async fn ensure_model_using(
 }
 
 /// The most bytes `spec` may download: its own size, if it states one.
-fn download_limit(spec: &ModelSpec) -> Result<u64, ModelError> {
+pub(crate) fn download_limit(spec: &ModelSpec) -> Result<u64, ModelError> {
     if spec.size_bytes > MAX_DOWNLOAD_BYTES {
         return Err(ModelError::TooLarge {
             name: spec.file_name.clone(),
