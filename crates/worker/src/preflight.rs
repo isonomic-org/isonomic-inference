@@ -62,32 +62,56 @@ pub async fn run_once(
     clock: &dyn Clock,
     limit: Duration,
 ) -> Result<RunOutput, RunError> {
-    let mut spawned = process::spawn_worker(binary, args, env).map_err(RunError::Spawn)?;
-    let pid = spawned.pid;
-    let stdout = spawned.child.stdout.take();
-    let stderr = spawned.child.stderr.take();
-    let child = &mut spawned.child;
-    let run = async move {
-        let (out, err, status) =
-            tokio::join!(read_capped(stdout), read_capped(stderr), child.wait());
+    let mut run = Group(process::spawn_worker(binary, args, env).map_err(RunError::Spawn)?);
+    let stdout = run.0.child.stdout.take();
+    let stderr = run.0.child.stderr.take();
+    let process::Spawned {
+        child,
+        pid,
+        guardian,
+    } = &mut run.0;
+    let finished = timeout(clock, limit, async move {
+        // Once the binary has exited, what it left in its group goes, so a
+        // leftover holding the output pipes open cannot keep the run going.
+        let exited = async {
+            let status = child.wait().await;
+            process::reap_group(guardian, *pid);
+            status
+        };
+        let (out, err, status) = tokio::join!(read_capped(stdout), read_capped(stderr), exited);
         Ok::<_, std::io::Error>(RunOutput {
             status: status?,
             stdout: out?,
             stderr: err?,
         })
-    };
-    let finished = timeout(clock, limit, run).await;
-    // Whatever is left of the group goes: all of it after a time-out, and
-    // anything the binary started and left behind after an exit.
-    if finished.is_none() {
-        process::kill_group_now(pid);
-        let _ = spawned.child.wait().await;
-    } else {
-        process::reap_group(&mut spawned.guardian, pid);
-    }
+    })
+    .await;
     match finished {
-        None => Err(RunError::TimedOut(limit)),
+        None => {
+            run.kill();
+            let _ = run.0.child.wait().await;
+            Err(RunError::TimedOut(limit))
+        }
         Some(result) => result.map_err(RunError::Io),
+    }
+}
+
+/// One run's process group. Whatever is left of it is killed when the run
+/// ends, however it ends: all of it after a time-out, what the binary
+/// started and left behind after an exit, and everything if the caller
+/// stops waiting. Only while the guardian lives, so the group id is still
+/// this run's.
+struct Group(process::Spawned);
+
+impl Group {
+    fn kill(&mut self) {
+        process::reap_group(&mut self.0.guardian, self.0.pid);
+    }
+}
+
+impl Drop for Group {
+    fn drop(&mut self) {
+        self.kill();
     }
 }
 

@@ -229,3 +229,14 @@ async fn without_a_minimum_no_version_is_read() {
     sup.ensure_running().await.unwrap();
     assert!(!rig.dir.path().join("version-runs").exists());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_the_version_run_leaves_behind_is_killed() {
+    let script = standin(&format!(
+        "/bin/sleep 3600 & echo $! > \"$here/left-behind\"; echo '{CURRENT}' >&2; exit 0"
+    ));
+    let t = Checked::new(&script, TESTED_BUILD).await;
+    t.sup.ensure_running().await.unwrap();
+    let pid: u32 = read_lines(&t.file("left-behind"))[0].parse().unwrap();
+    wait_until("the left-behind process to be killed", || process_gone(pid)).await;
+}
