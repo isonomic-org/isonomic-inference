@@ -112,7 +112,9 @@ process and handles starts, stops, restarts and unloads one at a time.
 - **Stop.** SIGTERM to the process group, a 5 s grace, then SIGKILL. Returns
   once the worker is gone. A stop ends a start or a restart under way (its
   callers get `WorkerError::Stopped`); overlapping stops all return
-  together, once the worker is gone. `pid` and `endpoint` never wait.
+  together, once the worker is gone. A stop asked while the binary's
+  preflight check runs waits for that check to end (for the server build
+  check, at most its `version_timeout`). `pid` and `endpoint` never wait.
 
 How a worker is started:
 
@@ -129,6 +131,8 @@ How a worker is started:
   is spawned.
 - **Arguments.** The supervisor owns where to listen, what to load, and the
   secret. Those arguments are refused in the caller's extra arguments.
+- **Preflight.** A spec may carry a check of the binary, run before every
+  start and restart asks the gate; a failure ends the start with its error.
 
 ### llama
 
@@ -149,6 +153,12 @@ downloading a model (from an address, a model repository or a built-in
 preset) and for reaching another machine (remote compute, tool servers,
 remote tool runtimes, private media addresses) are reserved, as are its
 built-in tools. Models come only from the verified download.
+
+**Server build.** The build this crate was checked against is one
+constant (`TESTED_BUILD`). With a minimum build configured, a start reads
+the binary's build from its version output (run like a worker, bounded on
+the clock) before it asks the memory gate, and refuses an older or
+unreadable build with a typed error.
 
 **One server, one job.** The llama.cpp server restricts an instance to
 embeddings when started with `--embeddings` and refuses embeddings otherwise.

@@ -16,6 +16,7 @@ use std::time::Duration;
 use isonomic_inference_core::RamDenial;
 
 use crate::health::probe_http;
+use crate::preflight::Preflight;
 use crate::process;
 use crate::state::restart_backoff_secs;
 use crate::supervisor::Endpoint;
@@ -104,6 +105,9 @@ pub struct WorkerSpec {
     pub reserved_args: Vec<String>,
     pub probe: Arc<dyn HealthProbe>,
     pub secret: SecretMode,
+    /// A check of the binary before every start and restart asks the
+    /// memory gate, such as its build. `None`: no check.
+    pub preflight: Option<Preflight>,
     /// Environment for the worker. Every name must be on `env_allow_list`.
     /// Nothing is inherited from this process.
     pub env: Vec<(String, String)>,
@@ -147,6 +151,7 @@ impl WorkerSpec {
             reserved_args: Vec::new(),
             probe: Arc::new(probe),
             secret: SecretMode::Disabled,
+            preflight: None,
             env: Vec::new(),
             env_allow_list: Vec::new(),
             port: None,
@@ -219,6 +224,7 @@ impl fmt::Debug for WorkerSpec {
             .field("model_path", &self.model_path)
             .field("extra_args", &self.extra_args)
             .field("secret", &self.secret)
+            .field("preflight", &self.preflight.is_some())
             .field("port", &self.port)
             .field("idle_unload", &self.idle_unload)
             .finish_non_exhaustive()
@@ -258,6 +264,10 @@ pub enum WorkerError {
     Io(#[from] std::io::Error),
     #[error("worker was stopped before it became ready")]
     Stopped,
+    #[error("worker binary is build {found}; at least build {minimum} is needed")]
+    BuildTooOld { found: u32, minimum: u32 },
+    #[error("could not read the worker binary's build: {0}")]
+    BuildUnreadable(String),
     #[error("workers cannot be started on {0}: it has no guardian to end them with this process")]
     UnsupportedPlatform(&'static str),
 }
@@ -277,6 +287,11 @@ impl WorkerError {
             WorkerError::ReservedArg(arg) => WorkerError::ReservedArg(arg.clone()),
             WorkerError::Io(err) => WorkerError::Io(io(err)),
             WorkerError::Stopped => WorkerError::Stopped,
+            WorkerError::BuildTooOld { found, minimum } => WorkerError::BuildTooOld {
+                found: *found,
+                minimum: *minimum,
+            },
+            WorkerError::BuildUnreadable(why) => WorkerError::BuildUnreadable(why.clone()),
             WorkerError::UnsupportedPlatform(os) => WorkerError::UnsupportedPlatform(os),
         }
     }

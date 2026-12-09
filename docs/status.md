@@ -1,9 +1,43 @@
 # Isonomic Inference: status
 
 What is actually built, newest first, with every deviation and deferral.
-The spec is [spec.md](spec.md). Most older entries, from 6 to 8 December 2026,
-are in [status-archive-2.md](status-archive-2.md); earlier ones are in
+The spec is [spec.md](spec.md). Older entries of 9 December 2026 are in
+[status-archive-3.md](status-archive-3.md), those from 6 to 8 December in
+[status-archive-2.md](status-archive-2.md), and earlier ones in
 [status-archive.md](status-archive.md).
+
+## 2026-12-09 · Server build checked before a start (F11)
+
+Fixes #115.
+
+- **Tested build: b12387**, in one constant, `isonomic_llama::TESTED_BUILD`.
+- `LlamaConfig::minimum_build` (`None` by default: no check). When set,
+  the first start reads the binary's build from `--version` before it asks
+  the memory gate; a build below the minimum fails the start with
+  `WorkerError::BuildTooOld { found, minimum }`, and output without a build
+  number, a binary that cannot run or one that does not answer within
+  `version_timeout` (10 s, on the supervisor's clock) with
+  `WorkerError::BuildUnreadable`. Nothing is admitted or launched then. A
+  passed check is not repeated for the same supervisor; a failed one is,
+  at the next start. Restarts go through the same check.
+- The version run is started like a worker (and refused like one where
+  there is no guardian): the allow-listed environment
+  only (no secret), no input, its own process group with a guardian; its
+  group is killed after a time-out, and what it leaves behind after it
+  exits. `isonomic_worker::run_once` does this, called from a new
+  `WorkerSpec::preflight` hook that runs before the gate on every start and
+  restart.
+- Both version formats are read: `version: <release> (build <n>, commit
+  <hash>)` (current builds, on stderr) and `version: <n> (<hash>)` (older
+  ones). A build made without its source history reports build 0, read as
+  unreadable, and a shallow clone a low number such as 1; leave
+  `minimum_build` unset for such a build.
+- While the check runs, a `stop` waits for it (at most `version_timeout`).
+- `server_build(&config, &clock)` reads the build on its own;
+  `cargo xtask smoke` reports it next to the tested build.
+- Tests: `crates/llama/tests/build_check.rs` with stand-ins (new enough,
+  too old, an older format, garbage, no output, a hang killed on the
+  clock, checked once), stressed 100 times under full CPU load.
 
 ## 2026-12-09 · No worker starts where there is no guardian (F20)
 
@@ -234,91 +268,3 @@ Fixes #104.
 - Still not covered: a process that takes the port and answers while the
   worker is alive and has not yet failed to bind. Passing the listening
   socket to the worker would close that, and stays out of scope.
-
-## 2026-12-09 · Catalogue: entries that cannot answer left out; always-reasoning models
-
-Fixes #56 and #58; part of #59.
-
-- **Left out until a chat template override exists:**
-  `olmo-3-7b-instruct-q4-k-m` and `olmo-3.1-32b-instruct-q4-k-m` (their
-  built-in template fails to parse with `--jinja` when a request has no
-  tools: the 7B never loads, the 32B answers every chat request 400), and
-  `magistral-small-2509-q4-k-m` (its file's template is only the name
-  `mistral-v7-tekken`, so the prompt is that text and the replies are
-  unrelated to the conversation). The catalogue now has 27 chat models and
-  6 embedding models. A test keeps the three out.
-- **Catalogue rule** (`docs/spec.md`): an entry joins once its file has
-  loaded on the bundled server and answered.
-- **`always_reasons`** (optional row field, default false) on `ModelEntry`:
-  the model reasons before every answer and ignores the switch that turns
-  reasoning off. Set on `deepseek-r1-0528-qwen3-8b-q4-k-m`, whose `about`
-  now says so.
-- **`LocalLlama::with_always_reasons`**: for such a model, a chat request
-  that would go out with reasoning off (asked by the request, or forced by
-  `ReasoningPolicy::AlwaysOff`) is refused before the server starts, with
-  `GatewayError::Unavailable` naming the model and saying to ask with
-  reasoning on. Before, it reasoned until the token limit and the reply had
-  no text. Requests with reasoning on or unset are served as before (unset
-  still sends nothing and keeps the launch default); the model reasons
-  either way, so a small token limit can still be used up before the
-  answer. Tests
-  in `crates/provider/tests/always_reasons.rs`. Neither frozen file
-  changes.
-- **Still open in #59:** the engine has to pass the catalogue's
-  `always_reasons` to `with_always_reasons` when it builds the provider,
-  and decide how its own reasoning-off requests use such a model (on an
-  Intel Mac, where reasoning is always off, the model is refused every
-  time). A way to stop this model's reasoning that it honours is not found.
-- `cargo xtask models` notes an always-reasoning entry.
-
-## 2026-12-09 · The start-interval test waits for the right sleep
-
-Fixes #101.
-
-- `ManualClock::sleeping_for(duration)` counts the waiting sleeps that end
-  exactly that long from now, so a test can tell a retry interval from a
-  probe timeout that is running at the same time.
-- `a_worker_is_probed_at_the_start_interval_until_its_probe_passes` waits
-  for the 5 s wait between start probes before it moves the clock; before,
-  it could move the clock while only the probe's timeout was waiting, and
-  then hang. 200 runs in a row passed with all cores busy.
-
-## 2026-12-09 · Catalogue addresses pinned to a commit
-
-Fixes #57.
-
-- Every `source_url` in `crates/library/models.json` and `models/*.json`
-  names a commit of the model's repository in place of `main`. Each commit
-  is one at which the host serves the file with exactly the entry's
-  `size_bytes` and `sha256`; for 35 entries that is the newest commit.
-- `qwen3.8-27b-q4-k-m`: its file on `main` changed (now 19403678976
-  bytes). The entry is pinned to `a316ea5`, the newest commit that still
-  serves the recorded file (18973870528 bytes, `c600de03…`), so it installs
-  again unchanged. The newer file is not adopted until it has been run.
-- `ModelEntry::source_revision()` returns the pinned commit, or `None` for
-  a branch, a tag or a malformed address. `crates/library/tests/catalogue.rs`
-  fails on any entry without one, and on an address that does not end in
-  the entry's file name.
-- `cargo xtask check-catalogue [<id>...]` sends one HEAD request per entry
-  (redirects not followed, 30 s limit each) and compares the host's
-  `x-linked-size` and `x-linked-etag` with the entry, and `x-repo-commit`
-  with the pin; a missing header is a failure. It needs the network and is
-  run by hand, not in CI; its comparison is unit-tested offline. On
-  9 December all 36 entries matched.
-- Not done here: the engine could compare a download's `content-length`
-  with `size_bytes` before writing anything.
-
-## 2026-12-09 · Tool calls without an index; a refused chunk changes nothing
-
-Fixes #70.
-
-- The local provider keeps a `ToolIndexer` per stream
-  (`crates/provider/src/sse.rs`). A fragment with an index goes there; one
-  without an index but with an id goes where that id went before, or else
-  to the next index not yet used. A server that sends each call in its own
-  event without an index now gets one call per id instead of a refused
-  stream. A fragment with neither is still refused.
-- `ToolCallAssembler::push` applies a chunk whole or not at all: a refused
-  chunk leaves the assembler as it was.
-- `ToolCallAssembler::finish` never gives a call an id (`call_<index>`)
-  that the model gave another call; it adds a suffix instead.
