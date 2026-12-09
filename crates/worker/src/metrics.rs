@@ -30,6 +30,8 @@ pub enum StateReason {
     Idle,
     /// A caller stopped the worker, or every caller gave up on its start.
     Stop,
+    /// A caller asked to unload the worker once no request was in flight.
+    Unload,
     /// The memory gate refused a start or a restart.
     Gate,
     /// A first start failed (the worker exited before it was healthy, timed
@@ -51,6 +53,7 @@ impl StateReason {
             StateReason::Hung => "hung",
             StateReason::Idle => "idle",
             StateReason::Stop => "stop",
+            StateReason::Unload => "unload",
             StateReason::Gate => "gate",
             StateReason::StartFailed => "start_failed",
             StateReason::Breaker => "breaker",

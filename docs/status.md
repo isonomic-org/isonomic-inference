@@ -6,6 +6,44 @@ The spec is [spec.md](spec.md). Older entries of 9 December 2026 are in
 [status-archive-2.md](status-archive-2.md), and earlier ones in
 [status-archive.md](status-archive.md).
 
+## 2026-12-09 · Keep a model loaded longer, or unload it now (F19)
+
+Fixes #121.
+
+- `WorkerSupervisor::keep_loaded_for(duration)` holds off idle unload
+  until that long from now. The longest extension asked for wins; a
+  shorter one asked later never shortens it. The worker is unloaded at the
+  first idle check (every half idle timeout) after both the idle timeout
+  and the extension have passed. It does not start the worker, and holds
+  across crash restarts. An extension longer than `LONGEST_KEEP_ALIVE`
+  (a year) counts as that, so a huge duration cannot overflow the clock.
+  Like `touch`, an extension asked just as an idle unload has been decided
+  does not call it off.
+- `WorkerSupervisor::unload()` frees the memory without waiting for the
+  idle timeout: it stops the worker as soon as no request is in flight (no
+  `ActivityGuard` held). A request that starts meanwhile keeps it loaded
+  until that request ends; the same check as idle unload decides a
+  request that starts at that moment. It returns once the worker is gone,
+  at once if nothing runs, and ends a start or a restart under way when no
+  `ActivityGuard` is held (callers waiting on that start without one get
+  `WorkerError::Stopped`). An unload asked while a start is being checked
+  is answered when that start ends. The state's reason is the new
+  `StateReason::Unload`.
+- `unload` and `stop` drop pending extensions, so the next start gets the
+  plain idle timeout. Nothing changes on `ChatRequest`: the engine calls
+  these on the supervisor.
+- A failed start, and a worker that turns degraded, now publish the new
+  state and its reason before the waiting callers get their error, so a
+  caller that sees the error also sees why in `metrics()`.
+- Tests: `crates/worker/tests/keep_alive.rs` on `ManualClock` (an
+  extension holds the worker past the idle timeout until it ends and a
+  shorter one does not shorten it; without one the timeout is unchanged;
+  unload waits for the request in flight, through an idle check, and then
+  stops the worker at once; unload drops the extension; a huge extension;
+  an unload asked during a start's check is answered when the check
+  fails). The last two fail without their fixes. 100 runs in a row passed
+  with all cores busy.
+
 ## 2026-12-09 · Models split into several files (F18)
 
 Fixes #134.
@@ -246,43 +284,3 @@ Fixes #111.
 - Test: a unit test of the platform check, both ways. The non-Unix build
   was checked to compile (`cargo check --target x86_64-pc-windows-gnu`);
   no test runs there, since nothing targets it.
-
-## 2026-12-09 · The local chat stream is decoded by the protocol crate (F4)
-
-Fixes #116.
-
-- `LocalLlama::chat` feeds the response bytes to the protocol crate's event
-  framing (`SseParser`) and chat decoder (`Chat::parse_event`,
-  `ChatDecoder`) under the default `Limits`, and maps each event's deltas
-  to one `ChatChunk` (`ChatStreamDecoder` in `crates/provider/src/sse.rs`).
-  The provider's own line parser (`LineBuffer`, `parse_stream_line`) is
-  gone: one line and one event are held at a time, each under a limit, and
-  at most 512 tool-call ids are remembered. Nothing after `[DONE]` is
-  read, so a bad line after it does not fail a complete reply.
-- A line over `max_line_bytes` (1 MiB) or an event over `max_event_bytes`
-  (4 MiB) ends the stream with `GatewayError::Protocol`; the chunks before
-  it are still delivered (`a_line_over_the_limit_is_a_protocol_error` in
-  `tests/stress.rs`, unit tests with small limits).
-- Kept, with their tests: an error event or an `error:` line ends the
-  stream with `GatewayError::Protocol` and the server's message; a stream
-  without `[DONE]` is an error; a line ends at LF, CRLF or a bare CR; a
-  last line without an ending still counts (the end of the bytes ends it);
-  tool calls without an index are placed by their id (`ToolIndexer`, which
-  reads such an event again with the places filled in). The provider's
-  integration tests pass unchanged.
-- Protocol crate, internal only: the event framing reads a line
-  `error: <value>` (not a standard field) as an event named `error`, and
-  the chat decoder reads an event named `error` as an error (an error
-  object, wrapped or not, a JSON string or plain text). Remote chat
-  streams get the same; the messages and responses formats now also get
-  an event for such a line and read its data as usual. No public API changed
-  (`crates/protocol/tests/wire_tolerance.rs`).
-- Differences from the old parser: a line that is not UTF-8 is a protocol
-  error rather than decoded lossily; at most 512 tool calls per stream
-  (`max_stream_tool_calls`); a call's id and name come only on its first
-  fragment, and a fragment with no new text gives no `ToolCallDelta`;
-  several `data:` lines of one event are joined, as event streams define;
-  a line with leading spaces is not read (event streams define that too);
-  an `error` field that is `true` is no longer an error. An error without
-  a message names its code or type. A refusal is still not carried by
-  `ChatChunk`.

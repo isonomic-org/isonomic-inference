@@ -12,7 +12,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use isonomic_inference_core::{Clock, RamGate, SystemClock};
-use tokio::sync::{mpsc, oneshot, watch};
+use tokio::sync::{mpsc, oneshot, watch, Notify};
 
 use crate::actor::{self, Command};
 use crate::metrics::{Recorded, StateChange, StateReason, WorkerMetrics};
@@ -22,6 +22,10 @@ use crate::state::ServiceState;
 
 /// How many log lines are retained (last 50).
 pub const LOG_RING_CAPACITY: usize = 50;
+
+/// The longest [`keep_loaded_for`](WorkerSupervisor::keep_loaded_for)
+/// extension (a year); a longer one counts as this.
+pub const LONGEST_KEEP_ALIVE: Duration = Duration::from_secs(365 * 24 * 3600);
 
 /// The longest log line kept, in bytes; a longer one is cut at a character
 /// boundary.
@@ -70,6 +74,10 @@ pub(crate) struct Shared {
     pub restart_total: AtomicU32,
     /// Requests in flight. While any is, idle unload waits.
     pub active: AtomicUsize,
+    /// Signalled when the last request in flight ends.
+    pub drained: Notify,
+    /// The longest pending keep-alive: no idle unload before it.
+    pub keep_until: std::sync::Mutex<Option<Instant>>,
     /// Process-group id of the current worker (0 = none), set while it runs
     /// and is not reaped. Used for teardown on drop.
     pub pgid: AtomicU32,
@@ -105,7 +113,9 @@ pub struct ActivityGuard {
 impl Drop for ActivityGuard {
     fn drop(&mut self) {
         touch(&self.shared);
-        self.shared.active.fetch_sub(1, Ordering::SeqCst);
+        if self.shared.active.fetch_sub(1, Ordering::SeqCst) == 1 {
+            self.shared.drained.notify_one();
+        }
     }
 }
 
@@ -145,6 +155,8 @@ impl WorkerSupervisor {
                 last_used: std::sync::Mutex::new(now),
                 restart_total: AtomicU32::new(0),
                 active: AtomicUsize::new(0),
+                drained: Notify::new(),
+                keep_until: std::sync::Mutex::new(None),
                 pgid: AtomicU32::new(0),
             }),
             commands: OnceLock::new(),
@@ -293,8 +305,43 @@ impl WorkerSupervisor {
     /// once the worker is gone; a start under way is ended and its callers
     /// get [`WorkerError::Stopped`]. Overlapping stops all return together.
     pub async fn stop(&self) {
+        *self.shared.keep_until.lock().expect("keep_until lock") = None;
         let (answer, answered) = oneshot::channel();
         self.send(Command::Stop(answer));
+        let _ = answered.await;
+    }
+
+    /// Keep the worker loaded for at least `duration` from now: idle unload
+    /// waits for both its own timeout and the longest extension asked for,
+    /// whichever ends later. A shorter extension never shortens a longer
+    /// one. It holds across restarts; [`unload`](Self::unload) and
+    /// [`stop`](Self::stop) drop it. Does not start the worker. A duration
+    /// longer than [`LONGEST_KEEP_ALIVE`] counts as that. Like
+    /// [`touch`](Self::touch), an extension asked just as an idle unload
+    /// has been decided does not call it off.
+    pub fn keep_loaded_for(&self, duration: Duration) {
+        let now = self.shared.clock.now();
+        let Some(until) = now.checked_add(duration.min(LONGEST_KEEP_ALIVE)) else {
+            return;
+        };
+        let mut keep = self.shared.keep_until.lock().expect("keep_until lock");
+        if keep.is_none_or(|current| current < until) {
+            *keep = Some(until);
+        }
+    }
+
+    /// Free the worker's memory now, without waiting for the idle timeout:
+    /// stop it once no request is in flight (no [`ActivityGuard`] is held).
+    /// A request that starts meanwhile keeps it loaded until it ends.
+    /// Returns once the worker is gone, or at once if it is not running.
+    /// Pending [`keep_loaded_for`](Self::keep_loaded_for) extensions are
+    /// dropped. The next request starts the worker again. Cancelling the
+    /// call does not cancel the unload: it still happens once the last
+    /// request ends.
+    pub async fn unload(&self) {
+        *self.shared.keep_until.lock().expect("keep_until lock") = None;
+        let (answer, answered) = oneshot::channel();
+        self.send(Command::Unload(answer));
         let _ = answered.await;
     }
 

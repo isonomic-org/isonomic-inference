@@ -214,7 +214,7 @@ are in the backlog files.
 | F16 | P2 | Worker metrics and state reasons | M | done (9 Dec) |
 | F17 | P2 | Vision input: projector file and image content | L | Decision |
 | F18 | P2 | Multi-file weights in the catalogue and downloader | M | done (9 Dec): `files`, `ensure_model_files` |
-| F19 | P2 | Per-request keep-alive and explicit unload | S | F2 |
+| F19 | P2 | Per-request keep-alive and explicit unload | S | done (9 Dec) |
 | F20 | P3 | Refuse to start a worker where no guardian exists | S | done (9 Dec) |
 | F21 | P3 | Verification debt: drafts, tool-call run, sanitizer fuzz, benchmark | M | Hardware |
 | F22 | P3 | Port handoff without the bind race | S | done (9 Dec): retry on a new port |

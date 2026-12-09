@@ -76,6 +76,8 @@ criteria, Files in scope and Out of scope.
 - F20 (9 Dec): off Unix a worker start is refused with a typed error.
 - F16 (9 Dec): `WorkerSupervisor::metrics()` and a reason with every
   state change; the local provider records time to first chunk.
+- F19 (9 Dec): `keep_loaded_for` holds off idle unload; `unload` frees
+  the worker once no request is in flight.
 - F22 (9 Dec): a start whose port another process took is launched again
   on a new port, at most three times, without counting a crash.
 - F8 (9 Dec): launch tuning is `LlamaConfig::tuning` (GPU layers, threads,
