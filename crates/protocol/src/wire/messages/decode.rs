@@ -73,9 +73,11 @@ fn error_event(data: &str) -> ErrorBody {
             ..ErrorBody::default()
         },
         Value::Object(map) => ErrorBody {
+            // `error` tags the frame; it is not a kind of error.
             kind: map
                 .get("type")
                 .and_then(Value::as_str)
+                .filter(|t| *t != "error")
                 .unwrap_or_default()
                 .to_string(),
             message: map

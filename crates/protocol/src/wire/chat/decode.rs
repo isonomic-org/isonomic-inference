@@ -53,7 +53,7 @@ fn error_event(data: &str) -> ErrorBody {
             .filter(|e| !e.is_null())
             .unwrap_or(Value::Object(map)),
         Ok(value) => value,
-        Err(_) => Value::String(data.to_string()),
+        Err(_) => Value::String(data.trim().to_string()),
     };
     let mut body = match value {
         Value::String(message) => ErrorBody {

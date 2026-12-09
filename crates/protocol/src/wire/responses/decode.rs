@@ -46,11 +46,16 @@ pub(super) fn parse_event(frame: &SseFrame, limits: &Limits) -> Result<Event, Pr
         }
         Err(e) => return Err(e.into()),
     };
-    let kind = data["type"]
-        .as_str()
-        .or(frame.event.as_deref())
-        .unwrap_or_default()
-        .to_string();
+    // An `error:` line is an error whatever its object calls itself.
+    let kind = if frame.event.as_deref() == Some("error") {
+        "error".to_string()
+    } else {
+        data["type"]
+            .as_str()
+            .or(frame.event.as_deref())
+            .unwrap_or_default()
+            .to_string()
+    };
     Ok(Event { kind, data })
 }
 

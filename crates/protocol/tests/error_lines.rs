@@ -27,6 +27,8 @@ const NESTED: &str =
     "error: {\"error\":{\"code\":500,\"message\":\"context full\",\"type\":\"server_error\"}}\n\n";
 const BARE: &str = "error: {\"code\":500,\"message\":\"context full\"}\n\n";
 const TEXT: &str = "error: context full\n\n";
+const TYPED: &str =
+    "error: {\"code\":500,\"message\":\"context full\",\"type\":\"server_error\"}\n\n";
 
 #[test]
 fn chat_keeps_the_kind_of_a_nested_server_error() {
@@ -39,9 +41,13 @@ fn chat_keeps_the_kind_of_a_nested_server_error() {
 
 #[test]
 fn messages_streams_read_error_lines_in_every_shape() {
-    for line in [NESTED, BARE, TEXT] {
+    for line in [NESTED, BARE, TYPED, TEXT] {
         assert_eq!(messages_of::<Messages>(line), ["context full"], "{line}");
     }
+    // The format has no server_error kind of its own.
+    let nested = errors::<Messages>(NESTED);
+    assert_eq!(nested[0].kind, ErrorKind::Other);
+    assert_eq!(nested[0].raw_type.as_deref(), Some("server_error"));
     // The format's own error event is read as before.
     let own = "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"busy\"}}\n\n";
     assert_eq!(messages_of::<Messages>(own), ["busy"]);
@@ -50,8 +56,13 @@ fn messages_streams_read_error_lines_in_every_shape() {
 #[cfg(feature = "server")]
 #[test]
 fn responses_streams_read_error_lines_in_every_shape() {
-    for line in [NESTED, BARE, TEXT] {
+    for line in [NESTED, BARE, TYPED, TEXT] {
         assert_eq!(messages_of::<Responses>(line), ["context full"], "{line}");
+    }
+    for line in [NESTED, TYPED] {
+        let got = errors::<Responses>(line);
+        assert_eq!(got[0].kind, ErrorKind::Server, "{line}");
+        assert_eq!(got[0].raw_type.as_deref(), Some("server_error"), "{line}");
     }
 }
 
