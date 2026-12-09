@@ -188,6 +188,9 @@ fn arguments_that_fetch_a_model_are_refused() {
 fn arguments_that_reach_another_machine_are_refused() {
     for arg in [
         "--rpc=10.0.0.2:50052",
+        "--connect",
+        "--connect-code",
+        "--reuse-port",
         "--tools=all",
         "--tools-runtime",
         "--allow-unauthenticated-tools",
@@ -198,6 +201,22 @@ fn arguments_that_reach_another_machine_are_refused() {
         "-ag",
         "--agent",
         "--media-allow-private-urls",
+    ] {
+        assert_refused(arg);
+    }
+}
+
+#[test]
+fn a_long_argument_is_refused_with_underscores_too() {
+    for arg in [
+        "--hf_repo",
+        "--model_url=https://example.invalid/m.gguf",
+        "--mcp_servers_json",
+        "--n_gpu_layers",
+        "--api_key",
+        "--ctx_size=262144",
+        "--load_mode",
+        "--media_allow_private_urls",
     ] {
         assert_refused(arg);
     }

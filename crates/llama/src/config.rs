@@ -37,7 +37,8 @@ pub const ENV_ALLOW_LIST: &[&str] = &["HOME", "TMPDIR", "LANG"];
 /// makes it fetch a model or reach another machine: models come from the
 /// verified download, never from the server itself, and the server talks to
 /// nobody but its caller. The environment variables that set the same options are not
-/// on [`ENV_ALLOW_LIST`].
+/// on [`ENV_ALLOW_LIST`]. The server reads `_` as `-` in a long argument,
+/// and so does the check: `--hf_repo` is refused like `--hf-repo`.
 pub const RESERVED_ARGS: &[&str] = &[
     "--host",
     "--port",
@@ -55,6 +56,8 @@ pub const RESERVED_ARGS: &[&str] = &[
     "--reasoning",
     "--jinja",
     "--no-jinja",
+    // Sharing the port with another process.
+    "--reuse-port",
     // Launch tuning (`LaunchTuning`).
     "-ngl",
     "--gpu-layers",
@@ -98,11 +101,13 @@ pub const RESERVED_ARGS: &[&str] = &[
     "--gpt-oss-120b-default",
     "--vision-gemma-4b-default",
     "--vision-gemma-12b-default",
-    // Reach other machines: remote compute, remote tool runtimes, tool
-    // servers and the web interface's proxy to them, media addresses on the
-    // local network. The server's own tools run on this machine outside the
+    // Reach other machines: remote compute, a tunnel that makes the server
+    // reachable from elsewhere, remote tool runtimes, tool servers and the
+    // web interface's proxy to them, media addresses on the local network. The server's own tools run on this machine outside the
     // engine's permissions, so they are reserved with them.
     "--rpc",
+    "--connect",
+    "--connect-code",
     "--tools",
     "--tools-runtime",
     "--allow-unauthenticated-tools",

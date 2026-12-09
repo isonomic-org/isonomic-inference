@@ -37,13 +37,20 @@ Fixes #113.
     `--fim-qwen-30b-default`, `--gpt-oss-20b-default`,
     `--gpt-oss-120b-default`, `--vision-gemma-4b-default`,
     `--vision-gemma-12b-default`;
-  - reaching another machine: `--rpc` (remote compute), `--tools-runtime`
+  - reaching another machine: `--rpc` (remote compute),
+    `--connect`/`--connect-code` (a tunnel that makes the server reachable
+    from elsewhere), `--tools-runtime`
     (which can run tools over SSH), `--mcp-servers-config`,
     `--mcp-servers-json`, `--ui-mcp-proxy`/`--webui-mcp-proxy`,
     `-ag`/`--agent`, `--media-allow-private-urls`; with them `--tools` and
     `--allow-unauthenticated-tools`, because the server's own tools read
     and write files and run commands on this machine outside the engine's
-    permissions.
+    permissions;
+  - `--reuse-port`, which would let another process share the launch's port.
+- **Underscore spellings.** The server reads `_` as `-` in a long argument
+  (`--hf_repo` is `--hf-repo`). The worker's reserved-argument check now
+  does the same for every `--` argument, so those spellings are refused too;
+  that also closes `--api_key` and `--ctx_size`, which passed before.
 - Not reserved: download-only options the server does not take (`--mtp`,
   `--dflash`, `--eagle3`), `--offline` (it only narrows), the router
   options (`--models-*`: a launch always names its model with `-m`, so the

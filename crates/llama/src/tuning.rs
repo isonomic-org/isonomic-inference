@@ -14,7 +14,7 @@ use std::num::NonZeroU32;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GpuLayers {
     /// Exactly this many layers; 0 keeps the whole model on the CPU.
-    Count(u32),
+    Count(u16),
     /// As many as the server decides fit.
     Auto,
     /// Every layer.
@@ -40,7 +40,9 @@ pub struct LaunchTuning {
     /// CPU threads for generation (`-t`). Prompt processing uses the same
     /// number unless the server is told otherwise.
     pub threads: Option<NonZeroU32>,
-    /// Logical batch size in tokens (`-b`).
+    /// Logical batch size in tokens (`-b`). An embedding instance processes
+    /// a whole input at once, so the server lowers it there to the physical
+    /// batch size (512 unless `-ub` says otherwise).
     pub batch_size: Option<NonZeroU32>,
     /// Keep the model in memory instead of letting the system swap or
     /// compress it. `Some(true)` maps and locks the model
