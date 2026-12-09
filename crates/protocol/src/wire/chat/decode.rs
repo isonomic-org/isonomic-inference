@@ -55,13 +55,18 @@ fn error_event(data: &str) -> ErrorBody {
         Ok(value) => value,
         Err(_) => Value::String(data.to_string()),
     };
-    match value {
+    let mut body = match value {
         Value::String(message) => ErrorBody {
             message,
             ..ErrorBody::default()
         },
         value => serde_json::from_value(value).unwrap_or_default(),
+    };
+    // An error with nothing to say is still reported with what it sent.
+    if body.message.is_empty() {
+        body.message = data.trim().to_string();
     }
+    body
 }
 
 /// Holds which tool calls have started, bounded by the limits.

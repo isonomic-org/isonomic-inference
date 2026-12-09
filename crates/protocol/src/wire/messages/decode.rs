@@ -17,6 +17,9 @@ use crate::sse::SseFrame;
 
 pub(super) fn parse_event(frame: &SseFrame, limits: &Limits) -> Result<Event, ProtocolError> {
     limits.check_text_depth(&frame.data)?;
+    if frame.event.as_deref() == Some("error") {
+        return Ok(Event::Error(error_event(&frame.data)));
+    }
     let v: Value = serde_json::from_str(&frame.data)?;
     let kind = v["type"].as_str().unwrap_or_default();
     let index = || {
@@ -49,6 +52,44 @@ pub(super) fn parse_event(frame: &SseFrame, limits: &Limits) -> Result<Event, Pr
         "error" => Event::Error(serde_json::from_value(v["error"].clone()).unwrap_or_default()),
         other => Event::Unknown(other.to_string()),
     })
+}
+
+/// The error an event named `error` carries: the format's own
+/// `{"type": "error", "error": {...}}`, an error object on its own or under
+/// `error`, a JSON string, or plain text. An error without a message keeps
+/// the text it came with.
+fn error_event(data: &str) -> ErrorBody {
+    let value = match serde_json::from_str::<Value>(data) {
+        Ok(Value::Object(mut map)) => map
+            .remove("error")
+            .filter(|e| !e.is_null())
+            .unwrap_or(Value::Object(map)),
+        Ok(value) => value,
+        Err(_) => Value::String(data.trim().to_string()),
+    };
+    let mut body = match value {
+        Value::String(message) => ErrorBody {
+            message,
+            ..ErrorBody::default()
+        },
+        Value::Object(map) => ErrorBody {
+            kind: map
+                .get("type")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
+            message: map
+                .get("message")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
+        },
+        _ => ErrorBody::default(),
+    };
+    if body.message.is_empty() {
+        body.message = data.trim().to_string();
+    }
+    body
 }
 
 fn usage_of(v: &Value) -> Option<WireUsage> {

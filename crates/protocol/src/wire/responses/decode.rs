@@ -38,7 +38,14 @@ pub(super) fn parse_event(frame: &SseFrame, limits: &Limits) -> Result<Event, Pr
         });
     }
     limits.check_text_depth(&frame.data)?;
-    let data: Value = serde_json::from_str(&frame.data)?;
+    let data: Value = match serde_json::from_str(&frame.data) {
+        Ok(data) => data,
+        // An `error:` line may hold plain text.
+        Err(_) if frame.event.as_deref() == Some("error") => {
+            serde_json::json!({ "message": frame.data.trim() })
+        }
+        Err(e) => return Err(e.into()),
+    };
     let kind = data["type"]
         .as_str()
         .or(frame.event.as_deref())
@@ -191,8 +198,15 @@ impl Decoder for ResponsesDecoder {
             }
             "error" => {
                 self.done = true;
+                // The error may come under `error`, as the model server's
+                // own error lines put it.
+                let error = data.get("error").filter(|e| e.is_object()).unwrap_or(data);
+                let mut body = error_body(error);
+                if body.message.is_empty() {
+                    body.message = data.to_string();
+                }
                 vec![Delta::Error {
-                    error: hub_error(&error_body(data), None),
+                    error: hub_error(&body, None),
                 }]
             }
             // Progress and "done" events repeat what the deltas carried.
