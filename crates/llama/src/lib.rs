@@ -20,7 +20,7 @@ use isonomic_inference_core::{Clock, RamGate, SystemClock};
 use isonomic_worker::WorkerSupervisor;
 
 pub use config::{
-    ApiKeyMode, LlamaConfig, Reasoning, ServerMode, API_KEY_ENV, DEFAULT_CONTEXT_SIZE,
+    ApiKeyMode, LlamaConfig, Pooling, Reasoning, ServerMode, API_KEY_ENV, DEFAULT_CONTEXT_SIZE,
     ENV_ALLOW_LIST, HEALTH_PATH, RESERVED_ARGS, WORKER_NAME,
 };
 pub use isonomic_worker::{

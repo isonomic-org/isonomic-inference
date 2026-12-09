@@ -2,7 +2,7 @@
 
 What is actually built, newest first, with every deviation and deferral.
 The spec is [spec.md](spec.md). Older entries, from 6 December 2026 to the
-log capture fix of 8 December, are in
+tool-call index fix of 9 December, are in
 [status-archive-2.md](status-archive-2.md); earlier ones are in
 [status-archive.md](status-archive.md).
 
@@ -21,6 +21,69 @@ Fixes #111.
 - Test: a unit test of the platform check, both ways. The non-Unix build
   was checked to compile (`cargo check --target x86_64-pc-windows-gnu`);
   no test runs there, since nothing targets it.
+
+## 2026-12-09 · The restart backoff starts again after ten healthy minutes (F12)
+
+Fixes #110.
+
+- The wait before a crash restart doubled with every crash for as long
+  as the worker stayed loaded, so a worker that is never unloaded (idle
+  unload off, or always in use) waited the full 60 s from its seventh
+  crash on, however far apart the crashes were. Now a crash after the
+  worker has been healthy for the breaker window (`BREAKER_WINDOW`, 10
+  minutes) since its last start restarts after 1 s again, and the backoff
+  grows from there (`crashed` in `crates/worker/src/actor/upkeep.rs`).
+- The breaker's count of restarts in the window is unchanged.
+- Test: `crates/worker/tests/backoff.rs` on `ManualClock`: crashes close
+  together wait 1 s, 2 s and, after 599 s healthy, 4 s; after 600 s
+  healthy the next waits 1 s and the one after 2 s. It fails without the
+  change.
+- `docs/spec.md` now says precisely when the start timeout ends a start:
+  it is checked after each failed start probe, so the first probe at or
+  past 120 s ends it.
+
+## 2026-12-09 · Embeddings in batches, read as numbers (F10)
+
+Fixes #87.
+
+- `LocalLlama::embeddings` sends its inputs in requests of at most
+  `DEFAULT_EMBEDDING_BATCH` (32), or the count given to
+  `with_embedding_batch` (at least one), one after another, and returns
+  the vectors as one list in input order (`crates/provider/src/local/embed.rs`).
+  The activity guard is held for the whole call, so the worker is not
+  unloaded between batches, and each batch restarts the idle timer.
+- Each reply is read straight into `f32` vectors, placed by the item's
+  `index` (in order when it has none). A value that is not a number, out of
+  `f32` range, a missing or empty vector, a reply with the wrong number of
+  vectors, and vectors of different lengths (within a batch or across
+  batches) are a `GatewayError::Protocol`. Before, a non-number became
+  `0.0` and the reply was held as a JSON tree.
+- A batch the server refuses (status 413, or 400 or 500 with a reason
+  about size, such as the server's "input is too large to process") is sent
+  again one input at a time. The first input it refuses is named by its
+  index in the request, with the server's reason, as
+  `GatewayError::Unavailable`; if it accepts each one alone, their vectors
+  are the batch's. A typed variant for a refused input needs a
+  `GatewayError` change, which is a shared contract (F6). Any other 400 or
+  500 and every other failure keep their HTTP error.
+- Each batch asks the supervisor for the running endpoint, so batches after
+  a restart between two of them go to the new launch; a batch in flight
+  when the worker dies fails the call. A stop between two batches does not
+  end the call: the next batch starts the worker again.
+- An empty input list returns no vectors without starting the server.
+- `LlamaConfig::pooling` (`Pooling::Mean`, `Cls`, `Last`; unset keeps the
+  model's own) adds `--pooling` to embedding launches; `--pooling` is now
+  reserved in `extra_args`. `cargo xtask smoke` sets mean pooling through
+  it when it reuses the chat model for embeddings.
+- The fake server answers one vector per input (`fake_embedding`), last
+  input first with each index, refuses an input over
+  `FAKE_EMBED_INPUT_LIMIT` bytes, and can hold every embeddings request
+  after the next one. Tests: `crates/provider/tests/embeddings.rs`, unit tests in
+  `embed.rs` and `crates/llama/src/config.rs`; the repro
+  `a_malformed_embedding_is_an_error` in `tests/stress.rs` now runs. The
+  test of the worker staying loaded passed 100 runs with all cores busy.
+- Not done: splitting batches by estimated tokens against the context
+  window; the count is the only limit.
 
 ## 2026-12-09 · Start probes back off from 100 ms (F9)
 
@@ -235,104 +298,3 @@ Fixes #57.
   and hashing off the async threads remain. Until resume exists, a dropped
   download removes its part file rather than keeping it.
   No shared contract, wire format or the frozen trait changed.
-
-## 2026-12-09 · Tool calls without an index; a refused chunk changes nothing
-
-Fixes #70.
-
-- The local provider keeps a `ToolIndexer` per stream
-  (`crates/provider/src/sse.rs`). A fragment with an index goes there; one
-  without an index but with an id goes where that id went before, or else
-  to the next index not yet used. A server that sends each call in its own
-  event without an index now gets one call per id instead of a refused
-  stream. A fragment with neither is still refused.
-- `ToolCallAssembler::push` applies a chunk whole or not at all: a refused
-  chunk leaves the assembler as it was.
-- `ToolCallAssembler::finish` never gives a call an id (`call_<index>`)
-  that the model gave another call; it adds a suffix instead.
-
-## 2026-12-08 · A failed or cut-off chat stream ends with an error
-
-Fixes #69.
-
-- `parse_sse_line` (`crates/provider/src/sse.rs`) turns an event with an
-  `error` object, and a line starting `error:`, into
-  `GatewayError::Protocol` with the server's message. A null `error` field
-  is not an error.
-- `LocalLlama::chat` ends the stream with `GatewayError::Protocol` when the
-  body ends without `[DONE]`, so a reply cut short no longer looks
-  complete.
-- `LineBuffer` ends a line at LF, CRLF or a bare CR (a CRLF split across
-  two reads is one ending), and `finish` hands back a last line that had
-  no ending.
-- Deviation: both failures use the existing `Protocol` variant. Separate
-  typed variants belong to F6, which changes the frozen `GatewayError` and
-  waits for a decision.
-- The two repros in `crates/provider/tests/stress.rs` are no longer
-  ignored; unit tests cover the line endings and both error forms.
-
-## 2026-12-08 · xtask: quiet on a closed pipe, start timeout of at least 1 s
-
-Fixes #80.
-
-- `cargo xtask` writes to stdout through `say!` and `note!`. For a listing
-  or the usage, a closed stdout (for example `cargo xtask models | head -1`)
-  ends the task with success instead of a panic. Progress lines of `fetch`
-  and the smoke report are dropped on a closed stdout and the task goes
-  on, so its exit status still says whether it worked.
-- `--start-timeout` must be from 1 to 86400 seconds and `--max-tokens`
-  from 1 to the largest 32-bit value; anything else is refused before the
-  smoke test starts.
-- `WorkerError::Degraded` and `WorkerError::StartFailed` now point at "the
-  worker's last log lines" instead of naming a function.
-
-## 2026-12-08 · Launch checks: the secret goes only to the worker
-
-- **The API key comes only from the supervisor.** `LLAMA_API_KEY` is no
-  longer on the llama worker's environment allow-list: a configuration
-  that sets it is refused before anything starts, with or without a
-  per-launch secret (`ApiKeyMode::Disabled` included). The supervisor
-  still hands each launch its own secret.
-- **Health probes go without the secret.** `HttpProbe::get` no longer
-  sends the launch secret; the llama server's `/health` is public, so the
-  secret is only sent once the worker has answered as healthy.
-  `HttpProbe::get_with_secret` is there for a worker whose health path
-  needs it.
-- **An answer counts only from a live worker.** If the worker has exited
-  by the time a start probe is answered, the answer came from something
-  else on the port: the start fails (`StartFailed`), or a restart is
-  counted as a crash, and the endpoint is not handed out.
-- **The steady probe's kill goes through the child handle**, which only
-  signals a process that has not been reaped yet, instead of a raw pid.
-- Tests: `crates/llama/tests/hardening.rs` (API key in the environment
-  with no secret), `crates/worker/tests/probe.rs` (an answer after the
-  worker exited, with a probe the test releases), `crates/worker/src/spec.rs`
-  (which probe sends the secret). The crash stand-in in the llama tests now
-  stays up until its first start is done, since an early exit is no
-  longer taken for a start.
-- Still open: the port is chosen and released before the worker binds it
-  (F22). A process that takes the port in between and answers while the
-  worker is alive is not detected.
-
-## 2026-12-08 · Memory held for a start until its server is healthy
-
-Fixes #68.
-
-- `RamGate` gains `reserve(model_bytes) -> Result<Reservation, RamDenial>`
-  with a default that only calls `admit` and holds nothing, so an existing
-  gate, the engine's included, keeps working unchanged.
-- `ReservingGate` (`crates/inference-core/src/gate/reserving.rs`) wraps a
-  gate: each admission asks the wrapped gate about its own bytes plus
-  every reservation still held, one admission at a time. A refusal says
-  how much is held for models still starting.
-- The supervisor asks through `reserve` on every start and restart and
-  keeps the `Reservation` in the launch: released once the start probe
-  says healthy (the memory is then in use, and a gate that reads the
-  machine sees it), or when the launch ends or is stopped.
-- To get the effect, the engine wraps its gate in one `ReservingGate` and
-  hands it to every supervisor. Without that, behaviour is as before.
-- Tests: unit tests for reservations (including eight threads racing for a
-  budget of three), and `crates/llama/tests/gate.rs`: two supervisors
-  sharing a gate with room for one, and a stopped start giving its memory
-  back.
-- `gate.rs` became `gate/mod.rs` plus `gate/reserving.rs`.

@@ -58,9 +58,13 @@ criteria, Files in scope and Out of scope.
   particular sleep, such as the wait between start probes.
 - F9 (9 Dec): start probes wait 100 ms, doubling to 5 s, so a model that
   loads fast is ready fast.
+- F12 (9 Dec): a worker healthy for ten minutes restarts after 1 s again.
 - F20 (9 Dec): off Unix a worker start is refused with a typed error.
 - F22 (9 Dec): a start whose port another process took is launched again
   on a new port, at most three times, without counting a crash.
+- F10 (9 Dec, #87): embeddings go out in batches, are read straight into
+  `f32` vectors (anything else is a protocol error), a refused input is
+  named by its index, and `LlamaConfig::pooling` sets the pooling.
 
 - **P0 lifecycle defects fixed** (8 Dec): F1 (#84), F2 (#85) and F3 (#86),
   with #61 to #64, #66, #67 and #83. One task per supervisor now owns the
@@ -86,7 +90,7 @@ criteria, Files in scope and Out of scope.
   (`crates/protocol/tests/wire_tolerance*.rs`).
 
 - Status docs: `docs/status.md` holds the newest entries; older ones are
-  in `docs/status-archive-2.md` (6 to 8 Dec) and `docs/status-archive.md`
+  in `docs/status-archive-2.md` (6 to 9 Dec) and `docs/status-archive.md`
   (before that), moved to stay under the size limit. The ignored repros wait on the test clock only
   (`advance_while_waiting` in the testkit); none depends on real time.
 
