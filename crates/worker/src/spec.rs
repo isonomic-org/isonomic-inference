@@ -115,7 +115,10 @@ pub struct WorkerSpec {
     pub idle_unload: Option<Duration>,
     /// How long to wait for the worker to become healthy after spawn.
     pub start_timeout: Duration,
-    /// Interval between health probes while starting.
+    /// The first wait between health probes while starting (100 ms). Each
+    /// wait after a failed start probe doubles, up to `probe_interval`.
+    pub first_probe_interval: Duration,
+    /// The longest wait between health probes while starting (5 s).
     pub probe_interval: Duration,
     /// Interval between health probes at steady state (30 s).
     pub steady_probe_interval: Duration,
@@ -149,6 +152,7 @@ impl WorkerSpec {
             port: None,
             idle_unload: Some(Duration::from_secs(5 * 60)),
             start_timeout: Duration::from_secs(120),
+            first_probe_interval: Duration::from_millis(100),
             probe_interval: Duration::from_secs(5),
             steady_probe_interval: Duration::from_secs(30),
             probe_timeout: Duration::from_secs(2),
@@ -317,6 +321,8 @@ mod tests {
         assert_eq!(spec.port, None);
         assert_eq!(spec.secret, SecretMode::Disabled);
         assert_eq!(spec.idle_unload, Some(Duration::from_secs(300)));
+        assert_eq!(spec.first_probe_interval, Duration::from_millis(100));
+        assert_eq!(spec.probe_interval, Duration::from_secs(5));
         assert_eq!(spec.steady_probe_interval, Duration::from_secs(30));
         assert_eq!((spec.backoff)(0), Duration::from_secs(1));
         assert_eq!((spec.backoff)(10), Duration::from_secs(60));
