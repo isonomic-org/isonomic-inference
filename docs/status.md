@@ -2,7 +2,7 @@
 
 What is actually built, newest first, with every deviation and deferral.
 The spec is [spec.md](spec.md). Older entries, from 6 December 2026 to the
-cut-off stream fix of 8 December, are in
+model download fix of 8 December, are in
 [status-archive-2.md](status-archive-2.md); earlier ones are in
 [status-archive.md](status-archive.md).
 
@@ -45,6 +45,26 @@ Fixes #116.
   an `error` field that is `true` is no longer an error. An error without
   a message names its code or type. A refusal is still not carried by
   `ChatChunk`.
+
+## 2026-12-09 · The restart backoff starts again after ten healthy minutes (F12)
+
+Fixes #110.
+
+- The wait before a crash restart doubled with every crash for as long
+  as the worker stayed loaded, so a worker that is never unloaded (idle
+  unload off, or always in use) waited the full 60 s from its seventh
+  crash on, however far apart the crashes were. Now a crash after the
+  worker has been healthy for the breaker window (`BREAKER_WINDOW`, 10
+  minutes) since its last start restarts after 1 s again, and the backoff
+  grows from there (`crashed` in `crates/worker/src/actor/upkeep.rs`).
+- The breaker's count of restarts in the window is unchanged.
+- Test: `crates/worker/tests/backoff.rs` on `ManualClock`: crashes close
+  together wait 1 s, 2 s and, after 599 s healthy, 4 s; after 600 s
+  healthy the next waits 1 s and the one after 2 s. It fails without the
+  change.
+- `docs/spec.md` now says precisely when the start timeout ends a start:
+  it is checked after each failed start probe, so the first probe at or
+  past 120 s ends it.
 
 ## 2026-12-09 · Embeddings in batches, read as numbers (F10)
 
@@ -263,45 +283,6 @@ Fixes #57.
   refusal, reasoning and tool arguments, and 200,000 responses text deltas
   must stay under 16 KiB per delta.
 - No wire format, shared contract or frozen type changed.
-
-## 2026-12-08 · Model download: plain file names, a size limit, one download per file
-
-- **File names** (`crates/library/src/file_name.rs`): `ensure_model_with`
-  accepts only one plain file name (no separator, not `.` or `..`, not
-  absolute, no control character or colon, not hidden, not ending in
-  `.part`, a dot or a space, not a device name such as `CON` or `COM1`, at
-  most 200 bytes) and returns `ModelError::InvalidFileName`
-  before it creates the directory or sends a request. The manifest checks
-  its entries with the same rule. A directory or a link at the model's path
-  is reported as `ModelError::NotAFile` and left as it is.
-- **Size limit:** a download may not exceed the spec's `size_bytes`, nor
-  `MAX_DOWNLOAD_BYTES` (256 GiB) when the size is zero. A larger declared
-  Content-Length is refused before the body; a longer body is cut off at the
-  limit and the connection closed. Both return `ModelError::TooLarge`.
-- **One download per file:** calls in one process for the same file (by the
-  canonical path of the models directory) run one at a time; the later ones
-  find the verified file and report `Verifying`, `Cached`. Every download
-  writes its own `<file>.<pid>-<n>.part`, created new, synced and renamed
-  into place only after its hash matches, so the returned path is always a
-  complete, verified file.
-- **No `.part` left behind (#71):** the part file is removed on every
-  failure, including a transport error, a size over the limit and a caller
-  that drops the download halfway. The repro
-  `a_download_cut_off_halfway_leaves_no_part_file` runs without `#[ignore]`.
-- Tests: `crates/library/tests/download.rs` (the former unit tests),
-  `download_limits.rs`, `download_concurrent.rs`, `download_failures.rs`,
-  all against local servers on loopback.
-- Deferred: the per-file lock is per process. Two processes sharing one
-  models directory still never return a partial file, but may both
-  download. A part file left by a process that was killed is not swept.
-  On Windows, a part file that is still open when a download is dropped
-  cannot be removed at once and may stay; the CI runs Linux and macOS.
-  The lock key is not case-folded on case-insensitive file systems.
-  Of F13 (`architecture-backlog-2.md`), one download per file and the sync
-  before the rename are done; resume, the free-space check, the stall limit
-  and hashing off the async threads remain. Until resume exists, a dropped
-  download removes its part file rather than keeping it.
-  No shared contract, wire format or the frozen trait changed.
 
 ## 2026-12-09 · Tool calls without an index; a refused chunk changes nothing
 
