@@ -8,7 +8,7 @@ launch checks of 8 December, are in
 
 ## 2026-12-09 · Launch tuning owned by the config; fetch arguments reserved (F8)
 
-Fixes #ISSUE.
+Fixes #113.
 
 - **Launch tuning** is a typed field, `LlamaConfig::tuning`
   (`LaunchTuning` in `crates/llama/src/tuning.rs`): GPU layers (`-ngl`, a
