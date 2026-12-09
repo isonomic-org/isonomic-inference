@@ -1,10 +1,10 @@
 # Isonomic Inference: status
 
 What is actually built, newest first, with every deviation and deferral.
-The spec is [spec.md](spec.md). Older entries are in
-[status-archive-3.md](status-archive-3.md) (8 and 9 December 2026),
-[status-archive-2.md](status-archive-2.md) (6 to 8 December) and
-[status-archive.md](status-archive.md) (before that).
+The spec is [spec.md](spec.md). Older entries of 9 December 2026 are in
+[status-archive-3.md](status-archive-3.md), those from 6 to 8 December in
+[status-archive-2.md](status-archive-2.md), and earlier ones in
+[status-archive.md](status-archive.md).
 
 ## 2026-12-09 · One download per file across processes
 
@@ -46,6 +46,39 @@ Fixes #106.
   locks are local to one machine (some network mounts), two machines are
   not ordered, and a stale-part sweep on one could remove the other's part
   file, whose download then fails at its rename.
+
+## 2026-12-09 · Server build checked before a start (F11)
+
+Fixes #115.
+
+- **Tested build: b12387**, in one constant, `isonomic_llama::TESTED_BUILD`.
+- `LlamaConfig::minimum_build` (`None` by default: no check). When set,
+  the first start reads the binary's build from `--version` before it asks
+  the memory gate; a build below the minimum fails the start with
+  `WorkerError::BuildTooOld { found, minimum }`, and output without a build
+  number, a binary that cannot run or one that does not answer within
+  `version_timeout` (10 s, on the supervisor's clock) with
+  `WorkerError::BuildUnreadable`. Nothing is admitted or launched then. A
+  passed check is not repeated for the same supervisor; a failed one is,
+  at the next start. Restarts go through the same check.
+- The version run is started like a worker (and refused like one where
+  there is no guardian): the allow-listed environment
+  only (no secret), no input, its own process group with a guardian; its
+  group is killed after a time-out, and what it leaves behind after it
+  exits. `isonomic_worker::run_once` does this, called from a new
+  `WorkerSpec::preflight` hook that runs before the gate on every start and
+  restart.
+- Both version formats are read: `version: <release> (build <n>, commit
+  <hash>)` (current builds, on stderr) and `version: <n> (<hash>)` (older
+  ones). A build made without its source history reports build 0, read as
+  unreadable, and a shallow clone a low number such as 1; leave
+  `minimum_build` unset for such a build.
+- While the check runs, a `stop` waits for it (at most `version_timeout`).
+- `server_build(&config, &clock)` reads the build on its own;
+  `cargo xtask smoke` reports it next to the tested build.
+- Tests: `crates/llama/tests/build_check.rs` with stand-ins (new enough,
+  too old, an older format, garbage, no output, a hang killed on the
+  clock, checked once), stressed 100 times under full CPU load.
 
 ## 2026-12-09 · No worker starts where there is no guardian (F20)
 
@@ -276,39 +309,3 @@ Fixes #104.
 - Still not covered: a process that takes the port and answers while the
   worker is alive and has not yet failed to bind. Passing the listening
   socket to the worker would close that, and stays out of scope.
-
-## 2026-12-09 · Catalogue: entries that cannot answer left out; always-reasoning models
-
-Fixes #56 and #58; part of #59.
-
-- **Left out until a chat template override exists:**
-  `olmo-3-7b-instruct-q4-k-m` and `olmo-3.1-32b-instruct-q4-k-m` (their
-  built-in template fails to parse with `--jinja` when a request has no
-  tools: the 7B never loads, the 32B answers every chat request 400), and
-  `magistral-small-2509-q4-k-m` (its file's template is only the name
-  `mistral-v7-tekken`, so the prompt is that text and the replies are
-  unrelated to the conversation). The catalogue now has 27 chat models and
-  6 embedding models. A test keeps the three out.
-- **Catalogue rule** (`docs/spec.md`): an entry joins once its file has
-  loaded on the bundled server and answered.
-- **`always_reasons`** (optional row field, default false) on `ModelEntry`:
-  the model reasons before every answer and ignores the switch that turns
-  reasoning off. Set on `deepseek-r1-0528-qwen3-8b-q4-k-m`, whose `about`
-  now says so.
-- **`LocalLlama::with_always_reasons`**: for such a model, a chat request
-  that would go out with reasoning off (asked by the request, or forced by
-  `ReasoningPolicy::AlwaysOff`) is refused before the server starts, with
-  `GatewayError::Unavailable` naming the model and saying to ask with
-  reasoning on. Before, it reasoned until the token limit and the reply had
-  no text. Requests with reasoning on or unset are served as before (unset
-  still sends nothing and keeps the launch default); the model reasons
-  either way, so a small token limit can still be used up before the
-  answer. Tests
-  in `crates/provider/tests/always_reasons.rs`. Neither frozen file
-  changes.
-- **Still open in #59:** the engine has to pass the catalogue's
-  `always_reasons` to `with_always_reasons` when it builds the provider,
-  and decide how its own reasoning-off requests use such a model (on an
-  Intel Mac, where reasoning is always off, the model is refused every
-  time). A way to stop this model's reasoning that it honours is not found.
-- `cargo xtask models` notes an always-reasoning entry.
