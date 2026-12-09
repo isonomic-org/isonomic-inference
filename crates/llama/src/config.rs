@@ -47,6 +47,7 @@ pub const RESERVED_ARGS: &[&str] = &[
     "--reasoning",
     "--jinja",
     "--no-jinja",
+    "--pooling",
 ];
 
 /// Default context window per launch, in tokens. The server's own default is
@@ -91,6 +92,31 @@ pub enum ServerMode {
     Embedding,
 }
 
+/// How an embedding launch pools the model's token vectors into one vector
+/// per input (`--pooling`). Unset, the server uses the pooling the model
+/// file declares. The embeddings route the provider uses serves pooled
+/// vectors only, so there is no "none" here; reranking ("rank") is a
+/// different job and not offered either.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pooling {
+    /// The average of all token vectors.
+    Mean,
+    /// The vector of the first (classification) token.
+    Cls,
+    /// The vector of the last token.
+    Last,
+}
+
+impl Pooling {
+    fn as_arg(self) -> &'static str {
+        match self {
+            Pooling::Mean => "mean",
+            Pooling::Cls => "cls",
+            Pooling::Last => "last",
+        }
+    }
+}
+
 /// Whether the server is started with a secret.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ApiKeyMode {
@@ -119,6 +145,9 @@ pub struct LlamaConfig {
     pub parallel: u32,
     /// Thinking before answering, for chat launches (`-rea`).
     pub reasoning: Reasoning,
+    /// Pooling for embedding launches (`--pooling`); `None` keeps the
+    /// model's own. Ignored for chat launches.
+    pub pooling: Option<Pooling>,
     /// `None` (production): a free loopback port is chosen at every launch.
     /// `Some` is a seam for tests, where a fake server already owns a port.
     pub port: Option<u16>,
@@ -127,7 +156,8 @@ pub struct LlamaConfig {
     pub idle_unload: Option<Duration>,
     /// How long to wait for the server to become healthy after spawn.
     pub start_timeout: Duration,
-    /// Interval between health probes while starting.
+    /// The longest wait between health probes while starting (5 s). The
+    /// waits start at 100 ms and double up to it.
     pub probe_interval: Duration,
     /// Interval between health probes at steady state (30 s).
     pub steady_probe_interval: Duration,
@@ -153,6 +183,7 @@ impl LlamaConfig {
             context_size: DEFAULT_CONTEXT_SIZE,
             parallel: 1,
             reasoning: Reasoning::Off,
+            pooling: None,
             port: None,
             api_key: ApiKeyMode::PerLaunch,
             idle_unload: Some(Duration::from_secs(5 * 60)),
@@ -220,6 +251,7 @@ struct ServerOptions {
     context_size: u32,
     parallel: u32,
     reasoning: Reasoning,
+    pooling: Option<Pooling>,
 }
 
 impl LlamaConfig {
@@ -229,6 +261,7 @@ impl LlamaConfig {
             context_size: self.context_size,
             parallel: self.parallel,
             reasoning: self.reasoning,
+            pooling: self.pooling,
         }
     }
 }
@@ -246,6 +279,10 @@ fn owned_args(addr: SocketAddr, model: &Path, options: &ServerOptions) -> Vec<Os
     ];
     if options.mode == ServerMode::Embedding {
         args.push("--embeddings".into());
+        if let Some(pooling) = options.pooling {
+            args.push("--pooling".into());
+            args.push(pooling.as_arg().into());
+        }
     }
     args.push("-c".into());
     args.push(options.context_size.to_string().into());
@@ -314,20 +351,38 @@ mod tests {
         let addr: SocketAddr = "127.0.0.1:1".parse().unwrap();
         let mut cfg = config();
         cfg.mode = ServerMode::Embedding;
-        cfg.extra_args = vec!["--pooling".to_string(), "mean".to_string()];
+        cfg.extra_args = vec!["--threads".to_string(), "4".to_string()];
         let args = strings(cfg.server_args(addr));
         assert_eq!(
             &args[6..],
-            [
-                "--embeddings",
-                "-c",
-                "8192",
-                "-np",
-                "1",
-                "--pooling",
-                "mean"
-            ]
+            ["--embeddings", "-c", "8192", "-np", "1", "--threads", "4"]
         );
+    }
+
+    #[test]
+    fn pooling_is_a_typed_setting_of_embedding_launches_only() {
+        let addr: SocketAddr = "127.0.0.1:1".parse().unwrap();
+        let mut cfg = config();
+        cfg.mode = ServerMode::Embedding;
+        // Unset: the model's own pooling, no flag.
+        assert!(!strings(cfg.server_args(addr)).contains(&"--pooling".to_string()));
+        for (pooling, arg) in [
+            (Pooling::Mean, "mean"),
+            (Pooling::Cls, "cls"),
+            (Pooling::Last, "last"),
+        ] {
+            cfg.pooling = Some(pooling);
+            let args = strings(cfg.server_args(addr));
+            assert_eq!(&args[6..9], ["--embeddings", "--pooling", arg]);
+            // The same command line through the worker spec.
+            assert_eq!(strings((cfg.to_spec().args)(addr)), args);
+        }
+        // A chat launch has nothing to pool.
+        cfg.mode = ServerMode::Chat;
+        assert!(!strings(cfg.server_args(addr)).contains(&"--pooling".to_string()));
+        // The typed field is the only way to set it.
+        cfg.extra_args = vec!["--pooling=cls".to_string()];
+        assert!(matches!(cfg.validate(), Err(WorkerError::ReservedArg(_))));
     }
 
     #[test]

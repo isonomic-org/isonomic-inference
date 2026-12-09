@@ -44,6 +44,17 @@ impl Actor {
             );
             return self.degrade(WorkerError::Degraded, StateReason::Breaker);
         }
+        // A worker that stayed healthy for the breaker window has recovered:
+        // its next restart waits the shortest backoff again. The breaker's
+        // own count is left alone.
+        let now = self.shared.clock.now();
+        let stable = self.phase == Phase::Healthy
+            && self
+                .healthy_since
+                .is_some_and(|since| now.saturating_duration_since(since) >= BREAKER_WINDOW);
+        if stable {
+            self.attempt = 0;
+        }
         let reason = if std::mem::take(&mut self.hung) {
             StateReason::Hung
         } else {
