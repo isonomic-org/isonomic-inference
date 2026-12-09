@@ -9,6 +9,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use crate::tuning::LaunchTuning;
 use isonomic_worker::{restart_backoff_secs, HttpProbe, SecretMode, WorkerError, WorkerSpec};
 
 /// Name of the worker in log lines.
@@ -30,6 +31,13 @@ pub const API_KEY_ENV: &str = "LLAMA_API_KEY";
 pub const ENV_ALLOW_LIST: &[&str] = &["HOME", "TMPDIR", "LANG"];
 
 /// Arguments the supervisor owns. They may not appear in `extra_args`.
+///
+/// Besides where to listen, what to load and the launch settings, these are
+/// every argument of the tested server build (see `docs/status.md`) that
+/// makes it fetch a model or reach another machine: models come from the
+/// verified download, never from the server itself, and the server talks to
+/// nobody but its caller. The environment variables that set the same options are not
+/// on [`ENV_ALLOW_LIST`].
 pub const RESERVED_ARGS: &[&str] = &[
     "--host",
     "--port",
@@ -47,6 +55,64 @@ pub const RESERVED_ARGS: &[&str] = &[
     "--reasoning",
     "--jinja",
     "--no-jinja",
+    // Launch tuning (`LaunchTuning`).
+    "-ngl",
+    "--gpu-layers",
+    "--n-gpu-layers",
+    "-t",
+    "--threads",
+    "-b",
+    "--batch-size",
+    "-lm",
+    "--load-mode",
+    // Memory locking and mapping as older builds spell them.
+    "--mlock",
+    "--no-mmap",
+    // Fetch a model, a projector or a draft model from the network.
+    "-mu",
+    "--model-url",
+    "-mmu",
+    "--mmproj-url",
+    "-hf",
+    "-hfr",
+    "--hf-repo",
+    "-hff",
+    "--hf-file",
+    "-hft",
+    "--hf-token",
+    "-hfd",
+    "-hfrd",
+    "--hf-repo-draft",
+    "--spec-draft-hf",
+    "-dr",
+    "--docker-repo",
+    // Built-in presets that download their own model.
+    "--embd-gemma-default",
+    "--fim-qwen-1.5b-default",
+    "--fim-qwen-3b-default",
+    "--fim-qwen-7b-default",
+    "--fim-qwen-7b-spec",
+    "--fim-qwen-14b-spec",
+    "--fim-qwen-30b-default",
+    "--gpt-oss-20b-default",
+    "--gpt-oss-120b-default",
+    "--vision-gemma-4b-default",
+    "--vision-gemma-12b-default",
+    // Reach other machines: remote compute, remote tool runtimes, tool
+    // servers and the web interface's proxy to them, media addresses on the
+    // local network. The server's own tools run on this machine outside the
+    // engine's permissions, so they are reserved with them.
+    "--rpc",
+    "--tools",
+    "--tools-runtime",
+    "--allow-unauthenticated-tools",
+    "--mcp-servers-config",
+    "--mcp-servers-json",
+    "--ui-mcp-proxy",
+    "--webui-mcp-proxy",
+    "-ag",
+    "--agent",
+    "--media-allow-private-urls",
 ];
 
 /// Default context window per launch, in tokens. The server's own default is
@@ -119,6 +185,9 @@ pub struct LlamaConfig {
     pub parallel: u32,
     /// Thinking before answering, for chat launches (`-rea`).
     pub reasoning: Reasoning,
+    /// GPU layers, threads, batch size and memory locking. Unset by
+    /// default: the server's own defaults apply and nothing is sent.
+    pub tuning: LaunchTuning,
     /// `None` (production): a free loopback port is chosen at every launch.
     /// `Some` is a seam for tests, where a fake server already owns a port.
     pub port: Option<u16>,
@@ -153,6 +222,7 @@ impl LlamaConfig {
             context_size: DEFAULT_CONTEXT_SIZE,
             parallel: 1,
             reasoning: Reasoning::Off,
+            tuning: LaunchTuning::default(),
             port: None,
             api_key: ApiKeyMode::PerLaunch,
             idle_unload: Some(Duration::from_secs(5 * 60)),
@@ -220,6 +290,7 @@ struct ServerOptions {
     context_size: u32,
     parallel: u32,
     reasoning: Reasoning,
+    tuning: LaunchTuning,
 }
 
 impl LlamaConfig {
@@ -229,12 +300,14 @@ impl LlamaConfig {
             context_size: self.context_size,
             parallel: self.parallel,
             reasoning: self.reasoning,
+            tuning: self.tuning,
         }
     }
 }
 
 /// The arguments the supervisor owns: where to listen, what to load, what
-/// the instance is for, and how much memory it may reserve.
+/// the instance is for, how much memory it may reserve, and how it uses the
+/// machine.
 fn owned_args(addr: SocketAddr, model: &Path, options: &ServerOptions) -> Vec<OsString> {
     let mut args: Vec<OsString> = vec![
         "--host".into(),
@@ -261,6 +334,7 @@ fn owned_args(addr: SocketAddr, model: &Path, options: &ServerOptions) -> Vec<Os
         // does not.
         args.push("--jinja".into());
     }
+    options.tuning.push_args(&mut args);
     args
 }
 

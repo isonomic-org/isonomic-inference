@@ -58,6 +58,9 @@ criteria, Files in scope and Out of scope.
   particular sleep, such as the wait between start probes.
 - F22 (9 Dec): a start whose port another process took is launched again
   on a new port, at most three times, without counting a crash.
+- F8 (9 Dec): launch tuning is `LlamaConfig::tuning` (GPU layers, threads,
+  batch size, memory locking); the server's fetch and remote-reach
+  arguments are reserved, checked against build b12387.
 
 - **P0 lifecycle defects fixed** (8 Dec): F1 (#84), F2 (#85) and F3 (#86),
   with #61 to #64, #66, #67 and #83. One task per supervisor now owns the

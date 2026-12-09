@@ -2,9 +2,59 @@
 
 What is actually built, newest first, with every deviation and deferral.
 The spec is [spec.md](spec.md). Older entries, from 6 December 2026 to the
-log capture fix of 8 December, are in
+launch checks of 8 December, are in
 [status-archive-2.md](status-archive-2.md); earlier ones are in
 [status-archive.md](status-archive.md).
+
+## 2026-12-09 · Launch tuning owned by the config; fetch arguments reserved (F8)
+
+Fixes #ISSUE.
+
+- **Launch tuning** is a typed field, `LlamaConfig::tuning`
+  (`LaunchTuning` in `crates/llama/src/tuning.rs`): GPU layers (`-ngl`, a
+  count, `auto` or `all`), CPU threads (`-t`), batch size (`-b`) and
+  memory locking (`--load-mode mmap+mlock` when on, `--load-mode auto`
+  when explicitly off). Every field is unset by default and an unset field
+  sends nothing, so the command line is unchanged byte for byte. The
+  engine's hardware profile chooses the values.
+- **Memory locking on the tested build.** b12387 has no `--mlock` or
+  `--no-mmap`; locking is a loading mode (`-lm`/`--load-mode`: `auto`,
+  `none`, `mmap`, `mlock`, `mmap+mlock`, `dio`). The older spellings are
+  reserved too, so a newer config cannot pass them to an older build.
+- **Reserved arguments added**, every spelling checked against the argument
+  table of the tested server build (b12387); the environment variables for
+  the same options were already off the allow-list:
+  - tuning: `-ngl`, `--gpu-layers`, `--n-gpu-layers`, `-t`, `--threads`,
+    `-b`, `--batch-size`, `-lm`, `--load-mode`, and the older `--mlock`,
+    `--no-mmap`;
+  - fetching a model, projector or draft model: `-mu`/`--model-url`,
+    `-mmu`/`--mmproj-url`, `-hf`/`-hfr`/`--hf-repo`, `-hff`/`--hf-file`,
+    `-hft`/`--hf-token`, `-hfd`/`-hfrd`/`--hf-repo-draft`/`--spec-draft-hf`,
+    `-dr`/`--docker-repo`;
+  - built-in presets that download their own model: `--embd-gemma-default`,
+    `--fim-qwen-1.5b-default`, `--fim-qwen-3b-default`,
+    `--fim-qwen-7b-default`, `--fim-qwen-7b-spec`, `--fim-qwen-14b-spec`,
+    `--fim-qwen-30b-default`, `--gpt-oss-20b-default`,
+    `--gpt-oss-120b-default`, `--vision-gemma-4b-default`,
+    `--vision-gemma-12b-default`;
+  - reaching another machine: `--rpc` (remote compute), `--tools-runtime`
+    (which can run tools over SSH), `--mcp-servers-config`,
+    `--mcp-servers-json`, `--ui-mcp-proxy`/`--webui-mcp-proxy`,
+    `-ag`/`--agent`, `--media-allow-private-urls`; with them `--tools` and
+    `--allow-unauthenticated-tools`, because the server's own tools read
+    and write files and run commands on this machine outside the engine's
+    permissions.
+- Not reserved: download-only options the server does not take (`--mtp`,
+  `--dflash`, `--eagle3`), `--offline` (it only narrows), the router
+  options (`--models-*`: a launch always names its model with `-m`, so the
+  server never runs as a router), local-file options such as a draft model
+  (`-md`), and the other tuning flags (`-tb`, `-ub`).
+- **Open:** the tested build fetches public `http(s)` media addresses in a
+  request by default. The local provider sends no image content today;
+  vision input (F17) has to send image bytes, not addresses.
+- Tests: `crates/llama/tests/launch_tuning.rs` (each field's arguments,
+  the fixed order before `extra_args`, the same line through the worker
+  spec and a stand-in launch, every reserved argument refused).
 
 ## 2026-12-09 · A start whose port was taken goes on on a new port (F22)
 
@@ -249,54 +299,3 @@ Fixes #80.
   smoke test starts.
 - `WorkerError::Degraded` and `WorkerError::StartFailed` now point at "the
   worker's last log lines" instead of naming a function.
-
-## 2026-12-08 · Launch checks: the secret goes only to the worker
-
-- **The API key comes only from the supervisor.** `LLAMA_API_KEY` is no
-  longer on the llama worker's environment allow-list: a configuration
-  that sets it is refused before anything starts, with or without a
-  per-launch secret (`ApiKeyMode::Disabled` included). The supervisor
-  still hands each launch its own secret.
-- **Health probes go without the secret.** `HttpProbe::get` no longer
-  sends the launch secret; the llama server's `/health` is public, so the
-  secret is only sent once the worker has answered as healthy.
-  `HttpProbe::get_with_secret` is there for a worker whose health path
-  needs it.
-- **An answer counts only from a live worker.** If the worker has exited
-  by the time a start probe is answered, the answer came from something
-  else on the port: the start fails (`StartFailed`), or a restart is
-  counted as a crash, and the endpoint is not handed out.
-- **The steady probe's kill goes through the child handle**, which only
-  signals a process that has not been reaped yet, instead of a raw pid.
-- Tests: `crates/llama/tests/hardening.rs` (API key in the environment
-  with no secret), `crates/worker/tests/probe.rs` (an answer after the
-  worker exited, with a probe the test releases), `crates/worker/src/spec.rs`
-  (which probe sends the secret). The crash stand-in in the llama tests now
-  stays up until its first start is done, since an early exit is no
-  longer taken for a start.
-- Still open: the port is chosen and released before the worker binds it
-  (F22). A process that takes the port in between and answers while the
-  worker is alive is not detected.
-
-## 2026-12-08 · Memory held for a start until its server is healthy
-
-Fixes #68.
-
-- `RamGate` gains `reserve(model_bytes) -> Result<Reservation, RamDenial>`
-  with a default that only calls `admit` and holds nothing, so an existing
-  gate, the engine's included, keeps working unchanged.
-- `ReservingGate` (`crates/inference-core/src/gate/reserving.rs`) wraps a
-  gate: each admission asks the wrapped gate about its own bytes plus
-  every reservation still held, one admission at a time. A refusal says
-  how much is held for models still starting.
-- The supervisor asks through `reserve` on every start and restart and
-  keeps the `Reservation` in the launch: released once the start probe
-  says healthy (the memory is then in use, and a gate that reads the
-  machine sees it), or when the launch ends or is stopped.
-- To get the effect, the engine wraps its gate in one `ReservingGate` and
-  hands it to every supervisor. Without that, behaviour is as before.
-- Tests: unit tests for reservations (including eight threads racing for a
-  budget of three), and `crates/llama/tests/gate.rs`: two supervisors
-  sharing a gate with room for one, and a stopped start giving its memory
-  back.
-- `gate.rs` became `gate/mod.rs` plus `gate/reserving.rs`.

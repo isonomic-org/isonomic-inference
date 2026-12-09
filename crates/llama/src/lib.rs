@@ -12,6 +12,7 @@
 //! variable and its one-job-per-instance rule.
 
 mod config;
+mod tuning;
 
 use std::ops::Deref;
 use std::sync::Arc;
@@ -27,6 +28,7 @@ pub use isonomic_worker::{
     probe_http, restart_backoff_secs, should_trip_breaker, ActivityGuard, Endpoint, ServiceState,
     BREAKER_WINDOW, LOG_RING_CAPACITY,
 };
+pub use tuning::{GpuLayers, LaunchTuning};
 
 /// Errors from starting or running the server. The same type every worker
 /// uses.
