@@ -250,6 +250,10 @@ mod tests {
             Err(GatewayError::Protocol(m)) if m.ends_with(": context full")
         ));
         assert!(matches!(
+            parse_sse_line(r#"error: {"error":{"code":500,"message":"output does not match the expected format","type":"server_error"}}"#),
+            Err(GatewayError::Protocol(m)) if m.ends_with(": output does not match the expected format")
+        ));
+        assert!(matches!(
             parse_sse_line(r#"data: {"error":"boom"}"#),
             Err(GatewayError::Protocol(m)) if m.ends_with(": boom")
         ));

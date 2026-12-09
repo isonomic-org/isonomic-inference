@@ -111,24 +111,35 @@ impl SseParser {
             None => (line.as_str(), ""),
         };
         match field {
-            "data" => {
-                let extra = value.len() + usize::from(self.has_data);
-                if self.data.len() + extra > self.limits.max_event_bytes {
-                    return Err(ProtocolError::Limit {
-                        what: "stream event bytes",
-                        limit: self.limits.max_event_bytes,
-                    });
-                }
-                if self.has_data {
-                    self.data.push('\n');
-                }
-                self.data.push_str(value);
-                self.has_data = true;
+            // The model server reports a failure part-way through a stream on
+            // a line of its own, `error: {...}`, which the standard does not
+            // define. It is read as the data of an event named `error`.
+            "error" => {
+                self.event = Some("error".to_string());
+                return self.data_line(value);
             }
+            "data" => return self.data_line(value),
             "event" => self.event = Some(value.to_string()),
             // `id` and `retry` concern reconnection, which the engine owns.
             _ => {}
         }
+        Ok(None)
+    }
+
+    /// Add one line of data to the event being read.
+    fn data_line(&mut self, value: &str) -> Result<Option<SseFrame>, ProtocolError> {
+        let extra = value.len() + usize::from(self.has_data);
+        if self.data.len() + extra > self.limits.max_event_bytes {
+            return Err(ProtocolError::Limit {
+                what: "stream event bytes",
+                limit: self.limits.max_event_bytes,
+            });
+        }
+        if self.has_data {
+            self.data.push('\n');
+        }
+        self.data.push_str(value);
+        self.has_data = true;
         Ok(None)
     }
 

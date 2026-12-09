@@ -6,6 +6,24 @@ log capture fix of 8 December, are in
 [status-archive-2.md](status-archive-2.md); earlier ones are in
 [status-archive.md](status-archive.md).
 
+## 2026-12-09 · An error line in a chat stream is a stream error
+
+Fixes #118.
+
+- The model server reports a failure part-way through a stream either as
+  an event `data: {"error": {...}}` or on a line of its own,
+  `error: {"error": {...}}`. The local provider has turned both into
+  `GatewayError::Protocol` with the server's message since the stream fix
+  of 8 Dec (#69).
+- The protocol crate's event reader (`crates/protocol/src/sse.rs`) dropped
+  the `error:` line, a field the standard does not define, so a chat
+  stream decoded with `StreamDecoder<Chat>` just ended. It now reads that
+  line as the data of an event named `error`, and the chat decoder turns
+  it into `Delta::Error` with the server's message, whether the line holds
+  `{"error": {...}}`, the error object itself, or plain text.
+- Tests: `crates/protocol/tests/chat_error_line.rs` (fail without the
+  change), and the nested shape in the provider's unit test.
+
 ## 2026-12-09 · Start probes back off from 100 ms (F9)
 
 Fixes #109.
