@@ -18,13 +18,17 @@ use crate::state::{should_trip_breaker, ServiceState};
 use crate::supervisor::push_log;
 
 impl Actor {
-    pub(super) fn crashed(&mut self) {
+    pub(super) fn crashed(&mut self, status: Option<std::process::ExitStatus>) {
         // A restart the supervisor ended at its start deadline failed to
         // start; it did not crash.
         let timed_out = matches!(self.start_error.take(), Some(WorkerError::StartTimeout(_)));
         push_log(
             &self.shared,
-            format!("{} exited unexpectedly", self.shared.spec.name),
+            match status {
+                // `exit status: 1`, or `signal: 9 (SIGKILL)`.
+                Some(status) => format!("{} exited unexpectedly ({status})", self.shared.spec.name),
+                None => format!("{} exited unexpectedly", self.shared.spec.name),
+            },
         );
         let tripped = {
             let mut restarts = self.shared.restarts.lock().expect("restarts lock");

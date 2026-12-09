@@ -1,8 +1,89 @@
-# Isonomic Inference: status, entries from 9 December 2026
+# Isonomic Inference: status, older entries of 9 December 2026
 
 Entries moved out of [status.md](status.md) to keep it small, newest first.
 Older ones are in [status-archive-2.md](status-archive-2.md) and
 [status-archive.md](status-archive.md).
+
+## 2026-12-09 · A start whose port was taken goes on on a new port (F22)
+
+Fixes #104.
+
+- The supervisor picks a free loopback port, releases it, and hands it to
+  the worker, so another process can take it in between. A launch that
+  exits while starting is now checked: if something still accepts a
+  connection on its port once the worker is reaped, another process listens
+  there, and the start is launched again on a new port
+  (`retry_on_taken_port` in `crates/worker/src/actor/upkeep.rs`,
+  `port_taken` in `process.rs`). Binding the port would not tell: on Linux
+  the worker's own closed probe connections can keep a bind refused for a
+  minute after it exits.
+- At most `MAX_PORT_RETRIES` (3) such relaunches per start; then the start
+  fails as before (`StartFailed`, or a crash for a restart). They are not
+  counted as crashes or restarts, and the memory admitted for the start
+  stays held for the new launch. Each relaunch gets its own start
+  timeout. A timed-out start, and a configuration with a fixed port
+  (`port: Some`), are not retried. Giving up is logged.
+- A launch that ends now gives its memory back before the stop or the
+  failure is answered, so a caller that sees the stop also sees the
+  memory free (a race the gate test showed under load).
+- Tests: `crates/worker/tests/port.rs`. A stand-in records its address;
+  the test takes that port and lets the launch exit, then checks that the
+  next launch gets a new port, that a start gives up after three, and that
+  a crash restart whose port was taken counts one restart. The first two
+  fail without the change; 100 runs in a row passed with all cores busy.
+  A unit test in `process.rs` shows that a port whose listener closed its
+  last connection first does not count as taken.
+- Still not covered: a process that takes the port and answers while the
+  worker is alive and has not yet failed to bind. Passing the listening
+  socket to the worker would close that, and stays out of scope.
+
+## 2026-12-09 · Catalogue: entries that cannot answer left out; always-reasoning models
+
+Fixes #56 and #58; part of #59.
+
+- **Left out until a chat template override exists:**
+  `olmo-3-7b-instruct-q4-k-m` and `olmo-3.1-32b-instruct-q4-k-m` (their
+  built-in template fails to parse with `--jinja` when a request has no
+  tools: the 7B never loads, the 32B answers every chat request 400), and
+  `magistral-small-2509-q4-k-m` (its file's template is only the name
+  `mistral-v7-tekken`, so the prompt is that text and the replies are
+  unrelated to the conversation). The catalogue now has 27 chat models and
+  6 embedding models. A test keeps the three out.
+- **Catalogue rule** (`docs/spec.md`): an entry joins once its file has
+  loaded on the bundled server and answered.
+- **`always_reasons`** (optional row field, default false) on `ModelEntry`:
+  the model reasons before every answer and ignores the switch that turns
+  reasoning off. Set on `deepseek-r1-0528-qwen3-8b-q4-k-m`, whose `about`
+  now says so.
+- **`LocalLlama::with_always_reasons`**: for such a model, a chat request
+  that would go out with reasoning off (asked by the request, or forced by
+  `ReasoningPolicy::AlwaysOff`) is refused before the server starts, with
+  `GatewayError::Unavailable` naming the model and saying to ask with
+  reasoning on. Before, it reasoned until the token limit and the reply had
+  no text. Requests with reasoning on or unset are served as before (unset
+  still sends nothing and keeps the launch default); the model reasons
+  either way, so a small token limit can still be used up before the
+  answer. Tests
+  in `crates/provider/tests/always_reasons.rs`. Neither frozen file
+  changes.
+- **Still open in #59:** the engine has to pass the catalogue's
+  `always_reasons` to `with_always_reasons` when it builds the provider,
+  and decide how its own reasoning-off requests use such a model (on an
+  Intel Mac, where reasoning is always off, the model is refused every
+  time). A way to stop this model's reasoning that it honours is not found.
+- `cargo xtask models` notes an always-reasoning entry.
+
+## 2026-12-09 · The start-interval test waits for the right sleep
+
+Fixes #101.
+
+- `ManualClock::sleeping_for(duration)` counts the waiting sleeps that end
+  exactly that long from now, so a test can tell a retry interval from a
+  probe timeout that is running at the same time.
+- `a_worker_is_probed_at_the_start_interval_until_its_probe_passes` waits
+  for the 5 s wait between start probes before it moves the clock; before,
+  it could move the clock while only the probe's timeout was waiting, and
+  then hang. 200 runs in a row passed with all cores busy.
 
 ## 2026-12-09 · Catalogue addresses pinned to a commit
 

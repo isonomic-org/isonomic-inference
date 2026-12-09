@@ -56,6 +56,38 @@ impl PartFile {
     }
 }
 
+/// Remove the part files of `file_name` in `dir` (`<file>.<process>-<n>.part`)
+/// left by downloads that did not finish, such as one whose process was
+/// killed. Only called while holding the file's lock, so none of them is
+/// being written. A file that cannot be removed is left.
+pub(crate) async fn remove_stale_parts(dir: &Path, file_name: &str) {
+    let Ok(mut entries) = tokio::fs::read_dir(dir).await else {
+        return;
+    };
+    while let Ok(Some(entry)) = entries.next_entry().await {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else { continue };
+        if is_part_of(name, file_name) {
+            let _ = tokio::fs::remove_file(entry.path()).await;
+        }
+    }
+}
+
+/// Whether `name` is `<file_name>.<digits>-<digits>.part`.
+fn is_part_of(name: &str, file_name: &str) -> bool {
+    let Some(middle) = name
+        .strip_prefix(file_name)
+        .and_then(|rest| rest.strip_prefix('.'))
+        .and_then(|rest| rest.strip_suffix(PART_SUFFIX))
+    else {
+        return false;
+    };
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    middle
+        .split_once('-')
+        .is_some_and(|(pid, n)| digits(pid) && digits(n))
+}
+
 impl Drop for PartFile {
     fn drop(&mut self) {
         if self.armed {
@@ -68,7 +100,38 @@ impl Drop for PartFile {
 
 #[cfg(test)]
 mod tests {
-    use super::PartFile;
+    use super::{is_part_of, remove_stale_parts, PartFile};
+
+    #[test]
+    fn only_part_files_of_the_model_match() {
+        assert!(is_part_of("m.gguf.123-0.part", "m.gguf"));
+        assert!(!is_part_of("m.gguf.123-0.part", "m.ggu"));
+        assert!(!is_part_of("m.gguf.x-0.part", "m.gguf"));
+        assert!(!is_part_of("m.gguf.123.part", "m.gguf"));
+        assert!(!is_part_of("m.gguf", "m.gguf"));
+        assert!(!is_part_of("m.gguf.lock", "m.gguf"));
+        assert!(!is_part_of("other.gguf.1-2.part", "m.gguf"));
+    }
+
+    #[tokio::test]
+    async fn stale_part_files_of_one_model_are_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in [
+            "m.gguf.99-0.part",
+            "m.gguf.99-1.part",
+            "n.gguf.99-0.part",
+            "m.gguf",
+        ] {
+            std::fs::write(dir.path().join(name), b"x").unwrap();
+        }
+        remove_stale_parts(dir.path(), "m.gguf").await;
+        let mut left: Vec<String> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        left.sort();
+        assert_eq!(left, ["m.gguf", "n.gguf.99-0.part"]);
+    }
 
     #[tokio::test]
     async fn each_part_file_is_new_and_is_removed_unless_persisted() {

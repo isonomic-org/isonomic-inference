@@ -9,8 +9,10 @@
 //! SHA-256 matches, and a cached file is hashed again before it is reused.
 //! The file name must be one plain name, so the file stays inside the models
 //! directory. A download may not be longer than the size the spec expects.
-//! Within a process, one call at a time works on a given file; the others
-//! wait and then reuse what it verified.
+//! One call at a time works on a given file, within a process and across
+//! processes that share the models directory (see `lock.rs`); the others
+//! wait and then reuse what it verified. While that lock is held across
+//! processes, part files of the file left by a killed download are removed.
 
 use std::path::{Path, PathBuf};
 
@@ -19,6 +21,7 @@ use sha2::{Digest, Sha256};
 
 use crate::file_name::file_name_problem;
 use crate::lock::lock_file;
+use crate::part_file::remove_stale_parts;
 use crate::part_file::PartFile;
 
 /// The most any one download may be, in bytes, whatever its spec says.
@@ -111,7 +114,13 @@ pub async fn ensure_model_with(
     tokio::fs::create_dir_all(cache_dir).await?;
     let dest = cache_dir.join(&spec.file_name);
     let canonical = tokio::fs::canonicalize(cache_dir).await?;
-    let _held = lock_file(&canonical.join(&spec.file_name)).await;
+    let held = lock_file(&canonical.join(&spec.file_name)).await;
+    // Nobody else works on this file now, in any process: part files of it
+    // are left over from a download that was killed. Without the lock
+    // across processes, another process may be writing one, so they stay.
+    if held.across_processes() {
+        remove_stale_parts(cache_dir, &spec.file_name).await;
+    }
 
     match tokio::fs::symlink_metadata(&dest).await {
         Ok(meta) if meta.is_file() => {

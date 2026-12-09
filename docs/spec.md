@@ -65,8 +65,13 @@ Types every other crate agrees on. No process, network or file-system code.
   a regular file at that path is left alone and reported.
 - A download may not be longer than the size the spec expects, and never
   longer than a fixed upper limit; reading stops as soon as it is.
-- Within a process, one call at a time works on a given model file; the
-  others wait and then reuse the verified file.
+- One call at a time works on a given model file, within a process and
+  across processes that share the models directory (an advisory lock on
+  `<file>.lock`, which stays next to the model); the others wait and then
+  reuse the verified file. Part files of that model left by a download
+  that was killed are removed while the lock is held. Without a lock file
+  (read-only directory, no file locks), only one process is ordered; locks
+  that are local to one machine do not order machines sharing a directory.
 - Progress events: started, received, verifying, cached, done.
 
 ### worker
@@ -112,7 +117,9 @@ process and handles starts, stops, restarts and unloads one at a time.
 - **Stop.** SIGTERM to the process group, a 5 s grace, then SIGKILL. Returns
   once the worker is gone. A stop ends a start or a restart under way (its
   callers get `WorkerError::Stopped`); overlapping stops all return
-  together, once the worker is gone. `pid` and `endpoint` never wait.
+  together, once the worker is gone. A stop asked while the binary's
+  preflight check runs waits for that check to end (for the server build
+  check, at most its `version_timeout`). `pid` and `endpoint` never wait.
 
 - **Metrics.** `metrics()` is a snapshot on the supervisor's clock: the
   state and why it was entered (`StateReason`: lazy start, ready, crash,
@@ -139,6 +146,8 @@ How a worker is started:
   is spawned.
 - **Arguments.** The supervisor owns where to listen, what to load, and the
   secret. Those arguments are refused in the caller's extra arguments.
+- **Preflight.** A spec may carry a check of the binary, run before every
+  start and restart asks the gate; a failure ends the start with its error.
 
 ### llama
 
@@ -159,6 +168,12 @@ downloading a model (from an address, a model repository or a built-in
 preset) and for reaching another machine (remote compute, tool servers,
 remote tool runtimes, private media addresses) are reserved, as are its
 built-in tools. Models come only from the verified download.
+
+**Server build.** The build this crate was checked against is one
+constant (`TESTED_BUILD`). With a minimum build configured, a start reads
+the binary's build from its version output (run like a worker, bounded on
+the clock) before it asks the memory gate, and refuses an older or
+unreadable build with a typed error.
 
 **One server, one job.** The llama.cpp server restricts an instance to
 embeddings when started with `--embeddings` and refuses embeddings otherwise.
