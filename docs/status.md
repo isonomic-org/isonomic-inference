@@ -6,6 +6,18 @@ The spec is [spec.md](spec.md). Older entries of 9 December 2026 are in
 [status-archive-2.md](status-archive-2.md), and earlier ones in
 [status-archive.md](status-archive.md).
 
+## 2026-12-09 · A crash line says how the worker ended
+
+Fixes #128.
+
+- The log line of an unexpected exit carries the process's exit status
+  again, as before the lifecycle rewrite: `<name> exited unexpectedly
+  (exit status: 1)`, or `(signal: 9 (SIGKILL))`. When the status cannot be
+  read, the line ends after `unexpectedly`.
+- Tests: the breaker test in `crates/llama/tests/lifecycle.rs` and the
+  gate test in `crates/worker/tests/gate.rs` check the exact form; both
+  fail without the change.
+
 ## 2026-12-09 · One download per file across processes
 
 Fixes #106.
