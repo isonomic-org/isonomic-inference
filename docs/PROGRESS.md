@@ -85,8 +85,9 @@ criteria, Files in scope and Out of scope.
 Bugs first, in this order:
 
 1. The other defects found on 8 December (#68, #70; #71 to #80 are
-   fixed), and the
-   catalogue entries #56 to #59.
+   fixed), and the catalogue entries #56, #58 and #59 (#57 is fixed: every
+   catalogue address is pinned to a commit; check them with
+   `cargo xtask check-catalogue`).
 
 Then:
 

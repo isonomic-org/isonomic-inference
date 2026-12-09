@@ -59,8 +59,24 @@ To get a model from the manifest, hash-verified:
 
 ```sh
 cargo xtask models
-cargo xtask fetch phi-3-mini-4k-instruct-q4 --dir models
+cargo xtask fetch qwen3.5-4b-q4-k-m --dir models
 ```
+
+## Catalogue check
+
+Every catalogue address is pinned to a commit of the model's repository, so
+the file behind it cannot change. To confirm that each address still serves
+the size and SHA-256 its entry records, without downloading anything (one
+HEAD request per entry; needs the network, so it is run by hand, not in CI):
+
+```sh
+cargo xtask check-catalogue            # every entry
+cargo xtask check-catalogue <model-id> # only some
+```
+
+It exits with an error and names each entry that does not match. To add or
+update an entry, take the commit hash from the model host, put it in the
+address in place of a branch name, and run the check on it.
 
 ## Boundaries
 
