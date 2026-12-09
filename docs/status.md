@@ -6,6 +6,19 @@ The spec is [spec.md](spec.md). Older entries of 9 December 2026 are in
 [status-archive-2.md](status-archive-2.md), and earlier ones in
 [status-archive.md](status-archive.md).
 
+## 2026-12-09 · The model server reads no settings file
+
+- The model server reads settings from `config.ini` in the user's
+  configuration directory. The supervisor now sets that directory itself on
+  every launch (`XDG_CONFIG_HOME`, exported as `SETTINGS_DIR_ENV`) to a path
+  under `/dev/null`, which can never exist, so the server runs with the
+  command line it is given: the reserved arguments and the listening line
+  hold whatever is in the user's files.
+- `WorkerSpec::owned_env` holds variables the supervisor sets on every
+  launch; a configuration's `env` may not name them.
+- Tests: `crates/llama/tests/hardening.rs` (the variable reaches the worker
+  with that value; a configuration cannot set it).
+
 ## 2026-12-09 · A start counts only after the server says it listens
 
 - A healthy answer during a start counts only once the worker has logged
@@ -304,19 +317,3 @@ Fixes #115.
 - Tests: `crates/llama/tests/build_check.rs` with stand-ins (new enough,
   too old, an older format, garbage, no output, a hang killed on the
   clock, checked once), stressed 100 times under full CPU load.
-
-## 2026-12-09 · No worker starts where there is no guardian (F20)
-
-Fixes #111.
-
-- Off Unix the guardian was a no-op and there is no process group, so a
-  worker could have outlived this process. Now `WorkerSpec::validate`
-  refuses every start there with `WorkerError::UnsupportedPlatform`
-  (naming the operating system) before the memory gate is asked or
-  anything is spawned, and the guardian itself fails to start there
-  instead of doing nothing (`crates/worker/src/process.rs`, `spec.rs`).
-  The local provider reports it as `GatewayError::Unavailable`.
-- `docs/spec.md` names the supported platforms: macOS and Linux.
-- Test: a unit test of the platform check, both ways. The non-Unix build
-  was checked to compile (`cargo check --target x86_64-pc-windows-gnu`);
-  no test runs there, since nothing targets it.

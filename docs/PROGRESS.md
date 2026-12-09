@@ -58,6 +58,8 @@ criteria, Files in scope and Out of scope.
   particular sleep, such as the wait between start probes.
 - Stream errors (9 Dec, #118, #124): an `error:` line ends a chat,
   messages or responses stream with the server's message.
+- Model server settings (9 Dec): the server reads no settings file; the
+  supervisor sets its settings directory (`WorkerSpec::owned_env`).
 - Model download (9 Dec): one download per file across processes that
   share a models directory (`<file>.lock`); part files of a killed
   download are removed.

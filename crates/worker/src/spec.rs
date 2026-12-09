@@ -124,6 +124,9 @@ pub struct WorkerSpec {
     /// Nothing is inherited from this process.
     pub env: Vec<(String, String)>,
     pub env_allow_list: Vec<String>,
+    /// Variables the supervisor sets itself on every launch, whatever the
+    /// configuration says; `env` may not name them.
+    pub owned_env: Vec<(String, String)>,
     /// `None` (production): a free loopback port is chosen at every launch.
     /// `Some` is a seam for tests, where a fake server already owns a port.
     pub port: Option<u16>,
@@ -168,6 +171,7 @@ impl WorkerSpec {
             ready_line: None,
             env: Vec::new(),
             env_allow_list: Vec::new(),
+            owned_env: Vec::new(),
             port: None,
             idle_unload: Some(Duration::from_secs(5 * 60)),
             start_timeout: Duration::from_secs(120),
@@ -200,7 +204,8 @@ impl WorkerSpec {
             SecretMode::Disabled => None,
         };
         for (name, _) in &self.env {
-            if !self.env_allow_list.contains(name) || Some(name.as_str()) == secret_var {
+            let owned = self.owned_env.iter().any(|(owned, _)| owned == name);
+            if !self.env_allow_list.contains(name) || Some(name.as_str()) == secret_var || owned {
                 return Err(WorkerError::EnvNotAllowed(name.clone()));
             }
         }
@@ -387,6 +392,21 @@ mod tests {
             .map(|a| a.to_string_lossy().to_string())
             .collect();
         assert_eq!(line, ["--listen", "127.0.0.1:4100", "--threads", "4"]);
+    }
+
+    #[test]
+    fn a_variable_the_supervisor_sets_cannot_come_from_the_configuration() {
+        let mut spec = spec();
+        // Allow-listed, yet owned by the supervisor: still refused.
+        spec.env_allow_list = vec!["SETTINGS".to_string()];
+        spec.owned_env = vec![("SETTINGS".to_string(), "/dev/null".to_string())];
+        spec.env = vec![("SETTINGS".to_string(), "/elsewhere".to_string())];
+        assert!(matches!(
+            spec.validate(),
+            Err(WorkerError::EnvNotAllowed(ref n)) if n == "SETTINGS"
+        ));
+        spec.env.clear();
+        assert!(spec.validate().is_ok());
     }
 
     #[test]

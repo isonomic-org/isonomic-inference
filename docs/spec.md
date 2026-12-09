@@ -168,6 +168,11 @@ How a worker is started:
 
 - **Environment.** Built from an allow-list. Nothing is inherited from the
   parent process. A variable off the list is refused before anything starts.
+- **Settings file.** The model server would read settings from a file in
+  the user's configuration directory. The supervisor sets that directory
+  itself (`SETTINGS_DIR_ENV`, to a path under `/dev/null`, which can never
+  exist), so the server runs with the command line it is given and nothing
+  else; a configuration may not set that variable.
 - **Exposure.** Loopback only, on a port chosen at every launch, never
   hardcoded. A random secret per launch, handed to the worker through its
   environment and sent on every request.
