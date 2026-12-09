@@ -8,6 +8,8 @@ log capture fix of 8 December, are in
 
 ## 2026-12-09 · One download per file across processes
 
+Fixes #106.
+
 - `lock_file` (`crates/library/src/lock.rs`) now also takes an advisory
   lock from the operating system on `<file>.lock` next to the model
   (`std::fs::File::lock`, on a blocking thread, after the lock within the
