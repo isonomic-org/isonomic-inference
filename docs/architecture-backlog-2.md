@@ -6,8 +6,7 @@ entry, label `feature`, title as the heading.
 ## F13 · Downloads: resume, free-space check, cancel, single flight (P1)
 
 **Context.** A dropped connection restarts a multi-gigabyte download from
-zero; two callers fetching the same model write the same `.part` file;
-nothing checks free space; hashing runs on the async threads; progress fires
+zero; nothing checks free space; hashing runs on the async threads; progress fires
 once per network chunk.
 
 **Acceptance criteria.**
@@ -21,6 +20,9 @@ once per network chunk.
 - Hashing runs off the async threads; progress is coalesced.
 - The file is synced before the rename.
 - Tests for each, against a local listener; no network.
+
+Done on 8 Dec: one download per file within a process, each in its own
+`.part` file, synced before the rename.
 
 **Files in scope.** `crates/library/src/download.rs` (split to stay under
 the size limit), `crates/library/Cargo.toml`, `docs/spec.md`, status.
