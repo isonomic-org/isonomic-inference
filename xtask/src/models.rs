@@ -28,7 +28,7 @@ pub fn list() -> Result<(), String> {
         if entry.always_reasons {
             notes.push("always reasons");
         }
-        println!(
+        crate::say!(
             "{}\n    {} · {:.2} GB · {} · {}{}",
             meta.id,
             meta.name,
@@ -57,29 +57,29 @@ pub fn fetch(argv: &[String]) -> Result<(), String> {
         .ok_or_else(|| format!("no model named {id}; run `cargo xtask models`"))?;
     let dir = PathBuf::from(args.get("dir").unwrap_or("models"));
     let spec = entry.spec();
-    println!("fetching {} into {}", spec.file_name, dir.display());
+    crate::note!("fetching {} into {}", spec.file_name, dir.display());
 
     let mut last_percent = u64::MAX;
     let report = |event: DownloadProgress| match event {
         DownloadProgress::Started { total_bytes } => {
-            println!("downloading {:.2} GB", total_bytes as f64 / 1e9)
+            crate::note!("downloading {:.2} GB", total_bytes as f64 / 1e9)
         }
         DownloadProgress::Received { bytes, total_bytes } if total_bytes > 0 => {
             let percent = bytes * 100 / total_bytes;
             if percent != last_percent && percent % 10 == 0 {
                 last_percent = percent;
-                println!("  {percent}%");
+                crate::note!("  {percent}%");
             }
         }
         DownloadProgress::Received { .. } => {}
-        DownloadProgress::Verifying => println!("verifying sha256"),
-        DownloadProgress::Cached => println!("already downloaded and verified"),
-        DownloadProgress::Done => println!("downloaded and verified"),
+        DownloadProgress::Verifying => crate::note!("verifying sha256"),
+        DownloadProgress::Cached => crate::note!("already downloaded and verified"),
+        DownloadProgress::Done => crate::note!("downloaded and verified"),
     };
     let path = crate::block_on(ensure_model(&spec, &dir, report)).map_err(|e| e.to_string())?;
-    println!("{}", path.display());
+    crate::note!("{}", path.display());
     if entry.draft {
-        println!(
+        crate::note!(
             "note: this hash is now confirmed by a real download; \
              the entry's draft flag in crates/library/models.json can be cleared"
         );

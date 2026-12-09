@@ -5,8 +5,10 @@
 //!
 //! Written from the format's public reference documentation.
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
+
+use crate::wire::nullable;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Request {
@@ -15,7 +17,11 @@ pub struct Request {
     pub messages: Vec<Message>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub system: Option<System>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Vec::is_empty"
+    )]
     pub stop_sequences: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub temperature: Option<f32>,
@@ -23,7 +29,11 @@ pub struct Request {
     pub top_p: Option<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stream: Option<bool>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Vec::is_empty"
+    )]
     pub tools: Vec<Tool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_choice: Option<ToolChoice>,
@@ -63,7 +73,11 @@ pub enum Content {
 pub enum ContentBlock {
     Text {
         text: String,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[serde(
+            default,
+            deserialize_with = "nullable",
+            skip_serializing_if = "Vec::is_empty"
+        )]
         citations: Vec<Value>,
     },
     Image {
@@ -81,18 +95,39 @@ pub enum ContentBlock {
     },
     ToolResult {
         tool_use_id: String,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        /// A plain string is one text block.
+        #[serde(
+            default,
+            deserialize_with = "result_content",
+            skip_serializing_if = "Vec::is_empty"
+        )]
         content: Vec<ContentBlock>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         is_error: Option<bool>,
     },
     Thinking {
         thinking: String,
-        signature: String,
+        /// Replies may leave it out; a request sending reasoning back
+        /// carries it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        signature: Option<String>,
     },
     RedactedThinking {
         data: String,
     },
+}
+
+/// A tool result's content: a list of blocks, a plain string, or `null`.
+fn result_content<'de, D: Deserializer<'de>>(de: D) -> Result<Vec<ContentBlock>, D::Error> {
+    Ok(match Option::<Content>::deserialize(de)? {
+        None => Vec::new(),
+        Some(Content::Text(text)) if text.is_empty() => Vec::new(),
+        Some(Content::Text(text)) => vec![ContentBlock::Text {
+            text,
+            citations: Vec::new(),
+        }],
+        Some(Content::Blocks(blocks)) => blocks,
+    })
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -166,7 +201,7 @@ pub struct Response {
     pub role: Option<String>,
     #[serde(default)]
     pub model: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable")]
     pub content: Vec<Value>,
     #[serde(default)]
     pub stop_reason: Option<String>,
@@ -218,9 +253,9 @@ pub enum Event {
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct ErrorBody {
-    #[serde(rename = "type", default)]
+    #[serde(rename = "type", default, deserialize_with = "nullable")]
     pub kind: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable")]
     pub message: String,
 }
 

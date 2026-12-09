@@ -72,6 +72,9 @@ criteria, Files in scope and Out of scope.
   directory, a size limit from the spec, one download per file in a
   process, and no `.part` left after a failure (#71 fixed).
 
+- Protocol defects #72 to #79 are fixed; their tests run by default
+  (`crates/protocol/tests/wire_tolerance*.rs`).
+
 - Status docs: `docs/status.md` holds the entries from 6 Dec on; older
   ones are in `docs/status-archive.md` (moved on 8 Dec to stay under the
   size limit). The ignored repros wait on the test clock only
@@ -83,10 +86,10 @@ Bugs first, in this order:
 
 1. #69: a stream error or a cut-off stream ends as a normal reply (ignored
    tests in `crates/provider/tests/stress.rs`).
-2. The other defects found on 8 December (#68, #70, #72 to #80; #71 is
-   fixed). Catalogue: #57 is fixed (every address is pinned to a commit;
-   check them with `cargo xtask check-catalogue`), #56 and #58 are fixed by
-   leaving the three entries out, and #59 needs the engine to pass
+2. The other defects found on 8 December (#68, #70, #72 to #79; #71 and
+   #80 are fixed). Catalogue: #57 is fixed (every address is pinned to a
+   commit; check them with `cargo xtask check-catalogue`), #56 and #58 are
+   fixed by leaving the three entries out, and #59 needs the engine to pass
    `always_reasons` to `LocalLlama::with_always_reasons`.
 
 Then:
