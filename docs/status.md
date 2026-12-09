@@ -22,16 +22,22 @@ Fixes #87.
   vectors, and vectors of different lengths (within a batch or across
   batches) are a `GatewayError::Protocol`. Before, a non-number became
   `0.0` and the reply was held as a JSON tree.
-- A batch the server refuses (status 400, 413 or 500, as for an input over
-  its batch size) is sent again one input at a time up to the input it
-  refuses, which is named by its index in the request, with the server's
-  reason, as `GatewayError::Unavailable`. A typed variant for it needs a
-  `GatewayError` change, which is a shared contract (F6). Other failures
-  keep their HTTP error.
+- A batch the server refuses (status 400 or 413, or 500 with a reason
+  about size, such as the server's "input is too large to process") is sent
+  again one input at a time. The first input it refuses is named by its
+  index in the request, with the server's reason, as
+  `GatewayError::Unavailable`; if it accepts each one alone, their vectors
+  are the batch's. A typed variant for a refused input needs a
+  `GatewayError` change, which is a shared contract (F6). Any other 500 and
+  every other failure keep their HTTP error.
+- Each batch asks the supervisor for the running endpoint, so batches after
+  a restart between two of them go to the new launch; a batch in flight
+  when the worker dies fails the call.
 - An empty input list returns no vectors without starting the server.
 - `LlamaConfig::pooling` (`Pooling::Mean`, `Cls`, `Last`; unset keeps the
   model's own) adds `--pooling` to embedding launches; `--pooling` is now
-  reserved in `extra_args`.
+  reserved in `extra_args`. `cargo xtask smoke` sets mean pooling through
+  it when it reuses the chat model for embeddings.
 - The fake server answers one vector per input (`fake_embedding`), last
   input first with each index, refuses an input over
   `FAKE_EMBED_INPUT_LIMIT` bytes, and can hold embeddings requests after

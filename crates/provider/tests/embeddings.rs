@@ -324,3 +324,57 @@ async fn other_failures_keep_their_http_error() {
         other => panic!("expected an http error, got {other:?}"),
     }
 }
+
+const TOO_LARGE: &str = r#"{"error":{"code":500,"message":"input is too large to process. increase the physical batch size","type":"server_error"}}"#;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_error_about_size_is_a_refusal_and_names_the_input() {
+    let rig = Rig::new();
+    let port = scripted_server(vec![
+        ("500 Internal Server Error", TOO_LARGE),
+        ("200 OK", r#"{"data":[{"embedding":[1,2]}]}"#),
+        ("500 Internal Server Error", TOO_LARGE),
+    ])
+    .await;
+    let provider = rig.provider(rig.config(port)).with_embedding_batch(2);
+    match provider.embeddings(request(&inputs(2))).await {
+        Err(GatewayError::Unavailable(why)) => {
+            assert!(why.contains("input 1:"), "{why}");
+            assert!(why.contains("too large"), "{why}");
+        }
+        other => panic!("expected the refused input, got {other:?}"),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_batch_whose_inputs_pass_alone_returns_their_vectors() {
+    let rig = Rig::new();
+    let port = scripted_server(vec![
+        (
+            "413 Payload Too Large",
+            r#"{"error":{"message":"request too big"}}"#,
+        ),
+        ("200 OK", r#"{"data":[{"embedding":[1,2]}]}"#),
+        ("200 OK", r#"{"data":[{"embedding":[3,4]}]}"#),
+    ])
+    .await;
+    let provider = rig.provider(rig.config(port)).with_embedding_batch(2);
+    let emb = provider.embeddings(request(&inputs(2))).await.unwrap();
+    assert_eq!(emb.vectors, vec![vec![1.0, 2.0], vec![3.0, 4.0]]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn any_other_server_error_keeps_its_http_error() {
+    let rig = Rig::new();
+    // One reply only: a second request would find none and fail otherwise.
+    let port = scripted_server(vec![(
+        "500 Internal Server Error",
+        r#"{"error":{"code":500,"message":"something broke"}}"#,
+    )])
+    .await;
+    let provider = rig.provider(rig.config(port)).with_embedding_batch(2);
+    match provider.embeddings(request(&inputs(2))).await {
+        Err(GatewayError::Http(error)) => assert_eq!(error.status().unwrap(), 500),
+        other => panic!("expected an http error, got {other:?}"),
+    }
+}

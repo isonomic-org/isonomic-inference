@@ -36,19 +36,24 @@ struct Item {
     embedding: Vec<f32>,
 }
 
-/// Statuses with which the server refuses what it was sent rather than
-/// fails to serve it: an input over the context or batch size comes back as
-/// one of these, with the reason in the body.
-const REFUSAL_STATUSES: &[u16] = &[400, 413, 500];
+/// Statuses with which the server refuses what it was sent: an input over
+/// its batch or context size comes back as one of these, with the reason in
+/// the body.
+const REFUSAL_STATUSES: &[u16] = &[400, 413];
+
+/// A server error (500) counts as a refusal only when its reason is about
+/// an input's size, as the model server's "input is too large to process"
+/// is. Any other 500 keeps its HTTP error.
+const SIZE_WORDS: &[&str] = &["too large", "too long", "batch size", "context size"];
 
 impl LocalLlama {
     /// Every input's vector, in input order, one request per batch. The
     /// caller holds the activity guard for the whole call, so the worker
     /// stays loaded between batches; each batch also restarts the idle
-    /// timer.
+    /// timer, and asks for the running endpoint again, so the batches after
+    /// a restart between two of them go to the new launch.
     pub(super) async fn embed_batches(
         &self,
-        endpoint: &Endpoint,
         req: &EmbedRequest,
     ) -> Result<Embeddings, GatewayError> {
         let model = req.model.as_deref().unwrap_or(&self.model_name);
@@ -56,12 +61,16 @@ impl LocalLlama {
         let mut dimensions = None;
         for (n, batch) in req.input.chunks(self.embedding_batch).enumerate() {
             let offset = n * self.embedding_batch;
-            let got = match self.embed_batch(endpoint, model, batch).await? {
+            let endpoint = self
+                .supervisor
+                .ensure_running()
+                .await
+                .map_err(|e| self.typed_error(e))?;
+            let got = match self.embed_batch(&endpoint, model, batch).await? {
                 BatchReply::Vectors(got) => got,
                 BatchReply::Refused(reason) => {
-                    return Err(self
-                        .find_refused(endpoint, model, batch, offset, reason)
-                        .await)
+                    self.one_at_a_time(&endpoint, model, batch, offset, reason)
+                        .await?
                 }
             };
             check_dimensions(&mut dimensions, &got, offset)?;
@@ -83,42 +92,48 @@ impl LocalLlama {
             .json(&body)
             .send()
             .await?;
-        if REFUSAL_STATUSES.contains(&response.status().as_u16()) {
-            let body = response.bytes().await?;
-            return Ok(BatchReply::Refused(refusal_reason(&body)));
+        let status = response.status().as_u16();
+        if REFUSAL_STATUSES.contains(&status) || status == 500 {
+            let http_error = response.error_for_status_ref().err();
+            let reason = refusal_reason(&response.bytes().await?);
+            let lower = reason.to_ascii_lowercase();
+            let about_size = SIZE_WORDS.iter().any(|w| lower.contains(w));
+            if status != 500 || about_size {
+                return Ok(BatchReply::Refused(reason));
+            }
+            // An error status always comes with its HTTP error.
+            return Err(http_error.map_or(GatewayError::Unavailable(reason), GatewayError::from));
         }
         let body = response.error_for_status()?.bytes().await?;
         Ok(BatchReply::Vectors(parse_reply(&body, inputs.len())?))
     }
 
     /// The server refused a batch, and its reason names no input: send the
-    /// batch's inputs one at a time to find the one it refuses.
-    async fn find_refused(
+    /// batch's inputs one at a time. The first one it refuses is named by
+    /// its index; if it accepts each of them, their vectors are the batch's.
+    async fn one_at_a_time(
         &self,
         endpoint: &Endpoint,
         model: &str,
         batch: &[String],
         offset: usize,
         reason: String,
-    ) -> GatewayError {
+    ) -> Result<Vec<Vec<f32>>, GatewayError> {
         if batch.len() == 1 {
-            return refused_input(offset, &reason);
+            return Err(refused_input(offset, &reason));
         }
+        let mut vectors = Vec::with_capacity(batch.len());
         for (i, input) in batch.iter().enumerate() {
             match self
                 .embed_batch(endpoint, model, std::slice::from_ref(input))
-                .await
+                .await?
             {
-                Ok(BatchReply::Refused(reason)) => return refused_input(offset + i, &reason),
-                Ok(BatchReply::Vectors(_)) => self.supervisor.touch(),
-                Err(error) => return error,
+                BatchReply::Refused(reason) => return Err(refused_input(offset + i, &reason)),
+                BatchReply::Vectors(got) => vectors.extend(got),
             }
+            self.supervisor.touch();
         }
-        // Each input alone was accepted: the refusal was of the batch.
-        GatewayError::Unavailable(format!(
-            "the model server refused embeddings inputs {offset} to {}: {reason}",
-            offset + batch.len() - 1
-        ))
+        Ok(vectors)
     }
 }
 

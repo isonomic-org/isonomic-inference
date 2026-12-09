@@ -260,7 +260,11 @@ async fn a_malformed_embedding_is_an_error() {
             input: vec!["x".to_string()],
         })
         .await;
-    assert!(result.is_err(), "got {:?}", result.map(|e| e.vectors));
+    assert!(
+        matches!(result, Err(isonomic_provider::GatewayError::Protocol(_))),
+        "got {:?}",
+        result.map(|e| e.vectors)
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

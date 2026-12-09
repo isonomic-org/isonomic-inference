@@ -117,9 +117,10 @@ impl FakeModelServer {
         self.state.release.send_modify(|n| *n += 1);
     }
 
-    /// Make every embeddings request after the first wait, unanswered,
+    /// Make every embeddings request after the next one wait, unanswered,
     /// until [`release_embeddings`](Self::release_embeddings) is called.
     pub fn hold_embeddings_after_first_request(&self) {
+        self.state.embeddings_seen.store(0, Ordering::SeqCst);
         self.state.hold_embeddings.store(true, Ordering::SeqCst);
     }
 

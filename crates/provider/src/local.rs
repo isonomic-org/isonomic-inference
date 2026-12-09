@@ -322,8 +322,8 @@ impl InferenceProvider for LocalLlama {
             });
         }
         // In flight, and the worker kept loaded, until every batch is in.
-        let (endpoint, _activity) = self.ensure_endpoint().await?;
-        self.embed_batches(&endpoint, &req).await
+        let _activity = self.ensure_endpoint().await?.1;
+        self.embed_batches(&req).await
     }
 
     fn cost(&self, _req: &ChatRequest) -> CostEstimate {
