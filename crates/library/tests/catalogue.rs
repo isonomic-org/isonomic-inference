@@ -1,0 +1,52 @@
+// Copyright 2026 Anud Inc.
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Rules every entry of the built-in catalogue keeps.
+
+use isonomic_model_library::{Manifest, ModelEntry};
+
+fn entry_with_url(url: &str) -> ModelEntry {
+    let mut entry = Manifest::builtin().default_chat().clone();
+    entry.source_url = url.to_string();
+    entry
+}
+
+#[test]
+fn every_source_url_is_pinned_to_a_commit() {
+    // A branch such as `main` can move, and then the file at the address no
+    // longer has the size and hash the entry records: the install fails
+    // after the whole download.
+    let unpinned: Vec<String> = Manifest::builtin()
+        .entries()
+        .iter()
+        .filter(|e| e.source_revision().is_none())
+        .map(|e| format!("{}: {}", e.meta.id, e.source_url))
+        .collect();
+    assert!(unpinned.is_empty(), "not pinned to a commit: {unpinned:#?}");
+}
+
+#[test]
+fn every_source_url_ends_in_the_entry_file_name() {
+    for entry in Manifest::builtin().entries() {
+        let last = entry.source_url.rsplit('/').next().unwrap_or_default();
+        assert_eq!(last, entry.file_name, "{}", entry.meta.id);
+    }
+}
+
+#[test]
+fn the_revision_is_read_only_from_a_commit_hash() {
+    let commit = "a316ea527fde32c12487be7574e2db5ac2ad2a7e";
+    let pinned = entry_with_url(&format!("https://host.invalid/o/r/resolve/{commit}/m.gguf"));
+    assert_eq!(pinned.source_revision(), Some(commit));
+    for url in [
+        "https://host.invalid/o/r/resolve/main/m.gguf",
+        "https://host.invalid/o/r/resolve/v1.0/m.gguf",
+        "https://host.invalid/o/r/resolve/A316EA527FDE32C12487BE7574E2DB5AC2AD2A7E/m.gguf",
+        "https://host.invalid/o/r/resolve/a316ea527fde32c12487be7574e2db5ac2ad2a7/m.gguf",
+        &format!("https://host.invalid/o/r/resolve/{commit}/"),
+        &format!("https://host.invalid/o/r/blob/{commit}/m.gguf"),
+        "https://host.invalid/m.gguf",
+    ] {
+        assert_eq!(entry_with_url(url).source_revision(), None, "{url}");
+    }
+}

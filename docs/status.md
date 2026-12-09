@@ -4,6 +4,30 @@ What is actually built, newest first, with every deviation and deferral.
 The spec is [spec.md](spec.md). Entries up to and including #29 are in
 [status-archive.md](status-archive.md).
 
+## 2026-12-09 · Catalogue addresses pinned to a commit
+
+Fixes #57.
+
+- Every `source_url` in `crates/library/models.json` and `models/*.json`
+  names a commit of the model's repository in place of `main`. Each commit
+  is one at which the host serves the file with exactly the entry's
+  `size_bytes` and `sha256`; for 35 entries that is the newest commit.
+- `qwen3.8-27b-q4-k-m`: its file on `main` changed (now 19403678976
+  bytes). The entry is pinned to `a316ea5`, the newest commit that still
+  serves the recorded file (18973870528 bytes, `c600de03…`), so it installs
+  again unchanged. The newer file is not adopted until it has been run.
+- `ModelEntry::source_revision()` returns the pinned commit, or `None` for
+  a branch, a tag or a malformed address. `crates/library/tests/catalogue.rs`
+  fails on any entry without one, and on an address that does not end in
+  the entry's file name.
+- `cargo xtask check-catalogue [<id>...]` sends one HEAD request per entry
+  (redirects not followed) and compares the host's `x-linked-size` and
+  `x-linked-etag` with the entry, and `x-repo-commit` with the pin. It needs
+  the network and is run by hand, not in CI; its comparison is unit-tested
+  offline. On 9 December all 36 entries matched.
+- Not done here: the engine could compare a download's `content-length`
+  with `size_bytes` before writing anything.
+
 ## 2026-12-08 · Log capture reads every line to the end
 
 Fixes #65.
