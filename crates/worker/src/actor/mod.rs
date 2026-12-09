@@ -211,14 +211,15 @@ impl Actor {
             return;
         }
         self.waiters.retain(|w| !w.is_closed());
-        if let Err(err) = admitted {
-            return self.fail_start(err);
-        }
+        let reservation = match admitted {
+            Ok(reservation) => reservation,
+            Err(err) => return self.fail_start(err),
+        };
         if self.waiters.is_empty() {
             return self.go_idle();
         }
         self.publish(ServiceState::Starting);
-        match launch(&self.shared) {
+        match launch(&self.shared, reservation) {
             Ok(launch) => {
                 self.attempt = 0;
                 self.started(launch, false);
@@ -244,7 +245,18 @@ impl Actor {
         let Some(launch) = self.launch.as_mut() else {
             return;
         };
+        // An answer only counts while this launch's process is alive: if it
+        // exited, whatever answered on its port is not the worker, and it
+        // must not be handed the endpoint and its secret. A failed answer
+        // from an exited worker is its exit. If the exit cannot be told
+        // (`None`), the worker is taken to be alive.
+        if matches!(launch.child_exited(), Some(true)) {
+            return self.on_exit();
+        }
         if healthy {
+            // The model is loaded: its memory is in use now, and the gate
+            // sees it as such.
+            launch.reservation = None;
             let endpoint = launch.endpoint.clone();
             self.phase = Phase::Healthy;
             self.publish(ServiceState::Healthy);
@@ -259,9 +271,6 @@ impl Actor {
                 let _ = waiter.send(Ok(endpoint.clone()));
             }
             return;
-        }
-        if matches!(launch.child_exited(), Some(true)) {
-            return self.on_exit();
         }
         let timed_out = self
             .deadline

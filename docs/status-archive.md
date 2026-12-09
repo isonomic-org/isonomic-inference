@@ -1,6 +1,7 @@
 # Isonomic Inference: status, older entries
 
 Entries moved out of [status.md](status.md) to keep it small, newest first.
+Newer ones are in [status-archive-2.md](status-archive-2.md).
 The Milestone 0 build is in [status-milestone-0.md](status-milestone-0.md).
 
 ## 2026-12-04 · Deterministic test harness: no busy stand-ins, no freed ports
