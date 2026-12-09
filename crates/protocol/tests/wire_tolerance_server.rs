@@ -209,3 +209,12 @@ fn a_repeated_responses_output_index_is_refused() {
         Err(ProtocolError::Invalid(_))
     ));
 }
+
+#[test]
+fn a_responses_function_call_without_an_output_index_is_refused() {
+    let s = "data: {\"type\":\"response.output_item.added\",\"item\":{\"type\":\"function_call\",\"call_id\":\"a\",\"name\":\"f\"}}\n\n";
+    assert!(matches!(
+        stream::<Responses>(s),
+        Err(ProtocolError::Invalid(_))
+    ));
+}

@@ -14,8 +14,9 @@ The spec is [spec.md](spec.md). Entries up to and including 4 December
   signature reads as none (#74); emit drops a citation that is not in the
   format's own location shape, with a diagnostic, the same rule as the
   encoder (#75); tool input given at a block's start is held back and
-  replaced by streamed non-empty fragments when they follow, so the
-  arguments are one JSON value (#79).
+  replaced by streamed non-empty fragments when they follow; given out
+  before the stop if none came, after which a late fragment is left out
+  with a notice. The arguments are one JSON value (#79).
 - **Chat:** the in-stream error types `request_too_large` and
   `timeout_error` decode to their kinds without an HTTP status (#78).
 - **Responses:** only a completed reply (or one with no status) is a
@@ -201,7 +202,8 @@ Fixes #84 (F1), #86 (F3), #85 (F2), #61, #62, #63, #64, #66, #67 and #83.
   request up to its Content-Length before it answers.
 - **Known defects, one `#[ignore]`d test each, with the issue in the
   reason:** supervisor #61, #62, #64, #65; local provider #69; download #71;
-  protocol #72 to #79 (since fixed); overlapping stops #83; F1 #84, F2 #85, F3 #86 and
+  protocol #72 to #79 (since fixed); overlapping stops #83; F1 #84, F2
+  #85, F3 #86 and
   F10 #87 of `architecture-backlog.md`. Run them with `cargo test -- --ignored` (protocol server-side
   ones need `--features server`). Found by reading, no test yet: #63, #66,
   #67, #68, #70; the xtask CLI items are #80.
