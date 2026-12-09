@@ -23,6 +23,10 @@ use crate::state::ServiceState;
 /// How many log lines are retained (last 50).
 pub const LOG_RING_CAPACITY: usize = 50;
 
+/// The longest [`keep_loaded_for`](WorkerSupervisor::keep_loaded_for)
+/// extension (a year); a longer one counts as this.
+pub const LONGEST_KEEP_ALIVE: Duration = Duration::from_secs(365 * 24 * 3600);
+
 /// The longest log line kept, in bytes; a longer one is cut at a character
 /// boundary.
 pub const MAX_LOG_LINE: usize = 4096;
@@ -311,9 +315,15 @@ impl WorkerSupervisor {
     /// waits for both its own timeout and the longest extension asked for,
     /// whichever ends later. A shorter extension never shortens a longer
     /// one. It holds across restarts; [`unload`](Self::unload) and
-    /// [`stop`](Self::stop) drop it. Does not start the worker.
+    /// [`stop`](Self::stop) drop it. Does not start the worker. A duration
+    /// longer than [`LONGEST_KEEP_ALIVE`] counts as that. Like
+    /// [`touch`](Self::touch), an extension asked just as an idle unload
+    /// has been decided does not call it off.
     pub fn keep_loaded_for(&self, duration: Duration) {
-        let until = self.shared.clock.now() + duration;
+        let now = self.shared.clock.now();
+        let Some(until) = now.checked_add(duration.min(LONGEST_KEEP_ALIVE)) else {
+            return;
+        };
         let mut keep = self.shared.keep_until.lock().expect("keep_until lock");
         if keep.is_none_or(|current| current < until) {
             *keep = Some(until);

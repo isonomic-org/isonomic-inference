@@ -173,6 +173,8 @@ impl Actor {
                 self.waiters.retain(|w| !w.is_closed());
                 if !self.waiters.is_empty() {
                     self.begin_start().await;
+                    // An unload asked while that start was checked.
+                    self.try_unload();
                 }
             }
         }

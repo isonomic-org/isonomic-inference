@@ -118,9 +118,11 @@ process and handles starts, stops, restarts and unloads one at a time.
   unload until that long from now; the longest extension asked for wins,
   and a shorter one never shortens it. The worker is then unloaded at the
   first idle check after both the idle timeout and the extension have
-  passed. `unload()` frees the memory at once: it stops the worker as soon
-  as no request is in flight (a request that starts meanwhile keeps it
-  until it ends), returns once the worker is gone, and drops pending
+  passed. An extension longer than a year counts as a year
+  (`LONGEST_KEEP_ALIVE`). `unload()` frees the memory at once: it stops
+  the worker as soon as no request is in flight, that is no
+  `ActivityGuard` is held (a request that starts meanwhile keeps it until
+  it ends), returns once the worker is gone, and drops pending
   extensions, as `stop` does. The next request starts the worker again.
 - **Stop.** SIGTERM to the process group, a 5 s grace, then SIGKILL. Returns
   once the worker is gone. A stop ends a start or a restart under way (its

@@ -15,22 +15,30 @@ Fixes #121.
   shorter one asked later never shortens it. The worker is unloaded at the
   first idle check (every half idle timeout) after both the idle timeout
   and the extension have passed. It does not start the worker, and holds
-  across crash restarts.
+  across crash restarts. An extension longer than `LONGEST_KEEP_ALIVE`
+  (a year) counts as that, so a huge duration cannot overflow the clock.
+  Like `touch`, an extension asked just as an idle unload has been decided
+  does not call it off.
 - `WorkerSupervisor::unload()` frees the memory without waiting for the
   idle timeout: it stops the worker as soon as no request is in flight (no
   `ActivityGuard` held). A request that starts meanwhile keeps it loaded
   until that request ends; the same check as idle unload decides a
   request that starts at that moment. It returns once the worker is gone,
   at once if nothing runs, and ends a start or a restart under way when no
-  request waits on it. The state's reason is the new `StateReason::Unload`.
+  `ActivityGuard` is held (callers waiting on that start without one get
+  `WorkerError::Stopped`). An unload asked while a start is being checked
+  is answered when that start ends. The state's reason is the new
+  `StateReason::Unload`.
 - `unload` and `stop` drop pending extensions, so the next start gets the
   plain idle timeout. Nothing changes on `ChatRequest`: the engine calls
   these on the supervisor.
 - Tests: `crates/worker/tests/keep_alive.rs` on `ManualClock` (an
   extension holds the worker past the idle timeout until it ends and a
   shorter one does not shorten it; without one the timeout is unchanged;
-  unload waits for the request in flight and then stops the worker without
-  the clock moving; unload drops the extension). 100 runs in a row passed
+  unload waits for the request in flight, through an idle check, and then
+  stops the worker at once; unload drops the extension; a huge extension;
+  an unload asked during a start's check is answered when the check
+  fails). The last two fail without their fixes. 100 runs in a row passed
   with all cores busy.
 
 ## 2026-12-09 · Worker metrics and a reason for every state change (F16)
