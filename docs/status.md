@@ -6,6 +6,20 @@ The spec is [spec.md](spec.md). Older entries of 9 December 2026 are in
 [status-archive-2.md](status-archive-2.md), and earlier ones in
 [status-archive.md](status-archive.md).
 
+## 2026-12-09 · The memory gate is asked about every file of a split model
+
+- `WorkerSpec::model_parts` and `LlamaConfig::model_parts` list the other
+  files of a model split into several, after `model_path`;
+  `LlamaConfig::for_model_files` fills them in. Before every start the
+  memory gate is asked about the sum of all files, not the first alone.
+  The server is still pointed at the first file and finds the others.
+- Both fields are new and empty by default, so a single-file model is
+  asked about as before. No interface changed: the gate is still asked
+  with a number of bytes. Asking it about more than the files (context,
+  slots) is still F7.
+- Test: `a_model_split_into_files_is_asked_about_as_one_load` in
+  `crates/llama/tests/gate.rs`; it fails without the change.
+
 ## 2026-12-09 · Keep a model loaded longer, or unload it now (F19)
 
 Fixes #121.
@@ -74,8 +88,8 @@ Fixes #134.
   server at the first file; the server finds the others next to it by
   name.
 - Not done: the memory gate is asked about the size of the file the server
-  is pointed at, so for a split model it sees the first file only; that
-  belongs with asking the gate about the whole load (F7). Free space is
+  is pointed at, so for a split model it sees the first file only (done on
+  9 Dec, entry above). Free space is
   checked per file, not for the whole set up front. `cargo xtask fetch`
   fetches only the first file of a split entry, and `cargo xtask
   check-catalogue` would report a size mismatch for one (it compares the

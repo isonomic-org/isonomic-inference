@@ -94,7 +94,11 @@ pub(crate) async fn admit(shared: &Shared) -> Result<Reservation, WorkerError> {
     if let Some(check) = &shared.spec.preflight {
         check(Arc::clone(&shared.clock)).await?;
     }
-    let model_bytes = tokio::fs::metadata(&shared.spec.model_path).await?.len();
+    // The whole model: every file of one split into several.
+    let mut model_bytes = 0u64;
+    for file in std::iter::once(&shared.spec.model_path).chain(&shared.spec.model_parts) {
+        model_bytes = model_bytes.saturating_add(tokio::fs::metadata(file).await?.len());
+    }
     shared.gate.reserve(model_bytes).map_err(|denial| {
         shared.recorded.lock().expect("recorded lock").last_refusal = Some(denial.clone());
         WorkerError::RamDenied(denial)

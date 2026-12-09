@@ -108,7 +108,8 @@ process and handles starts, stops, restarts and unloads one at a time.
   during a stop waits for it and gets the next start. A caller that gives
   up waiting changes nothing; a first start that no caller waits for any
   more is ended.
-- **Memory gate.** Asked with the model file's size before every start: the
+- **Memory gate.** Asked with the model's size before every start (for a
+  model split into several files, the sum of all of them): the
   first lazy start and every crash restart. A refusal carries required
   bytes, available bytes and a reason, and nothing is started. A refused
   restart leaves the worker `Stopped`; the next request asks again. The
