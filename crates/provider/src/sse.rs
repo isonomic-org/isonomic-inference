@@ -123,7 +123,10 @@ impl ChatStreamDecoder {
             // An error without a message: say what it does carry.
             Event::Error(body) if body.message.is_empty() => {
                 error_detail = Some(match (&body.code, &body.kind) {
-                    (Some(code), _) => format!("code {code}"),
+                    (Some(code), _) => match code.as_str() {
+                        Some(code) => format!("code {code}"),
+                        None => format!("code {code}"),
+                    },
                     (None, Some(kind)) => kind.clone(),
                     (None, None) => "no message".to_string(),
                 });
@@ -255,7 +258,8 @@ fn tool_index(index: usize) -> Result<u32, GatewayError> {
 }
 
 /// The most tool-call ids one stream's `ToolIndexer` remembers: the
-/// protocol crate's default limit on tool calls in a stream.
+/// protocol crate's default limit on tool calls in a stream, which the
+/// local provider decodes with. Keep the two equal (a test checks it).
 const MAX_REMEMBERED_IDS: usize = 512;
 
 /// Where the tool calls of one stream go. A fragment with an index goes

@@ -430,6 +430,10 @@ fn an_error_without_a_message_says_what_it_carries() {
         Err(GatewayError::Protocol(m)) => assert!(m.ends_with(": code 500"), "{m}"),
         other => panic!("expected an error, got {other:?}"),
     }
+    match parse_sse_line(r#"data: {"error":{"code":"busy"}}"#) {
+        Err(GatewayError::Protocol(m)) => assert!(m.ends_with(": code busy"), "{m}"),
+        other => panic!("expected an error, got {other:?}"),
+    }
 }
 
 fn indexes_of(item: Result<SseEvent, GatewayError>) -> Vec<u32> {
@@ -470,6 +474,7 @@ fn remembered_ids_are_bounded() {
         assert_eq!(indexer.place(None, Some(&format!("id{n}"))).unwrap(), n);
     }
     assert_eq!(indexer.by_id.len(), MAX_REMEMBERED_IDS);
+    assert_eq!(MAX_REMEMBERED_IDS, Limits::default().max_stream_tool_calls);
     // A remembered id keeps its place.
     assert_eq!(indexer.place(None, Some("id3")).unwrap(), 3);
 }
