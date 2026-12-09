@@ -58,15 +58,28 @@ fn usage_of(v: &Value) -> Option<WireUsage> {
     serde_json::from_value(v.clone()).ok()
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 enum Open {
     Text,
     Thinking,
-    Tool(usize),
+    /// A tool call, and the input its start carried.
+    Tool(usize, Held),
     Other,
 }
 
-/// Holds only the open content blocks, so memory is bounded by the limits.
+/// The input a tool block's start carried, held back until it is known
+/// whether fragments follow: they replace it.
+#[derive(Debug, Clone)]
+enum Held {
+    Nothing,
+    Given(String),
+    /// Given out before the block closed; a later fragment would make the
+    /// arguments two JSON values, so it is left out.
+    Sent,
+}
+
+/// Holds only the open content blocks, and the input a tool block's start
+/// carried (one event's worth each), so memory is bounded by the limits.
 pub struct MessagesDecoder {
     limits: Limits,
     open: BTreeMap<usize, Open>,
@@ -114,21 +127,18 @@ impl MessagesDecoder {
                 }
                 let ordinal = self.tool_calls;
                 self.tool_calls += 1;
-                let mut deltas = vec![Delta::ToolCallStart {
+                let deltas = vec![Delta::ToolCallStart {
                     index: ordinal,
                     id: block["id"].as_str().map(str::to_string),
                     name: text("name"),
                 }];
                 // Servers usually start with an empty input and stream it.
-                match &block["input"] {
-                    Value::Object(map) if map.is_empty() => {}
-                    Value::Null => {}
-                    input => deltas.push(Delta::ToolCallArgs {
-                        index: ordinal,
-                        fragment: input.to_string(),
-                    }),
-                }
-                (Open::Tool(ordinal), deltas)
+                let given = match &block["input"] {
+                    Value::Object(map) if map.is_empty() => Held::Nothing,
+                    Value::Null => Held::Nothing,
+                    input => Held::Given(input.to_string()),
+                };
+                (Open::Tool(ordinal, given), deltas)
             }
             other => (Open::Other, vec![notice(format!("block type {other:?}"))]),
         };
@@ -136,10 +146,30 @@ impl MessagesDecoder {
         Ok(deltas)
     }
 
+    /// Give the input held back for every open tool block; the blocks stay
+    /// open.
+    fn release_held(&mut self) -> Vec<Delta> {
+        self.open
+            .values_mut()
+            .filter_map(|open| match open {
+                Open::Tool(index, held @ Held::Given(_)) => {
+                    let Held::Given(fragment) = std::mem::replace(held, Held::Sent) else {
+                        unreachable!("matched above")
+                    };
+                    Some(Delta::ToolCallArgs {
+                        index: *index,
+                        fragment,
+                    })
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
     fn block_delta(&mut self, index: usize, delta: &Value) -> Result<Vec<Delta>, ProtocolError> {
-        let open = *self
+        let open = self
             .open
-            .get(&index)
+            .get_mut(&index)
             .ok_or_else(|| ProtocolError::Invalid(format!("delta for block {index} not open")))?;
         let s = |key: &str| delta[key].as_str().unwrap_or_default().to_string();
         Ok(vec![
@@ -151,16 +181,40 @@ impl MessagesDecoder {
                 ("signature_delta", _) => Delta::ReasoningSignature {
                     signature: s("signature"),
                 },
-                ("input_json_delta", Open::Tool(ordinal)) => Delta::ToolCallArgs {
-                    index: ordinal,
-                    fragment: s("partial_json"),
-                },
+                ("input_json_delta", Open::Tool(ordinal, given)) => {
+                    // Streamed fragments are the whole input; an input the
+                    // start carried is dropped, so the arguments stay one
+                    // JSON value. An empty fragment says nothing yet.
+                    let fragment = s("partial_json");
+                    match given {
+                        Held::Sent if !fragment.is_empty() => {
+                            notice("tool input after the input its start carried".into())
+                        }
+                        _ => {
+                            if !fragment.is_empty() {
+                                *given = Held::Nothing;
+                            }
+                            Delta::ToolCallArgs {
+                                index: *ordinal,
+                                fragment,
+                            }
+                        }
+                    }
+                }
                 ("citations_delta", _) => Delta::Citation {
                     citation: citation_of(&delta["citation"]),
                 },
                 (other, _) => notice(format!("delta type {other:?}")),
             },
         ])
+    }
+}
+
+/// The input a tool call's start carried, once no fragments can follow.
+fn given_input(open: Open) -> Option<Delta> {
+    match open {
+        Open::Tool(index, Held::Given(fragment)) => Some(Delta::ToolCallArgs { index, fragment }),
+        _ => None,
     }
 }
 
@@ -198,23 +252,28 @@ impl Decoder for MessagesDecoder {
             }
             Event::BlockStart { index, block } => self.start_block(index, &block)?,
             Event::BlockDelta { index, delta } => self.block_delta(index, &delta)?,
-            Event::BlockStop { index } => {
-                self.open.remove(&index);
-                Vec::new()
-            }
+            Event::BlockStop { index } => self
+                .open
+                .remove(&index)
+                .and_then(given_input)
+                .into_iter()
+                .collect(),
             Event::MessageDelta { stop_reason, usage } => {
-                let mut deltas: Vec<Delta> = usage
-                    .map(|u| Delta::Usage {
-                        usage: hub_usage(u),
-                    })
-                    .into_iter()
-                    .collect();
+                // A block left open still gives its input before the stop.
+                let mut deltas: Vec<Delta> = if stop_reason.is_some() {
+                    self.release_held()
+                } else {
+                    Vec::new()
+                };
+                deltas.extend(usage.map(|u| Delta::Usage {
+                    usage: hub_usage(u),
+                }));
                 deltas.extend(stop_reason.map(|r| Delta::Stop { reason: stop(&r) }));
                 deltas
             }
             Event::MessageStop => {
                 self.done = true;
-                Vec::new()
+                self.release_held()
             }
             Event::Ping => Vec::new(),
             Event::Error(body) => {
@@ -277,7 +336,7 @@ pub(super) fn decode_response(resp: Response) -> Result<Reply, ProtocolError> {
                 signature,
             }) => blocks.push(Block::Reasoning {
                 text: thinking,
-                signature: Some(signature),
+                signature: signature.filter(|s| !s.is_empty()),
                 redacted: None,
             }),
             Ok(ContentBlock::RedactedThinking { data }) => blocks.push(Block::Reasoning {

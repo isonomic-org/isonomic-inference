@@ -1,10 +1,17 @@
 // Copyright 2026 Anud Inc.
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Downloads that fail halfway: what is left in the cache folder.
+//! Downloads that fail or are abandoned halfway: what is left in the cache
+//! folder. Nothing may be.
 
-use isonomic_model_library::{ensure_model_with, ModelSpec};
+mod support;
+
+use std::sync::Arc;
+
+use isonomic_model_library::{DownloadProgress, ModelSpec};
+use support::{ensure, names_in, HeldServer};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::sync::Notify;
 
 /// Serve one response that promises `promised` bytes, sends `sent` of them
 /// and closes the connection.
@@ -24,7 +31,6 @@ async fn cut_off_server(promised: usize, sent: usize) -> String {
 }
 
 #[tokio::test]
-#[ignore = "known defect: a download that fails halfway leaves its .part file behind (#71)"]
 async fn a_download_cut_off_halfway_leaves_no_part_file() {
     let dir = tempfile::tempdir().unwrap();
     let spec = ModelSpec {
@@ -33,12 +39,35 @@ async fn a_download_cut_off_halfway_leaves_no_part_file() {
         sha256_hex: "0".repeat(64),
         size_bytes: 1 << 20,
     };
-    let client = reqwest::Client::builder().no_proxy().build().unwrap();
-    let result = ensure_model_with(&client, &spec, dir.path(), |_| {}).await;
+    let result = ensure(&spec, dir.path(), |_| {}).await;
     assert!(result.is_err(), "a cut-off download succeeded");
-    let left: Vec<_> = std::fs::read_dir(dir.path())
-        .unwrap()
-        .map(|e| e.unwrap().file_name())
-        .collect();
+    let left = names_in(dir.path());
+    assert!(left.is_empty(), "left behind: {left:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_download_dropped_halfway_leaves_no_part_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let body = vec![5u8; 128 * 1024];
+    let server = HeldServer::start(body.clone()).await;
+    let spec = support::spec_for("model.gguf", server.url.clone(), &body);
+
+    let received = Arc::new(Notify::new());
+    let signal = received.clone();
+    let path = dir.path().to_path_buf();
+    let task = tokio::spawn(async move {
+        ensure(&spec, &path, |p| {
+            if matches!(p, DownloadProgress::Received { .. }) {
+                signal.notify_one();
+            }
+        })
+        .await
+    });
+    // Bytes have arrived, so the part file exists; the rest never comes.
+    received.notified().await;
+    assert_eq!(names_in(dir.path()).len(), 1);
+    task.abort();
+    assert!(task.await.unwrap_err().is_cancelled());
+    let left = names_in(dir.path());
     assert!(left.is_empty(), "left behind: {left:?}");
 }

@@ -9,7 +9,13 @@
 //! verifies what it fetched before anyone can use it ([`ensure_model`]).
 
 pub mod download;
+pub mod file_name;
+mod lock;
 pub mod manifest;
+mod part_file;
 
-pub use download::{ensure_model, ensure_model_with, DownloadProgress, ModelError, ModelSpec};
+pub use download::{
+    ensure_model, ensure_model_with, DownloadProgress, ModelError, ModelSpec, MAX_DOWNLOAD_BYTES,
+};
+pub use file_name::{file_name_problem, MAX_FILE_NAME_BYTES};
 pub use manifest::{Manifest, ManifestError, ModelEntry};

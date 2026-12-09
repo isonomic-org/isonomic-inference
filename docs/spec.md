@@ -28,7 +28,10 @@ Types every other crate agrees on. No process, network or file-system code.
 - `RamGate`: the memory gate trait, asked before a worker is started.
   `RamDenial`: required bytes, available bytes, a readable reason.
   `FixedGate`: a fixed-budget gate for tests and tools. The real gate is the
-  engine's.
+  engine's. `RamGate::reserve` admits a load and holds its memory until the
+  returned `Reservation` is dropped; its default only asks `admit`.
+  `ReservingGate` wraps any gate and counts loads still starting against
+  later admissions; share one across the supervisors of a machine.
 - `Clock`: a monotonic clock that can also wait. `SystemClock` for
   production, `ManualClock` for tests.
 
@@ -40,9 +43,30 @@ Types every other crate agrees on. No process, network or file-system code.
   commercial use is rejected when the manifest is loaded.
 - An entry is a draft until its hash has been confirmed against a real
   download. The hash is enforced either way.
-- Download with streaming hash verification. Bytes go to a `.part` file that
-  is renamed only after the hash matches. A cached file is hashed again
-  before it is reused; a corrupt one is discarded and fetched again.
+- Every source URL is pinned to a commit of the model's repository
+  (`…/resolve/<40-hex commit>/<file>`), never a branch, so the file behind
+  it cannot change; a test enforces it. `cargo xtask check-catalogue` asks
+  the host, by hand and without a download, whether each address still
+  serves the recorded size and SHA-256.
+- An entry joins the catalogue only once its file has been loaded by the
+  bundled model server and has answered (a chat turn, or an embedding).
+  A chat model whose own template does not render a conversation stays out
+  until the catalogue can give it a template that does.
+- `always_reasons` (optional, default false): the model reasons before
+  every answer and its template ignores the switch that turns reasoning
+  off. The local provider refuses a request with reasoning off for it (see
+  provider), and a list can say so.
+- Download with streaming hash verification. Bytes go to a `.part` file of
+  their own that is renamed only after the hash matches, and that is removed
+  on every other outcome. A cached file is hashed again before it is
+  reused; a corrupt one is discarded and fetched again.
+- A model's file name is one plain name inside the models directory;
+  anything else is refused before any file is touched. Something other than
+  a regular file at that path is left alone and reported.
+- A download may not be longer than the size the spec expects, and never
+  longer than a fixed upper limit; reading stops as soon as it is.
+- Within a process, one call at a time works on a given model file; the
+  others wait and then reuse the verified file.
 - Progress events: started, received, verifying, cached, done.
 
 ### worker
@@ -63,7 +87,10 @@ process and handles starts, stops, restarts and unloads one at a time.
 - **Memory gate.** Asked with the model file's size before every start: the
   first lazy start and every crash restart. A refusal carries required
   bytes, available bytes and a reason, and nothing is started. A refused
-  restart leaves the worker `Stopped`; the next request asks again.
+  restart leaves the worker `Stopped`; the next request asks again. The
+  supervisor asks through `reserve` and holds what was admitted until the
+  server is healthy or the launch ends, so with a `ReservingGate` two
+  starts at the same time are asked about together.
 - **Health.** A port check, then a protocol probe. Every 5 s while starting
   (bounded by the start timeout, 120 s), every 30 s after.
 - **Hung worker.** Two failed steady-state probes with the process alive:
@@ -121,7 +148,14 @@ serving both takes two instances.
   - per-request reasoning: `ChatRequest::reasoning` (off or on) is sent as
     the chat template's `enable_thinking`, over the launch default; unset
     keeps the launch default. `ReasoningPolicy::AlwaysOff` keeps reasoning
-    off for every request; it is the default on Intel Macs;
+    off for every request; it is the default on Intel Macs. For a model
+    marked `always_reasons` (`LocalLlama::with_always_reasons`), a request
+    whose choice resolves to off is refused before the server starts
+    (`GatewayError::Unavailable`, naming the model and saying to ask with
+    reasoning on), instead of reasoning until the token limit and answering
+    with no text. An unset choice still keeps the launch default and is
+    served; the model reasons either way, so the token limit has to leave
+    room for the answer after the reasoning;
   - embeddings;
   - model listing with the capability of the server instance;
   - health from the worker's state;

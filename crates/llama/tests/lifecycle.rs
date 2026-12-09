@@ -175,9 +175,10 @@ async fn breaker_trips_to_degraded_with_logs_after_repeated_crashes() {
     let mut config = rig.config(CRASHER);
     config.backoff = |_| SECOND;
     let sup = rig.supervisor(config);
-    // The fake server answers the probe, so each launch looks healthy and
-    // then the stand-in is found dead.
+    // The first launch starts; once told to go, it and every later launch
+    // exits by itself.
     sup.ensure_running().await.unwrap();
+    std::fs::write(rig.dir.path().join("go"), "").unwrap();
     for crash in 1..=5 {
         // Wait for this crash to be recorded and its backoff to begin.
         wait_until("the crash to be recorded", || {

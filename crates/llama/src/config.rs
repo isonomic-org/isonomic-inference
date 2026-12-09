@@ -24,9 +24,10 @@ pub const API_KEY_ENV: &str = "LLAMA_API_KEY";
 
 /// The only environment variables a worker may be started with. The worker's
 /// environment is built from this list; nothing is inherited from the parent
-/// process. Values come from [`LlamaConfig::env`], and the API key is set by
-/// the supervisor itself.
-pub const ENV_ALLOW_LIST: &[&str] = &[API_KEY_ENV, "HOME", "TMPDIR", "LANG"];
+/// process. Values come from [`LlamaConfig::env`]. The API key is not on it:
+/// only the supervisor sets it, with the secret it chose for the launch, so
+/// a configuration can never supply one, with or without a secret.
+pub const ENV_ALLOW_LIST: &[&str] = &["HOME", "TMPDIR", "LANG"];
 
 /// Arguments the supervisor owns. They may not appear in `extra_args`.
 pub const RESERVED_ARGS: &[&str] = &[
@@ -380,11 +381,14 @@ mod tests {
         let mut cfg = config();
         cfg.env = vec![("TMPDIR".to_string(), "/tmp".to_string())];
         assert!(cfg.validate().is_ok());
-        for name in ["DYLD_INSERT_LIBRARIES", "LD_PRELOAD", "PATH", API_KEY_ENV] {
-            cfg.env = vec![(name.to_string(), "x".to_string())];
-            match cfg.validate() {
-                Err(WorkerError::EnvNotAllowed(got)) => assert_eq!(got, name),
-                other => panic!("expected EnvNotAllowed for {name}, got {other:?}"),
+        for mode in [ApiKeyMode::PerLaunch, ApiKeyMode::Disabled] {
+            cfg.api_key = mode;
+            for name in ["DYLD_INSERT_LIBRARIES", "LD_PRELOAD", "PATH", API_KEY_ENV] {
+                cfg.env = vec![(name.to_string(), "x".to_string())];
+                match cfg.validate() {
+                    Err(WorkerError::EnvNotAllowed(got)) => assert_eq!(got, name),
+                    other => panic!("expected EnvNotAllowed for {name} ({mode:?}), got {other:?}"),
+                }
             }
         }
     }

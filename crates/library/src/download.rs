@@ -5,24 +5,38 @@
 //! under a models directory chosen by the caller.
 //!
 //! The file a caller receives has always been hashed in full: a download is
-//! written to a `.part` file and renamed only after its SHA-256 matches, and
-//! a cached file is hashed again before it is reused.
+//! written to its own `.part` file and renamed into place only after its
+//! SHA-256 matches, and a cached file is hashed again before it is reused.
+//! The file name must be one plain name, so the file stays inside the models
+//! directory. A download may not be longer than the size the spec expects.
+//! Within a process, one call at a time works on a given file; the others
+//! wait and then reuse what it verified.
 
 use std::path::{Path, PathBuf};
 
 use futures_util::StreamExt;
 use sha2::{Digest, Sha256};
 
+use crate::file_name::file_name_problem;
+use crate::lock::lock_file;
+use crate::part_file::PartFile;
+
+/// The most any one download may be, in bytes, whatever its spec says.
+pub const MAX_DOWNLOAD_BYTES: u64 = 256 * 1024 * 1024 * 1024;
+
 /// A downloadable model file with its integrity metadata.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModelSpec {
-    /// File name under the cache directory.
+    /// File name under the cache directory: one plain name, see
+    /// [`crate::file_name_problem`].
     pub file_name: String,
     /// Direct download URL.
     pub url: String,
     /// Expected SHA-256 of the file, lowercase hex.
     pub sha256_hex: String,
-    /// Expected size in bytes (used for progress totals when the server omits Content-Length).
+    /// Expected size in bytes: the progress total when the server omits
+    /// Content-Length, and the most the download may be. Zero means unknown;
+    /// then only [`MAX_DOWNLOAD_BYTES`] applies.
     pub size_bytes: u64,
 }
 
@@ -54,6 +68,17 @@ pub enum ModelError {
         expected: String,
         actual: String,
     },
+    /// The spec's file name is not one plain name; nothing was touched.
+    #[error("model file name {name:?} is not accepted: {reason}")]
+    InvalidFileName { name: String, reason: &'static str },
+    /// The download is, or would be, longer than allowed; it was stopped and
+    /// its partial file removed.
+    #[error("download of {name} is larger than the {limit_bytes} bytes allowed")]
+    TooLarge { name: String, limit_bytes: u64 },
+    /// Something other than a regular file is at the model's path; it was
+    /// left as it is.
+    #[error("{} is not a regular file", path.display())]
+    NotAFile { path: PathBuf },
 }
 
 /// Ensure `spec` is present and checksum-verified under `cache_dir`, downloading if absent.
@@ -74,53 +99,111 @@ pub async fn ensure_model_with(
     cache_dir: &Path,
     mut progress: impl FnMut(DownloadProgress),
 ) -> Result<PathBuf, ModelError> {
+    // Both checks come before anything touches the disk or the network.
+    if let Some(reason) = file_name_problem(&spec.file_name) {
+        return Err(ModelError::InvalidFileName {
+            name: spec.file_name.clone(),
+            reason,
+        });
+    }
+    let limit_bytes = download_limit(spec)?;
+
     tokio::fs::create_dir_all(cache_dir).await?;
     let dest = cache_dir.join(&spec.file_name);
-    if tokio::fs::try_exists(&dest).await? {
-        progress(DownloadProgress::Verifying);
-        if file_sha256(&dest).await? == spec.sha256_hex {
-            progress(DownloadProgress::Cached);
-            return Ok(dest);
+    let canonical = tokio::fs::canonicalize(cache_dir).await?;
+    let _held = lock_file(&canonical.join(&spec.file_name)).await;
+
+    match tokio::fs::symlink_metadata(&dest).await {
+        Ok(meta) if meta.is_file() => {
+            progress(DownloadProgress::Verifying);
+            if file_sha256(&dest).await? == spec.sha256_hex {
+                progress(DownloadProgress::Cached);
+                return Ok(dest);
+            }
+            // Corrupt or truncated cache entry: discard and re-download.
+            tokio::fs::remove_file(&dest).await?;
         }
-        // Corrupt or truncated cache entry: discard and re-download.
-        tokio::fs::remove_file(&dest).await?;
+        Ok(_) => return Err(ModelError::NotAFile { path: dest }),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e.into()),
     }
 
-    let part = cache_dir.join(format!("{}.part", spec.file_name));
+    download(client, spec, cache_dir, &dest, limit_bytes, &mut progress).await?;
+    progress(DownloadProgress::Done);
+    Ok(dest)
+}
+
+/// The most bytes `spec` may download: its own size, if it states one.
+fn download_limit(spec: &ModelSpec) -> Result<u64, ModelError> {
+    if spec.size_bytes > MAX_DOWNLOAD_BYTES {
+        return Err(ModelError::TooLarge {
+            name: spec.file_name.clone(),
+            limit_bytes: MAX_DOWNLOAD_BYTES,
+        });
+    }
+    Ok(match spec.size_bytes {
+        0 => MAX_DOWNLOAD_BYTES,
+        size => size,
+    })
+}
+
+/// Fetch `spec` into a part file of its own, verify it and rename it to
+/// `dest`. On any error the part file is removed.
+async fn download(
+    client: &reqwest::Client,
+    spec: &ModelSpec,
+    cache_dir: &Path,
+    dest: &Path,
+    limit_bytes: u64,
+    progress: &mut impl FnMut(DownloadProgress),
+) -> Result<(), ModelError> {
+    let too_large = || ModelError::TooLarge {
+        name: spec.file_name.clone(),
+        limit_bytes,
+    };
     let response = client.get(&spec.url).send().await?.error_for_status()?;
+    if response
+        .content_length()
+        .is_some_and(|len| len > limit_bytes)
+    {
+        return Err(too_large());
+    }
     let total_bytes = response.content_length().unwrap_or(spec.size_bytes);
     progress(DownloadProgress::Started { total_bytes });
 
+    let (part, mut file) = PartFile::create(cache_dir, &spec.file_name).await?;
     let mut hasher = Sha256::new();
-    let mut file = tokio::fs::File::create(&part).await?;
     let mut stream = response.bytes_stream();
     let mut received: u64 = 0;
     while let Some(chunk) = stream.next().await {
         let chunk = chunk?;
+        received += chunk.len() as u64;
+        if received > limit_bytes {
+            // Dropping the stream closes the connection: nothing more is read.
+            return Err(too_large());
+        }
         hasher.update(&chunk);
         tokio::io::AsyncWriteExt::write_all(&mut file, &chunk).await?;
-        received += chunk.len() as u64;
         progress(DownloadProgress::Received {
             bytes: received,
             total_bytes,
         });
     }
     tokio::io::AsyncWriteExt::flush(&mut file).await?;
+    file.sync_all().await?;
     drop(file);
 
     progress(DownloadProgress::Verifying);
     let actual = hex::encode(hasher.finalize());
     if actual != spec.sha256_hex {
-        tokio::fs::remove_file(&part).await?;
         return Err(ModelError::ChecksumMismatch {
             name: spec.file_name.clone(),
             expected: spec.sha256_hex.clone(),
             actual,
         });
     }
-    tokio::fs::rename(&part, &dest).await?;
-    progress(DownloadProgress::Done);
-    Ok(dest)
+    part.persist(dest).await?;
+    Ok(())
 }
 
 async fn file_sha256(path: &Path) -> std::io::Result<String> {
@@ -136,147 +219,4 @@ async fn file_sha256(path: &Path) -> std::io::Result<String> {
         hasher.update(&buf[..n]);
     }
     Ok(hex::encode(hasher.finalize()))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{ensure_model_with, DownloadProgress, ModelError, ModelSpec};
-    use sha2::{Digest, Sha256};
-    use std::path::{Path, PathBuf};
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-
-    /// Tests must not be redirected by proxy variables in the environment.
-    async fn ensure_model(
-        spec: &ModelSpec,
-        cache_dir: &Path,
-        progress: impl FnMut(DownloadProgress),
-    ) -> Result<PathBuf, ModelError> {
-        let client = reqwest::Client::builder().no_proxy().build().unwrap();
-        ensure_model_with(&client, spec, cache_dir, progress).await
-    }
-
-    fn serve_body_once(
-        listener: tokio::net::TcpListener,
-        body: Vec<u8>,
-    ) -> tokio::task::JoinHandle<()> {
-        tokio::spawn(async move {
-            let (mut sock, _) = listener.accept().await.unwrap();
-            let mut buf = [0u8; 1024];
-            let _ = sock.read(&mut buf).await;
-            let head = format!(
-                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                body.len()
-            );
-            sock.write_all(head.as_bytes()).await.unwrap();
-            sock.write_all(&body).await.unwrap();
-        })
-    }
-
-    #[tokio::test(flavor = "multi_thread")]
-    async fn downloads_verifies_and_caches() {
-        let dir = tempfile::tempdir().unwrap();
-        let body = b"fake-gguf-bytes".to_vec();
-        let sha = hex::encode(Sha256::digest(&body));
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        let server = serve_body_once(listener, body.clone());
-
-        let spec = ModelSpec {
-            file_name: "test.gguf".to_string(),
-            url: format!("http://{addr}/test.gguf"),
-            sha256_hex: sha,
-            size_bytes: body.len() as u64,
-        };
-        let mut events = Vec::new();
-        let path = ensure_model(&spec, dir.path(), |p| events.push(p))
-            .await
-            .unwrap();
-        assert_eq!(std::fs::read(&path).unwrap(), body);
-        assert!(events
-            .iter()
-            .any(|e| matches!(e, DownloadProgress::Started { .. })));
-        assert!(events.iter().any(|e| matches!(e, DownloadProgress::Done)));
-        server.await.unwrap();
-
-        // Second call reuses the cache: no server is listening any more.
-        let mut events2 = Vec::new();
-        let path2 = ensure_model(&spec, dir.path(), |p| events2.push(p))
-            .await
-            .unwrap();
-        assert_eq!(path, path2);
-        assert!(events2
-            .iter()
-            .any(|e| matches!(e, DownloadProgress::Cached)));
-    }
-
-    #[tokio::test(flavor = "multi_thread")]
-    async fn rejects_a_checksum_mismatch() {
-        let dir = tempfile::tempdir().unwrap();
-        let body = b"tampered-bytes".to_vec();
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        let _server = serve_body_once(listener, body);
-
-        let spec = ModelSpec {
-            file_name: "bad.gguf".to_string(),
-            url: format!("http://{addr}/bad.gguf"),
-            sha256_hex: "0".repeat(64),
-            size_bytes: 14,
-        };
-        let err = ensure_model(&spec, dir.path(), |_| {}).await.unwrap_err();
-        assert!(matches!(err, ModelError::ChecksumMismatch { .. }));
-        assert!(!dir.path().join("bad.gguf").exists());
-        assert!(!dir.path().join("bad.gguf.part").exists());
-    }
-
-    #[tokio::test(flavor = "multi_thread")]
-    async fn a_corrupt_cached_file_is_reverified_discarded_and_replaced() {
-        let dir = tempfile::tempdir().unwrap();
-        let body = b"the-real-model".to_vec();
-        let sha = hex::encode(Sha256::digest(&body));
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        let server = serve_body_once(listener, body.clone());
-        let spec = ModelSpec {
-            file_name: "cached.gguf".to_string(),
-            url: format!("http://{addr}/cached.gguf"),
-            sha256_hex: sha,
-            size_bytes: body.len() as u64,
-        };
-
-        // A file with the right name and the wrong bytes is already cached.
-        std::fs::write(dir.path().join("cached.gguf"), b"tampered").unwrap();
-
-        let mut events = Vec::new();
-        let path = ensure_model(&spec, dir.path(), |p| events.push(p))
-            .await
-            .unwrap();
-        server.await.unwrap();
-        assert_eq!(std::fs::read(&path).unwrap(), body);
-        // It was hashed before use, found wrong, and downloaded again.
-        assert_eq!(events.first(), Some(&DownloadProgress::Verifying));
-        assert!(!events.contains(&DownloadProgress::Cached));
-        assert!(events.contains(&DownloadProgress::Done));
-    }
-
-    #[tokio::test(flavor = "multi_thread")]
-    async fn a_corrupt_cached_file_is_never_handed_back_when_the_download_fails() {
-        let dir = tempfile::tempdir().unwrap();
-        // Nothing listens here, so the replacement download cannot succeed.
-        let dead = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let addr = dead.local_addr().unwrap();
-        drop(dead);
-        let spec = ModelSpec {
-            file_name: "cached.gguf".to_string(),
-            url: format!("http://{addr}/cached.gguf"),
-            sha256_hex: "0".repeat(64),
-            size_bytes: 8,
-        };
-        std::fs::write(dir.path().join("cached.gguf"), b"tampered").unwrap();
-
-        let err = ensure_model(&spec, dir.path(), |_| {}).await.unwrap_err();
-        assert!(matches!(err, ModelError::Http(_)));
-        assert!(!dir.path().join("cached.gguf").exists());
-        assert!(!dir.path().join("cached.gguf.part").exists());
-    }
 }

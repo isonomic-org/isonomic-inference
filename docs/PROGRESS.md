@@ -59,22 +59,39 @@ criteria, Files in scope and Out of scope.
   with #61 to #64, #66, #67 and #83. One task per supervisor now owns the
   worker (`crates/worker/src/actor/`); see the newest entry in
   `docs/status.md`.
+- **Launch checks** (8 Dec): the API key comes only from the supervisor,
+  health probes go without the secret, and an answer only counts from a
+  live worker; see the newest entry in `docs/status.md`.
 - The same review (`docs/architecture.md`) lists 23 remaining features,
   F1 to F23 in `docs/architecture-backlog*.md`. Issues are open for F1
   (#84), F2 (#85), F3 (#86) and F10 (#87), label `enhancement`; the
   others are opened one per feature as they come up.
 
-- Status docs: `docs/status.md` holds the entries after #29; older ones
-  are in `docs/status-archive.md` (split on 8 Dec to stay under the size
-  limit). The ignored repros wait on the test clock only
+- Protocol: usage totals are capped instead of wrapping, and the responses
+  stream encoder runs in linear time (`tests/usage_totals.rs`,
+  `tests/stream_cost.rs`).
+
+- Model download (8 Dec): one plain file name inside the models
+  directory, a size limit from the spec, one download per file in a
+  process, and no `.part` left after a failure (#71 fixed).
+
+- Protocol defects #72 to #79 are fixed; their tests run by default
+  (`crates/protocol/tests/wire_tolerance*.rs`).
+
+- Status docs: `docs/status.md` holds the newest entries; older ones are
+  in `docs/status-archive-2.md` (6 to 8 Dec) and `docs/status-archive.md`
+  (before that), moved to stay under the size limit. The ignored repros wait on the test clock only
   (`advance_while_waiting` in the testkit); none depends on real time.
 
 ## Next issues
 
 Bugs first, in this order:
 
-1. The other defects found on 8 December (#68, #71 to #80), and the
-   catalogue entries #56 to #59.
+1. The defects found on 8 December (#61 to #80) are fixed. Catalogue:
+   #57 is fixed (every address is pinned to a commit; check them with
+   `cargo xtask check-catalogue`), #56 and #58 are fixed by leaving the
+   three entries out, and #59 needs the engine to pass `always_reasons` to
+   `LocalLlama::with_always_reasons`.
 
 Then:
 

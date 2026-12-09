@@ -14,8 +14,9 @@ use isonomic_llama::{LlamaConfig, LlamaSupervisor, ServiceState};
 
 /// A stand-in that stays alive until it is told to stop.
 pub const SLEEPER: &str = "#!/bin/sh\nexec /bin/sleep 3600\n";
-/// A stand-in that dies at once.
-pub const CRASHER: &str = "#!/bin/sh\necho starting\nexit 1\n";
+/// A stand-in that dies by itself once a file `go` exists next to it.
+pub const CRASHER: &str = "#!/bin/sh\necho starting\n\
+    while [ ! -e \"$(dirname \"$0\")/go\" ]; do sleep 0.01; done\nexit 1\n";
 
 /// Production timings, on a clock the test controls. The fake server already
 /// owns a port, so the port seam is used.

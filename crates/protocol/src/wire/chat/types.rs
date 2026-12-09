@@ -10,6 +10,8 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use crate::wire::nullable;
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Request {
     pub model: String,
@@ -31,7 +33,11 @@ pub struct Request {
     pub stream: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stream_options: Option<StreamOptions>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Vec::is_empty"
+    )]
     pub tools: Vec<Tool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_choice: Option<ToolChoice>,
@@ -41,7 +47,11 @@ pub struct Request {
     pub response_format: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reasoning_effort: Option<String>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
     pub metadata: BTreeMap<String, String>,
     /// Fields the hub has no place for, kept for round trips.
     #[serde(flatten)]
@@ -69,7 +79,11 @@ pub enum Message {
     Assistant {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         content: Option<TextContent>,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[serde(
+            default,
+            deserialize_with = "nullable",
+            skip_serializing_if = "Vec::is_empty"
+        )]
         tool_calls: Vec<ToolCall>,
         /// Not in every server's schema; sent only when asked for.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -198,7 +212,7 @@ pub struct Response {
     pub created: Option<u64>,
     #[serde(default)]
     pub model: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable")]
     pub choices: Vec<Choice>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage: Option<WireUsage>,
@@ -206,7 +220,7 @@ pub struct Response {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Choice {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable")]
     pub index: u32,
     pub message: ReplyMessage,
     #[serde(default)]
@@ -219,7 +233,11 @@ pub struct ReplyMessage {
     pub role: Option<String>,
     #[serde(default)]
     pub content: Option<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Vec::is_empty"
+    )]
     pub tool_calls: Vec<ToolCall>,
     /// Local servers name the reasoning field `reasoning_content`; some
     /// others name it `reasoning`. Both are read.
@@ -229,7 +247,11 @@ pub struct ReplyMessage {
     pub reasoning: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refusal: Option<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Vec::is_empty"
+    )]
     pub annotations: Vec<Value>,
 }
 
@@ -272,7 +294,7 @@ pub struct Chunk {
     pub id: Option<String>,
     #[serde(default)]
     pub model: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable")]
     pub choices: Vec<ChunkChoice>,
     #[serde(default)]
     pub usage: Option<WireUsage>,
@@ -280,9 +302,9 @@ pub struct Chunk {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ChunkChoice {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable")]
     pub index: u32,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable")]
     pub delta: ChunkDelta,
     #[serde(default)]
     pub finish_reason: Option<String>,
@@ -298,9 +320,9 @@ pub struct ChunkDelta {
     pub reasoning: Option<String>,
     #[serde(default)]
     pub refusal: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable")]
     pub tool_calls: Vec<ToolCallDelta>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable")]
     pub annotations: Vec<Value>,
 }
 
@@ -323,7 +345,7 @@ pub struct FunctionDelta {
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct ErrorBody {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable")]
     pub message: String,
     #[serde(rename = "type", default)]
     pub kind: Option<String>,

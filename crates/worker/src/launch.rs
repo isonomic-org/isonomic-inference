@@ -6,7 +6,7 @@
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
-use isonomic_inference_core::timeout;
+use isonomic_inference_core::{timeout, Reservation};
 use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
 use tokio::process::Child;
 
@@ -24,6 +24,8 @@ pub(crate) struct Launch {
     pub pid: u32,
     pub endpoint: Endpoint,
     pub guardian: Guardian,
+    /// The memory admitted for this launch, held until it is healthy or ends.
+    pub reservation: Option<Reservation>,
 }
 
 impl Launch {
@@ -35,7 +37,10 @@ impl Launch {
 
 /// Start the worker: a loopback address and a secret chosen for this launch,
 /// an environment built from the allow-list, its own process group.
-pub(crate) fn launch(shared: &Arc<Shared>) -> Result<Launch, WorkerError> {
+pub(crate) fn launch(
+    shared: &Arc<Shared>,
+    reservation: Reservation,
+) -> Result<Launch, WorkerError> {
     let spec = &shared.spec;
     spec.validate()?;
     let addr = process::alloc_loopback_addr(spec.port)?;
@@ -68,6 +73,7 @@ pub(crate) fn launch(shared: &Arc<Shared>) -> Result<Launch, WorkerError> {
         pid,
         endpoint: Endpoint { addr, api_key },
         guardian: spawned.guardian,
+        reservation: Some(reservation),
     })
 }
 
@@ -79,12 +85,13 @@ pub(crate) async fn probe(shared: &Shared, endpoint: &Endpoint) -> bool {
         .unwrap_or(false)
 }
 
-/// Ask the memory gate whether the model may be loaded now.
-pub(crate) async fn admit(shared: &Shared) -> Result<(), WorkerError> {
+/// Ask the memory gate whether the model may be loaded now, and hold what
+/// it admitted until the launch is healthy or ends.
+pub(crate) async fn admit(shared: &Shared) -> Result<Reservation, WorkerError> {
     let model_bytes = tokio::fs::metadata(&shared.spec.model_path).await?.len();
     shared
         .gate
-        .admit(model_bytes)
+        .reserve(model_bytes)
         .map_err(WorkerError::RamDenied)
 }
 
