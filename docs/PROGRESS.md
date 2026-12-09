@@ -68,9 +68,13 @@ criteria, Files in scope and Out of scope.
   stream encoder runs in linear time (`tests/usage_totals.rs`,
   `tests/stream_cost.rs`).
 
-- Status docs: `docs/status.md` holds the entries after #29; older ones
-  are in `docs/status-archive.md` (split on 8 Dec to stay under the size
-  limit). The ignored repros wait on the test clock only
+- Model download (8 Dec): one plain file name inside the models
+  directory, a size limit from the spec, one download per file in a
+  process, and no `.part` left after a failure (#71 fixed).
+
+- Status docs: `docs/status.md` holds the entries from 6 Dec on; older
+  ones are in `docs/status-archive.md` (moved on 8 Dec to stay under the
+  size limit). The ignored repros wait on the test clock only
   (`advance_while_waiting` in the testkit); none depends on real time.
 
 ## Next issues
@@ -79,7 +83,8 @@ Bugs first, in this order:
 
 1. #69: a stream error or a cut-off stream ends as a normal reply (ignored
    tests in `crates/provider/tests/stress.rs`).
-2. The other defects found on 8 December (#68, #70 to #80), and the
+2. The other defects found on 8 December (#68, #70, #72 to #80; #71 is
+   fixed), and the
    catalogue entries #56 to #59.
 
 Then:
