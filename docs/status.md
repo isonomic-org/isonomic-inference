@@ -6,6 +6,26 @@ log capture fix of 8 December, are in
 [status-archive-2.md](status-archive-2.md); earlier ones are in
 [status-archive.md](status-archive.md).
 
+## 2026-12-09 · Start probes back off from 100 ms (F9)
+
+Fixes #109.
+
+- While a worker starts, its first probe runs at once and each failed
+  probe is followed by a wait of 100 ms, then 200 ms, 400 ms and so on up
+  to the start interval, 5 s by default. Before, every wait was 5 s, so a
+  model that loads in under a second was reported ready up to 5 s late.
+  The schedule is in `docs/spec.md`.
+- `WorkerSpec::first_probe_interval` (100 ms) is the first wait;
+  `probe_interval` is now the longest one. The steady-state probe (30 s)
+  and the start timeout (120 s) are unchanged; the first probe at or past
+  the deadline still ends the start.
+- `cargo xtask smoke` keeps its 250 ms ceiling, so its measured load time
+  stays within a quarter second.
+- Tests: `crates/worker/tests/readiness.rs` (a worker healthy after
+  300 ms is reported healthy at 300 ms; the waits double to 5 s and a start
+  that never becomes healthy fails with the timeout) on `ManualClock`. The
+  first fails without the change.
+
 ## 2026-12-09 · A start whose port was taken goes on on a new port (F22)
 
 Fixes #104.

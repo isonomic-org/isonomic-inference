@@ -157,6 +157,8 @@ fn supervisor(
     config.mode = mode;
     config.idle_unload = None;
     config.start_timeout = options.start_timeout;
+    // Start probes back off from 100 ms; a 250 ms ceiling keeps the
+    // measured load time within a quarter second of the true one.
     config.probe_interval = Duration::from_millis(250);
     config.extra_args = extra.iter().map(|s| s.to_string()).collect();
     LlamaSupervisor::new(config, Arc::new(FixedGate::unlimited()))
