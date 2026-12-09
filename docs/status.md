@@ -27,7 +27,10 @@ Fixes #56 and #58; part of #59.
   `ReasoningPolicy::AlwaysOff`) is refused before the server starts, with
   `GatewayError::Unavailable` naming the model and saying to ask with
   reasoning on. Before, it reasoned until the token limit and the reply had
-  no text. Requests with reasoning on or unset are served as before. Tests
+  no text. Requests with reasoning on or unset are served as before (unset
+  still sends nothing and keeps the launch default); the model reasons
+  either way, so a small token limit can still be used up before the
+  answer. Tests
   in `crates/provider/tests/always_reasons.rs`. Neither frozen file
   changes.
 - **Still open in #59:** the engine has to pass the catalogue's

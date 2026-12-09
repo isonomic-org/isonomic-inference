@@ -144,10 +144,12 @@ serving both takes two instances.
     keeps the launch default. `ReasoningPolicy::AlwaysOff` keeps reasoning
     off for every request; it is the default on Intel Macs. For a model
     marked `always_reasons` (`LocalLlama::with_always_reasons`), a request
-    that would go out with reasoning off is refused before the server
-    starts (`GatewayError::Unavailable`, naming the model and saying to ask
-    with reasoning on), instead of reasoning until the token limit and
-    answering with no text;
+    whose choice resolves to off is refused before the server starts
+    (`GatewayError::Unavailable`, naming the model and saying to ask with
+    reasoning on), instead of reasoning until the token limit and answering
+    with no text. An unset choice still keeps the launch default and is
+    served; the model reasons either way, so the token limit has to leave
+    room for the answer after the reasoning;
   - embeddings;
   - model listing with the capability of the server instance;
   - health from the worker's state;

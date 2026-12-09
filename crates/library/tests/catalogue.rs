@@ -63,6 +63,17 @@ fn always_reasons_is_read_and_defaults_to_false() {
         .collect();
     assert_eq!(marked, ["deepseek-r1-0528-qwen3-8b-q4-k-m"]);
     assert!(!catalogue.default_chat().always_reasons);
+
+    // Written only when true, and read back unchanged.
+    for entry in [
+        catalogue.default_chat(),
+        catalogue.get(&ModelRef::new(marked[0])).unwrap(),
+    ] {
+        let json = serde_json::to_value(entry).unwrap();
+        assert_eq!(json.get("always_reasons").is_some(), entry.always_reasons);
+        let back: ModelEntry = serde_json::from_value(json).unwrap();
+        assert_eq!(&back, entry);
+    }
 }
 
 #[test]
