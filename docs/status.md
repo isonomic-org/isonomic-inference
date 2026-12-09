@@ -1,9 +1,33 @@
 # Isonomic Inference: status
 
 What is actually built, newest first, with every deviation and deferral.
-The spec is [spec.md](spec.md). Entries from 6 December 2026 up to the
-P0 lifecycle fixes are in [status-archive-2.md](status-archive-2.md);
-older ones are in [status-archive.md](status-archive.md).
+The spec is [spec.md](spec.md). Older entries, from 6 December 2026 to the
+log capture fix of 8 December, are in
+[status-archive-2.md](status-archive-2.md); earlier ones are in
+[status-archive.md](status-archive.md).
+
+## 2026-12-09 · A start whose port was taken goes on on a new port (F22)
+
+Fixes #104.
+
+- The supervisor picks a free loopback port, releases it, and hands it to
+  the worker, so another process can take it in between. A launch that
+  exits while starting is now checked: if binding its port fails because
+  it is in use, another process holds it, and the start is launched again
+  on a new port (`retry_on_taken_port` in
+  `crates/worker/src/actor/upkeep.rs`, `port_taken` in `process.rs`).
+- At most `MAX_PORT_RETRIES` (3) such relaunches per start; then the start
+  fails as before (`StartFailed`, or a crash for a restart). They are not
+  counted as crashes or restarts, and the memory admitted for the start
+  stays held for the new launch. A timed-out start, and a configuration
+  with a fixed port (`port: Some`), are not retried.
+- Tests: `crates/worker/tests/port.rs`. A stand-in records its address;
+  the test takes that port and lets the launch exit, then checks that the
+  next launch gets a new port and that a start gives up after three. Both
+  fail without the change; 100 runs in a row passed with all cores busy.
+- Still not covered: a process that takes the port and answers while the
+  worker is alive and has not yet failed to bind. Passing the listening
+  socket to the worker would close that, and stays out of scope.
 
 ## 2026-12-09 · Catalogue: entries that cannot answer left out; always-reasoning models
 
@@ -266,73 +290,3 @@ Fixes #68.
   sharing a gate with room for one, and a stopped start giving its memory
   back.
 - `gate.rs` became `gate/mod.rs` plus `gate/reserving.rs`.
-## 2026-12-08 · Log capture reads every line to the end
-
-Fixes #65.
-
-- The worker's stdout and stderr are read as bytes
-  (`read_log_line` in `crates/worker/src/launch.rs`). A line that is not
-  UTF-8 is decoded lossily, a trailing `\r` is dropped, and a line longer
-  than 4 KiB (`MAX_LOG_LINE`) is cut, the rest of it read and dropped.
-  Reading goes on to the end of the stream (or a read error), so the pipe
-  stays open and the worker is not ended by SIGPIPE.
-- `a_log_line_that_is_not_utf8_does_not_end_log_capture` in
-  `crates/llama/tests/races.rs` is no longer ignored; unit tests cover
-  lossy decoding, the last line without an ending, and the cut.
-
-## 2026-12-08 · One task owns each worker: P0 lifecycle fixes
-
-Fixes #84 (F1), #86 (F3), #85 (F2), #61, #62, #63, #64, #66, #67 and #83.
-
-- **One owner.** `crates/worker/src/actor/` replaces `tasks.rs`, the
-  control lock, the generation counter and the stopping flag. One task per
-  supervisor, started on first use, owns the process and handles each
-  event in turn: a command (start, stop, a caller that gave up), the
-  process's exit, the start probe, the backoff or stop-grace timer, the
-  steady probe and the idle check. Callers send a command and wait for
-  the answer.
-- **Starts join.** A request during a first start or a crash backoff waits
-  for that launch: one process, one gate check (#84). A request during a
-  stop waits and gets the next start (#64).
-- **Stops pre-empt.** A stop ends a start or restart under way; its
-  callers get the new `WorkerError::Stopped` (#86). A stop asked while the
-  memory gate is consulted ends the start before anything launches (#62);
-  a start asked after that stop gets a launch and a gate check of its own.
-  A stop during a backoff, or during the restart's gate check, cancels
-  the restart (#63). Overlapping stops all
-  return once the worker is gone (#83). A deliberate exit is never taken
-  for a crash.
-- **Cancel-safe start.** A caller that gives up on `ensure_running` only
-  ends its own wait; a first start no caller waits for any more is ended,
-  so the state returns to `Stopped` and a later stop returns (#61).
-- **New state `Stopping`** (string `stopping`), published while a stop or
-  an idle unload ends the worker. The local provider reports it as
-  `Stopped`. `pid` and `endpoint` read a watch channel and never wait.
-- **Activity guard (#85).** `WorkerSupervisor::activity()` returns an
-  `ActivityGuard`; idle unload never stops the worker while one is alive,
-  and dropping the last restarts the idle timer. The idle check says
-  `Stopping` before it looks at the guard count a last time, so a request
-  that starts at that moment is either seen or waits for the next start.
-  `LocalLlama` takes the guard before its start and holds it for the whole
-  stream or embeddings call.
-- **Per-launch upkeep.** The steady probe's failure count starts at zero
-  for every launch (#66); nothing of an ended launch keeps running into
-  the next (#67).
-- **Behavior changes.** A start overtaken by a stop returns `Stopped`
-  instead of succeeding. While a start probe runs, the process's exit is
-  looked at only once the probe has failed, as before.
-- **Tests.** The ten ignored repros for these issues pass and lost their
-  `#[ignore]`. The #62 repro now expects `Stopped` and no launch. New:
-  `a_stop_during_a_crash_backoff_cancels_the_restart` (#63),
-  `a_start_asked_after_a_stop_at_the_gate_gets_one_launch`,
-  `a_steady_probe_failure_does_not_carry_over_to_the_restarted_worker`
-  (#66), and a sleeper count at the end of the gate's refused-restart test
-  (#67); the last two fail on the code before this change. The lifecycle,
-  stress, race and gate tests passed 25 runs in a row.
-- Not done: #68 (two starts admitted against the same free memory) needs a
-  change to `RamGate` and stays open. `reset` clears the breaker window
-  after its stop returns, so a start that lands in between still counts
-  the old restarts; and a supervisor whose runtime has ended answers every
-  later start with `Stopped`. No shared contract changed:
-  `ServiceState` and `WorkerError` are this repo's own; the frozen
-  provider trait and chat types are untouched.

@@ -56,6 +56,8 @@ criteria, Files in scope and Out of scope.
   (`DeadPort`); the suite is deterministic again.
   `ManualClock::sleeping_for` (#101, 9 Dec) lets a test wait for one
   particular sleep, such as the wait between start probes.
+- F22 (9 Dec): a start whose port another process took is launched again
+  on a new port, at most three times, without counting a crash.
 
 - **P0 lifecycle defects fixed** (8 Dec): F1 (#84), F2 (#85) and F3 (#86),
   with #61 to #64, #66, #67 and #83. One task per supervisor now owns the

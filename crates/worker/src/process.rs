@@ -165,15 +165,26 @@ pub(crate) fn alloc_loopback_addr(port: Option<u16>) -> std::io::Result<SocketAd
     match port {
         Some(p) => Ok(SocketAddr::new(ip, p)),
         None => {
-            // Bind port 0, record what the OS gave us. (Small race window
-            // between drop and the worker binding it: accepted; the worker
-            // fails fast and the crash path picks a new port.)
+            // Bind port 0, record what the OS gave us. Another process can
+            // take the port before the worker binds it; the worker then
+            // exits, and the start is retried on a new port
+            // (`retry_on_taken_port`).
             let listener = std::net::TcpListener::bind((ip, 0))?;
             let addr = listener.local_addr()?;
             drop(listener);
             Ok(addr)
         }
     }
+}
+
+/// Whether another process holds `addr`: binding it fails because it is in
+/// use. Asked once this launch's worker is gone, so the worker cannot be
+/// the holder.
+pub(crate) fn port_taken(addr: SocketAddr) -> bool {
+    matches!(
+        std::net::TcpListener::bind(addr),
+        Err(err) if err.kind() == std::io::ErrorKind::AddrInUse
+    )
 }
 
 /// A fresh random secret: 32 bytes from the operating system, as hex.
