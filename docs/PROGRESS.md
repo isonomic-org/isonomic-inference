@@ -62,6 +62,9 @@ criteria, Files in scope and Out of scope.
 - F20 (9 Dec): off Unix a worker start is refused with a typed error.
 - F22 (9 Dec): a start whose port another process took is launched again
   on a new port, at most three times, without counting a crash.
+- F8 (9 Dec): launch tuning is `LlamaConfig::tuning` (GPU layers, threads,
+  batch size, memory locking); the server's fetch and remote-reach
+  arguments are reserved, checked against build b12387.
 - F10 (9 Dec, #87): embeddings go out in batches, are read straight into
   `f32` vectors (anything else is a protocol error), a refused input is
   named by its index, and `LlamaConfig::pooling` sets the pooling.
@@ -90,7 +93,7 @@ criteria, Files in scope and Out of scope.
   (`crates/protocol/tests/wire_tolerance*.rs`).
 
 - Status docs: `docs/status.md` holds the newest entries; older ones are
-  in `docs/status-archive-2.md` (6 to 9 Dec) and `docs/status-archive.md`
+  in `docs/status-archive-2.md` (6 to 8 Dec) and `docs/status-archive.md`
   (before that), moved to stay under the size limit. The ignored repros wait on the test clock only
   (`advance_while_waiting` in the testkit); none depends on real time.
 
