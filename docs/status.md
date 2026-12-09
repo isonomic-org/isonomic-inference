@@ -1,10 +1,10 @@
 # Isonomic Inference: status
 
 What is actually built, newest first, with every deviation and deferral.
-The spec is [spec.md](spec.md). Older entries are in
-[status-archive-3.md](status-archive-3.md) (9 December 2026),
-[status-archive-2.md](status-archive-2.md) (6 to 8 December) and
-[status-archive.md](status-archive.md) (before that).
+The spec is [spec.md](spec.md). Older entries of 9 December 2026 are in
+[status-archive-3.md](status-archive-3.md), those from 6 to 8 December in
+[status-archive-2.md](status-archive-2.md), and earlier ones in
+[status-archive.md](status-archive.md).
 
 ## 2026-12-09 · Keep a model loaded longer, or unload it now (F19)
 
@@ -45,8 +45,9 @@ Fixes #120.
   activity, and the last time to first chunk (`crates/worker/src/metrics.rs`).
 - Reasons: created, lazy start, ready, crash, hung (killed after two
   failed steady probes), idle, stop (also every caller giving up on a
-  start), gate, start failed, breaker. `subscribe_changes()` streams each
-  state with its reason; `subscribe()` is unchanged.
+  start), gate, start failed (also a restart that timed out), breaker.
+  `subscribe_changes()` streams each state with its reason; `subscribe()`
+  is unchanged.
 - Every log line, the worker's and the supervisor's own, is cut at
   `MAX_LOG_LINE` (4096 bytes) at a character boundary. Before, only the
   worker's output was cut, and its `[stderr] ` prefix came on top.
@@ -55,9 +56,110 @@ Fixes #120.
   the supervisor's clock (`now()`). Only the last request's time is kept;
   the engine reads it from the snapshot. Nothing is exported.
 - Tests: `crates/worker/tests/metrics.rs` (the snapshot across a start, a
-  crash and an idle unload; the gate, hung and stop reasons; long log
-  lines) and `crates/provider/tests/first_chunk.rs`, on `ManualClock`.
+  crash and an idle unload; the gate, hung and stop reasons; a restart
+  that times out; long log lines) and `crates/provider/tests/first_chunk.rs`, on `ManualClock`.
   100 runs in a row passed with all cores busy.
+
+## 2026-12-09 · Error lines in every format; errors without a message
+
+Fixes #124.
+
+- An `error: ...` line now ends a messages or responses stream with
+  `Delta::Error` carrying the server's message, as in chat: for
+  `{"error": {...}}`, the error object itself, and plain text. The
+  messages format's own `event: error` is read as before.
+- An `error:` line keeps the event name `error` even if an `event:` line
+  follows it in the same event.
+- An error whose message is empty (`{"code":500}`, `42`, `{"error":null}`)
+  carries the text the server sent instead.
+- Tests: `crates/protocol/tests/error_lines.rs`; four of its five tests
+  fail without the change.
+
+## 2026-12-09 · A crash line says how the worker ended
+
+Fixes #128.
+
+- The log line of an unexpected exit carries the process's exit status
+  again, as before the lifecycle rewrite: `<name> exited unexpectedly
+  (exit status: 1)`, or `(signal: 9 (SIGKILL))`. When the status cannot be
+  read, the line ends after `unexpectedly`.
+- Tests: the breaker test in `crates/llama/tests/lifecycle.rs` and the
+  gate test in `crates/worker/tests/gate.rs` check the exact form; both
+  fail without the change.
+
+## 2026-12-09 · One download per file across processes
+
+Fixes #106.
+
+- `lock_file` (`crates/library/src/lock.rs`) now also takes an advisory
+  lock from the operating system on `<file>.lock` next to the model
+  (`std::fs::File::lock`, on a blocking thread, after the lock within the
+  process), and holds it while the file is checked, fetched and renamed
+  into place. Two processes that share a models directory now download a
+  file once: the later one waits, then finds the verified file. The
+  operating system lets go of the lock when its holder exits, even when it
+  is killed.
+- While the lock is held, part files of that model
+  (`<file>.<pid>-<n>.part`) are left over from a download that was killed,
+  and are removed (`remove_stale_parts` in `part_file.rs`).
+- The lock file stays next to the model: removing it while another process
+  waits on it would let two holders in.
+- The workspace's minimum Rust version is now 1.89 (for `File::lock`).
+- The lock is let go explicitly when the guard is dropped, not only when
+  the file is closed.
+- Tests: `crates/library/tests/download_processes.rs` (another opener of
+  the lock file stands in for another process, since the lock belongs to an
+  open file) and unit tests in `lock.rs` and `part_file.rs`. The lock test
+  fails without the change.
+- Where no lock file can be made or locked (a read-only models directory,
+  a file system without locks), only the lock within the process is taken,
+  as before, and part files are left alone, since another process may be
+  writing one. The wait for another process runs on a thread of its own:
+  a caller that gives up stops waiting, the process keeps its place in the
+  queue until the other process lets go (at most one waiting thread per
+  file), and a runtime that shuts down does not wait for it. A lock file
+  that exists but cannot be written is opened to read; a lock works on
+  either. A file name ending in `.lock` is refused, like one ending in
+  `.part`.
+- On a case-insensitive file system, `M.gguf` and `m.gguf` share one lock
+  file, so the lock across processes also orders those two calls. Still
+  open: on Windows an open part file may stay; on a shared directory whose
+  locks are local to one machine (some network mounts), two machines are
+  not ordered, and a stale-part sweep on one could remove the other's part
+  file, whose download then fails at its rename.
+
+## 2026-12-09 · Server build checked before a start (F11)
+
+Fixes #115.
+
+- **Tested build: b12387**, in one constant, `isonomic_llama::TESTED_BUILD`.
+- `LlamaConfig::minimum_build` (`None` by default: no check). When set,
+  the first start reads the binary's build from `--version` before it asks
+  the memory gate; a build below the minimum fails the start with
+  `WorkerError::BuildTooOld { found, minimum }`, and output without a build
+  number, a binary that cannot run or one that does not answer within
+  `version_timeout` (10 s, on the supervisor's clock) with
+  `WorkerError::BuildUnreadable`. Nothing is admitted or launched then. A
+  passed check is not repeated for the same supervisor; a failed one is,
+  at the next start. Restarts go through the same check.
+- The version run is started like a worker (and refused like one where
+  there is no guardian): the allow-listed environment
+  only (no secret), no input, its own process group with a guardian; its
+  group is killed after a time-out, and what it leaves behind after it
+  exits. `isonomic_worker::run_once` does this, called from a new
+  `WorkerSpec::preflight` hook that runs before the gate on every start and
+  restart.
+- Both version formats are read: `version: <release> (build <n>, commit
+  <hash>)` (current builds, on stderr) and `version: <n> (<hash>)` (older
+  ones). A build made without its source history reports build 0, read as
+  unreadable, and a shallow clone a low number such as 1; leave
+  `minimum_build` unset for such a build.
+- While the check runs, a `stop` waits for it (at most `version_timeout`).
+- `server_build(&config, &clock)` reads the build on its own;
+  `cargo xtask smoke` reports it next to the tested build.
+- Tests: `crates/llama/tests/build_check.rs` with stand-ins (new enough,
+  too old, an older format, garbage, no output, a hang killed on the
+  clock, checked once), stressed 100 times under full CPU load.
 
 ## 2026-12-09 · No worker starts where there is no guardian (F20)
 
@@ -192,135 +294,3 @@ Fixes #110.
 - `docs/spec.md` now says precisely when the start timeout ends a start:
   it is checked after each failed start probe, so the first probe at or
   past 120 s ends it.
-
-## 2026-12-09 · Embeddings in batches, read as numbers (F10)
-
-Fixes #87.
-
-- `LocalLlama::embeddings` sends its inputs in requests of at most
-  `DEFAULT_EMBEDDING_BATCH` (32), or the count given to
-  `with_embedding_batch` (at least one), one after another, and returns
-  the vectors as one list in input order (`crates/provider/src/local/embed.rs`).
-  The activity guard is held for the whole call, so the worker is not
-  unloaded between batches, and each batch restarts the idle timer.
-- Each reply is read straight into `f32` vectors, placed by the item's
-  `index` (in order when it has none). A value that is not a number, out of
-  `f32` range, a missing or empty vector, a reply with the wrong number of
-  vectors, and vectors of different lengths (within a batch or across
-  batches) are a `GatewayError::Protocol`. Before, a non-number became
-  `0.0` and the reply was held as a JSON tree.
-- A batch the server refuses (status 413, or 400 or 500 with a reason
-  about size, such as the server's "input is too large to process") is sent
-  again one input at a time. The first input it refuses is named by its
-  index in the request, with the server's reason, as
-  `GatewayError::Unavailable`; if it accepts each one alone, their vectors
-  are the batch's. A typed variant for a refused input needs a
-  `GatewayError` change, which is a shared contract (F6). Any other 400 or
-  500 and every other failure keep their HTTP error.
-- Each batch asks the supervisor for the running endpoint, so batches after
-  a restart between two of them go to the new launch; a batch in flight
-  when the worker dies fails the call. A stop between two batches does not
-  end the call: the next batch starts the worker again.
-- An empty input list returns no vectors without starting the server.
-- `LlamaConfig::pooling` (`Pooling::Mean`, `Cls`, `Last`; unset keeps the
-  model's own) adds `--pooling` to embedding launches; `--pooling` is now
-  reserved in `extra_args`. `cargo xtask smoke` sets mean pooling through
-  it when it reuses the chat model for embeddings.
-- The fake server answers one vector per input (`fake_embedding`), last
-  input first with each index, refuses an input over
-  `FAKE_EMBED_INPUT_LIMIT` bytes, and can hold every embeddings request
-  after the next one. Tests: `crates/provider/tests/embeddings.rs`, unit tests in
-  `embed.rs` and `crates/llama/src/config.rs`; the repro
-  `a_malformed_embedding_is_an_error` in `tests/stress.rs` now runs. The
-  test of the worker staying loaded passed 100 runs with all cores busy.
-- Not done: splitting batches by estimated tokens against the context
-  window; the count is the only limit.
-
-## 2026-12-09 · Start probes back off from 100 ms (F9)
-
-Fixes #109.
-
-- While a worker starts, its first probe runs at once and each failed
-  probe is followed by a wait of 100 ms, then 200 ms, 400 ms and so on up
-  to the start interval, 5 s by default. Before, every wait was 5 s, so a
-  model that loads in under a second was reported ready up to 5 s late.
-  The schedule is in `docs/spec.md`.
-- `WorkerSpec::first_probe_interval` (100 ms) is the first wait;
-  `probe_interval` is now the longest one. The steady-state probe (30 s)
-  and the start timeout (120 s) are unchanged; the first probe at or past
-  the deadline still ends the start.
-- `cargo xtask smoke` keeps its 250 ms ceiling, so its measured load time
-  stays within a quarter second.
-- Tests: `crates/worker/tests/readiness.rs` (a worker healthy after
-  300 ms is reported healthy at 300 ms; the waits double to 5 s and a start
-  that never becomes healthy fails with the timeout) on `ManualClock`. The
-  first fails without the change.
-
-## 2026-12-09 · A start whose port was taken goes on on a new port (F22)
-
-Fixes #104.
-
-- The supervisor picks a free loopback port, releases it, and hands it to
-  the worker, so another process can take it in between. A launch that
-  exits while starting is now checked: if something still accepts a
-  connection on its port once the worker is reaped, another process listens
-  there, and the start is launched again on a new port
-  (`retry_on_taken_port` in `crates/worker/src/actor/upkeep.rs`,
-  `port_taken` in `process.rs`). Binding the port would not tell: on Linux
-  the worker's own closed probe connections can keep a bind refused for a
-  minute after it exits.
-- At most `MAX_PORT_RETRIES` (3) such relaunches per start; then the start
-  fails as before (`StartFailed`, or a crash for a restart). They are not
-  counted as crashes or restarts, and the memory admitted for the start
-  stays held for the new launch. Each relaunch gets its own start
-  timeout. A timed-out start, and a configuration with a fixed port
-  (`port: Some`), are not retried. Giving up is logged.
-- A launch that ends now gives its memory back before the stop or the
-  failure is answered, so a caller that sees the stop also sees the
-  memory free (a race the gate test showed under load).
-- Tests: `crates/worker/tests/port.rs`. A stand-in records its address;
-  the test takes that port and lets the launch exit, then checks that the
-  next launch gets a new port, that a start gives up after three, and that
-  a crash restart whose port was taken counts one restart. The first two
-  fail without the change; 100 runs in a row passed with all cores busy.
-  A unit test in `process.rs` shows that a port whose listener closed its
-  last connection first does not count as taken.
-- Still not covered: a process that takes the port and answers while the
-  worker is alive and has not yet failed to bind. Passing the listening
-  socket to the worker would close that, and stays out of scope.
-
-## 2026-12-09 · Catalogue: entries that cannot answer left out; always-reasoning models
-
-Fixes #56 and #58; part of #59.
-
-- **Left out until a chat template override exists:**
-  `olmo-3-7b-instruct-q4-k-m` and `olmo-3.1-32b-instruct-q4-k-m` (their
-  built-in template fails to parse with `--jinja` when a request has no
-  tools: the 7B never loads, the 32B answers every chat request 400), and
-  `magistral-small-2509-q4-k-m` (its file's template is only the name
-  `mistral-v7-tekken`, so the prompt is that text and the replies are
-  unrelated to the conversation). The catalogue now has 27 chat models and
-  6 embedding models. A test keeps the three out.
-- **Catalogue rule** (`docs/spec.md`): an entry joins once its file has
-  loaded on the bundled server and answered.
-- **`always_reasons`** (optional row field, default false) on `ModelEntry`:
-  the model reasons before every answer and ignores the switch that turns
-  reasoning off. Set on `deepseek-r1-0528-qwen3-8b-q4-k-m`, whose `about`
-  now says so.
-- **`LocalLlama::with_always_reasons`**: for such a model, a chat request
-  that would go out with reasoning off (asked by the request, or forced by
-  `ReasoningPolicy::AlwaysOff`) is refused before the server starts, with
-  `GatewayError::Unavailable` naming the model and saying to ask with
-  reasoning on. Before, it reasoned until the token limit and the reply had
-  no text. Requests with reasoning on or unset are served as before (unset
-  still sends nothing and keeps the launch default); the model reasons
-  either way, so a small token limit can still be used up before the
-  answer. Tests
-  in `crates/provider/tests/always_reasons.rs`. Neither frozen file
-  changes.
-- **Still open in #59:** the engine has to pass the catalogue's
-  `always_reasons` to `with_always_reasons` when it builds the provider,
-  and decide how its own reasoning-off requests use such a model (on an
-  Intel Mac, where reasoning is always off, the model is refused every
-  time). A way to stop this model's reasoning that it honours is not found.
-- `cargo xtask models` notes an always-reasoning entry.

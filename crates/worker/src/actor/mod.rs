@@ -341,13 +341,16 @@ impl Actor {
         let Some(mut launch) = self.launch.take() else {
             return;
         };
+        // How the process ended, for the log and the metrics: reaped by
+        // now, so this only reads the status already collected.
+        let status = launch.child.try_wait().ok().flatten();
         process::reap_group(&mut launch.guardian, launch.pid);
-        if let Ok(Some(status)) = launch.child.try_wait() {
+        if status.is_some() {
             self.shared
                 .recorded
                 .lock()
                 .expect("recorded lock")
-                .last_exit = Some(status);
+                .last_exit = status;
         }
         let _ =
             self.shared
@@ -368,7 +371,7 @@ impl Actor {
                 let err = self.start_error.take().unwrap_or(WorkerError::StartFailed);
                 self.fail_start(err);
             }
-            Phase::Healthy | Phase::Starting { restart: true } => self.crashed(),
+            Phase::Healthy | Phase::Starting { restart: true } => self.crashed(status),
             Phase::Idle | Phase::Backoff | Phase::Degraded => {}
         }
     }
@@ -459,10 +462,14 @@ impl Actor {
         }
     }
 
+    /// Publish a state and its reason. Publishing the same pair again, as
+    /// an idle unload does on its way to the stop, wakes nobody.
     fn publish(&self, state: ServiceState, reason: StateReason) {
-        self.shared
-            .change_tx
-            .send_replace(StateChange { state, reason });
+        let change = StateChange { state, reason };
+        if *self.shared.change_tx.borrow() == change {
+            return;
+        }
+        self.shared.change_tx.send_replace(change);
         self.shared.state_tx.send_replace(state);
     }
 }

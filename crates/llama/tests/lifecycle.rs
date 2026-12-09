@@ -194,6 +194,12 @@ async fn breaker_trips_to_degraded_with_logs_after_repeated_crashes() {
     let logs = sup.last_logs();
     assert!(!logs.is_empty() && logs.len() <= LOG_RING_CAPACITY);
     assert!(logs.iter().any(|l| l.contains("circuit breaker tripped")));
+    // Each crash line says how the worker ended.
+    assert!(
+        logs.iter()
+            .any(|l| l.contains("exited unexpectedly (exit status: 1)")),
+        "{logs:?}"
+    );
     assert!(logs.iter().any(|l| l.contains("[stdout] starting")));
     assert!(matches!(
         sup.ensure_running().await.unwrap_err(),

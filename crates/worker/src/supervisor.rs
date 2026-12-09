@@ -169,7 +169,10 @@ impl WorkerSupervisor {
         self.shared.state_rx.clone()
     }
 
-    /// Subscribe to state transitions with the reason for each.
+    /// Subscribe to state transitions with the reason for each. The change
+    /// is published just before [`state`](Self::state) moves, so a caller
+    /// woken here may briefly read the previous state there; the change
+    /// itself and [`metrics`](Self::metrics) agree.
     pub fn subscribe_changes(&self) -> watch::Receiver<StateChange> {
         self.shared.change_tx.subscribe()
     }

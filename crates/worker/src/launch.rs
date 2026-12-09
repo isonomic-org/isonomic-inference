@@ -86,9 +86,14 @@ pub(crate) async fn probe(shared: &Shared, endpoint: &Endpoint) -> bool {
         .unwrap_or(false)
 }
 
-/// Ask the memory gate whether the model may be loaded now, and hold what
-/// it admitted until the launch is healthy or ends.
+/// Check the binary (the spec's preflight), then ask the memory gate
+/// whether the model may be loaded now, and hold what it admitted until the
+/// launch is healthy or ends. A binary that fails its check never reaches
+/// the gate.
 pub(crate) async fn admit(shared: &Shared) -> Result<Reservation, WorkerError> {
+    if let Some(check) = &shared.spec.preflight {
+        check(Arc::clone(&shared.clock)).await?;
+    }
     let model_bytes = tokio::fs::metadata(&shared.spec.model_path).await?.len();
     shared.gate.reserve(model_bytes).map_err(|denial| {
         shared.recorded.lock().expect("recorded lock").last_refusal = Some(denial.clone());

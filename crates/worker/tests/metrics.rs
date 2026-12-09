@@ -40,8 +40,10 @@ impl HealthProbe for Switch {
         &'a self,
         _endpoint: &'a Endpoint,
     ) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>> {
-        self.asked.fetch_add(1, Ordering::SeqCst);
+        // The answer is fixed before the call is counted, so a test that
+        // sees the count knows what the probe answered.
         let healthy = self.healthy.load(Ordering::SeqCst);
+        self.asked.fetch_add(1, Ordering::SeqCst);
         Box::pin(async move { healthy })
     }
 }
@@ -52,6 +54,16 @@ fn supervisor(
     gate: Arc<dyn RamGate>,
     healthy: bool,
     idle: Option<Duration>,
+) -> (WorkerSupervisor, Switch) {
+    supervisor_with(dir, clock, gate, healthy, |spec| spec.idle_unload = idle)
+}
+
+fn supervisor_with(
+    dir: &Path,
+    clock: &Arc<ManualClock>,
+    gate: Arc<dyn RamGate>,
+    healthy: bool,
+    adjust: impl FnOnce(&mut WorkerSpec),
 ) -> (WorkerSupervisor, Switch) {
     let switch = Switch {
         healthy: Arc::new(AtomicBool::new(healthy)),
@@ -65,9 +77,9 @@ fn supervisor(
         |addr| vec!["--listen".into(), addr.to_string().into()],
         switch.clone(),
     );
-    spec.idle_unload = idle;
     spec.probe_timeout = PROBE_TIMEOUT;
     spec.steady_probe_interval = STEADY;
+    adjust(&mut spec);
     let sup = WorkerSupervisor::with_clock(spec, gate, clock.clone());
     (sup, switch)
 }
@@ -122,6 +134,8 @@ async fn the_snapshot_follows_a_start_a_crash_and_an_idle_unload() {
         }
     );
     switch.healthy.store(true, Ordering::SeqCst);
+    // Counted twice around the look at the probe timeout: a probe that
+    // ends between two looks leaves nothing waiting until the next wait.
     wait_until("the wait before the next probe", || {
         clock.sleepers() == 1 && clock.sleeping_for(PROBE_TIMEOUT) == 0 && clock.sleepers() == 1
     })
@@ -153,9 +167,8 @@ async fn the_snapshot_follows_a_start_a_crash_and_an_idle_unload() {
     assert_eq!(restarted.reason, StateReason::Ready);
     assert_eq!((restarted.launches, restarted.restarts), (2, 1));
     assert_eq!(restarted.last_load, Some(Duration::ZERO));
-    // Activity was 1 s ago, at the crash... or now, when the restart was
-    // healthy; nothing touched it since.
-    assert!(restarted.since_activity <= SECOND);
+    // Becoming healthy counts as activity.
+    assert_eq!(restarted.since_activity, Duration::ZERO);
 
     // Idle: unused for 10 s, then unloaded.
     sup.touch();
@@ -276,5 +289,40 @@ async fn log_lines_are_cut_at_the_fixed_length() {
     assert!(line.len() <= MAX_LOG_LINE, "{}", line.len());
     assert!(line.len() >= MAX_LOG_LINE - 1);
     assert!(logs.iter().all(|l| l.len() <= MAX_LOG_LINE));
+    sup.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restart_that_times_out_is_a_failed_start_not_a_crash() {
+    let dir = tempfile::tempdir().unwrap();
+    let clock = Arc::new(ManualClock::new());
+    let (sup, switch) = supervisor_with(
+        dir.path(),
+        &clock,
+        Arc::new(FixedGate::unlimited()),
+        true,
+        |spec| {
+            spec.idle_unload = None;
+            spec.start_timeout = Duration::from_secs(10);
+        },
+    );
+    let sup = Arc::new(sup);
+    sup.ensure_running().await.unwrap();
+    // It crashes, and its restart never answers.
+    switch.healthy.store(false, Ordering::SeqCst);
+    kill(sup.pid().await.unwrap(), "-KILL");
+    wait_until("the crash", || change(&sup).reason == StateReason::Crash).await;
+    pump_until("the restart to time out", &clock, SECOND, || {
+        change(&sup).reason == StateReason::StartFailed
+    })
+    .await;
+    let failed = sup.metrics();
+    assert_eq!(
+        (failed.state, failed.reason),
+        (ServiceState::Starting, StateReason::StartFailed)
+    );
+    assert_eq!((failed.launches, failed.restarts), (2, 1));
+    // Killed by the supervisor at the start deadline.
+    assert_eq!(failed.last_exit.and_then(|s| s.signal()), Some(9));
     sup.stop().await;
 }

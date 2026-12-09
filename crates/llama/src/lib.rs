@@ -11,6 +11,7 @@
 //! llama.cpp server: its command line, its health endpoint, its API key
 //! variable and its one-job-per-instance rule.
 
+mod build;
 mod config;
 mod reserved;
 mod tuning;
@@ -21,6 +22,7 @@ use std::sync::Arc;
 use isonomic_inference_core::{Clock, RamGate, SystemClock};
 use isonomic_worker::WorkerSupervisor;
 
+pub use build::{parse_build, server_build, DEFAULT_VERSION_TIMEOUT, TESTED_BUILD};
 pub use config::{
     ApiKeyMode, LlamaConfig, Pooling, Reasoning, ServerMode, API_KEY_ENV, DEFAULT_CONTEXT_SIZE,
     ENV_ALLOW_LIST, HEALTH_PATH, WORKER_NAME,

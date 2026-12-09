@@ -56,6 +56,11 @@ criteria, Files in scope and Out of scope.
   (`DeadPort`); the suite is deterministic again.
   `ManualClock::sleeping_for` (#101, 9 Dec) lets a test wait for one
   particular sleep, such as the wait between start probes.
+- Stream errors (9 Dec, #118, #124): an `error:` line ends a chat,
+  messages or responses stream with the server's message.
+- Model download (9 Dec): one download per file across processes that
+  share a models directory (`<file>.lock`); part files of a killed
+  download are removed.
 - F9 (9 Dec): start probes wait 100 ms, doubling to 5 s, so a model that
   loads fast is ready fast.
 - F12 (9 Dec): a worker healthy for ten minutes restarts after 1 s again.
@@ -72,6 +77,8 @@ criteria, Files in scope and Out of scope.
 - F10 (9 Dec, #87): embeddings go out in batches, are read straight into
   `f32` vectors (anything else is a protocol error), a refused input is
   named by its index, and `LlamaConfig::pooling` sets the pooling.
+- F11 (9 Dec, #115): `LlamaConfig::minimum_build` checks the server build
+  (`TESTED_BUILD` = 12387) before a start asks the gate.
 - F4 (9 Dec, #116): the local provider decodes its chat stream with the
   protocol crate's framing and chat decoder, under its limits; the
   provider's own line parser is gone.
@@ -100,9 +107,9 @@ criteria, Files in scope and Out of scope.
   (`crates/protocol/tests/wire_tolerance*.rs`).
 
 - Status docs: `docs/status.md` holds the newest entries; older ones are
-  in `docs/status-archive-3.md` (9 Dec), `docs/status-archive-2.md` (6 to 8
-  Dec) and `docs/status-archive.md` (before that), moved to stay under the
-  size limit. The ignored repros wait on the test clock only
+  in `docs/status-archive-3.md` (older ones of 9 Dec),
+  `docs/status-archive-2.md` (6 to 8 Dec) and `docs/status-archive.md`
+  (before that), moved to stay under the size limit. The ignored repros wait on the test clock only
   (`advance_while_waiting` in the testkit); none depends on real time.
 
 ## Next issues

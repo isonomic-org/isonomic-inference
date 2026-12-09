@@ -23,6 +23,8 @@ pub struct SseParser {
     limits: Limits,
     line: Vec<u8>,
     event: Option<String>,
+    /// The event being read came from an `error:` line: it stays `error`.
+    error_line: bool,
     data: String,
     has_data: bool,
     /// A carriage return ended the last chunk; a following `\n` belongs to it.
@@ -37,6 +39,7 @@ impl SseParser {
             limits,
             line: Vec::new(),
             event: None,
+            error_line: false,
             data: String::new(),
             has_data: false,
             after_cr: false,
@@ -112,12 +115,13 @@ impl SseParser {
         };
         match field {
             "data" => self.push_data(value)?,
-            "event" => self.event = Some(value.to_string()),
+            "event" if !self.error_line => self.event = Some(value.to_string()),
             // Not a standard field: a server that fails part-way may send
             // its error on a line of its own, `error: {...}`. It is read as
             // an event named `error` carrying that value.
             "error" => {
                 self.event = Some("error".to_string());
+                self.error_line = true;
                 self.push_data(value)?;
             }
             // `id` and `retry` concern reconnection, which the engine owns.
@@ -144,6 +148,7 @@ impl SseParser {
 
     fn dispatch(&mut self) -> Option<SseFrame> {
         let event = self.event.take();
+        self.error_line = false;
         if !self.has_data {
             return None;
         }
