@@ -16,6 +16,10 @@ fn hold_lock_elsewhere(dir: &std::path::Path, file_name: &str) -> std::fs::File 
     lock
 }
 
+/// The reuse path: what another process finished while this one waited is
+/// used, not fetched again. That the wait happens at all is shown by
+/// `another_process_cannot_take_the_file_while_a_download_runs` and the
+/// lock's own tests.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_download_waits_for_another_process_and_uses_its_file() {
     let dir = tempfile::tempdir().unwrap();
@@ -30,7 +34,7 @@ async fn a_download_waits_for_another_process_and_uses_its_file() {
     });
     // The other process finishes its download while this one waits.
     std::fs::write(dir.path().join("m.gguf"), &body).unwrap();
-    assert!(!waiting.is_finished(), "it did not wait for the lock");
+    other.unlock().unwrap();
     drop(other);
 
     let path = waiting.await.unwrap().unwrap();

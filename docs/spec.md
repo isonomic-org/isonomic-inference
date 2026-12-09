@@ -69,7 +69,9 @@ Types every other crate agrees on. No process, network or file-system code.
   across processes that share the models directory (an advisory lock on
   `<file>.lock`, which stays next to the model); the others wait and then
   reuse the verified file. Part files of that model left by a download
-  that was killed are removed while the lock is held.
+  that was killed are removed while the lock is held. Without a lock file
+  (read-only directory, no file locks), only one process is ordered; locks
+  that are local to one machine do not order machines sharing a directory.
 - Progress events: started, received, verifying, cached, done.
 
 ### worker

@@ -41,6 +41,9 @@ pub fn file_name_problem(name: &str) -> Option<&'static str> {
     if name.ends_with(PART_SUFFIX) {
         return Some("the file name ends with .part");
     }
+    if name.ends_with(crate::lock::LOCK_SUFFIX) {
+        return Some("the file name ends with .lock");
+    }
     if name.ends_with(['.', ' ']) {
         return Some("the file name ends with a dot or a space");
     }
@@ -102,6 +105,7 @@ mod tests {
             "model\n.gguf",
             ".hidden.gguf",
             "model.gguf.part",
+            "model.gguf.lock",
             "model.gguf.",
             "model.gguf ",
             "CON",

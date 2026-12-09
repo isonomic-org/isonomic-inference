@@ -24,12 +24,25 @@ Fixes #106.
 - The lock file stays next to the model: removing it while another process
   waits on it would let two holders in.
 - The workspace's minimum Rust version is now 1.89 (for `File::lock`).
+- The lock is let go explicitly when the guard is dropped, not only when
+  the file is closed.
 - Tests: `crates/library/tests/download_processes.rs` (another opener of
   the lock file stands in for another process, since the lock belongs to an
   open file) and unit tests in `lock.rs` and `part_file.rs`. The lock test
   fails without the change.
-- Still open from the earlier entry: the lock key is not case-folded on
-  case-insensitive file systems; on Windows an open part file may stay.
+- Where no lock file can be made or locked (a read-only models directory,
+  a file system without locks), only the lock within the process is taken,
+  as before. The wait for another process cannot be interrupted: a caller
+  that gives up stops waiting, but the process keeps its place in the
+  queue until the other process lets go, so at most one thread per file
+  waits. A file name ending in `.lock` is refused, like one ending in
+  `.part`.
+- On a case-insensitive file system, `M.gguf` and `m.gguf` share one lock
+  file, so the lock across processes also orders those two calls. Still
+  open: on Windows an open part file may stay; on a shared directory whose
+  locks are local to one machine (some network mounts), two machines are
+  not ordered, and a stale-part sweep on one could remove the other's part
+  file, whose download then fails at its rename.
 
 ## 2026-12-09 · Catalogue: entries that cannot answer left out; always-reasoning models
 
