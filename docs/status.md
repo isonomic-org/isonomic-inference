@@ -31,6 +31,7 @@ The spec is [spec.md](spec.md). Entries up to and including #29 are in
 - Still open: the port is chosen and released before the worker binds it
   (F22). A process that takes the port in between and answers while the
   worker is alive is not detected.
+
 ## 2026-12-08 · Log capture reads every line to the end
 
 Fixes #65.
