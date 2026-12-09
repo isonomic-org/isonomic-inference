@@ -123,7 +123,9 @@ impl Decoder for ResponsesDecoder {
                     });
                 }
                 let index = self.tools.len();
-                let output = data["output_index"].as_u64().unwrap_or(u64::MAX) as usize;
+                let output = data["output_index"].as_u64().ok_or_else(|| {
+                    ProtocolError::Invalid("a function call without an output index".into())
+                })? as usize;
                 if self.tools.contains_key(&output) {
                     return Err(ProtocolError::Invalid(format!(
                         "output {output} added twice"

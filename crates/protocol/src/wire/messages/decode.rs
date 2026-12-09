@@ -62,10 +62,20 @@ fn usage_of(v: &Value) -> Option<WireUsage> {
 enum Open {
     Text,
     Thinking,
-    /// A tool call, and the input its start carried, held back until it is
-    /// known whether fragments follow: they replace it.
-    Tool(usize, Option<String>),
+    /// A tool call, and the input its start carried.
+    Tool(usize, Held),
     Other,
+}
+
+/// The input a tool block's start carried, held back until it is known
+/// whether fragments follow: they replace it.
+#[derive(Debug, Clone)]
+enum Held {
+    Nothing,
+    Given(String),
+    /// Given out before the block closed; a later fragment would make the
+    /// arguments two JSON values, so it is left out.
+    Sent,
 }
 
 /// Holds only the open content blocks, and the input a tool block's start
@@ -124,9 +134,9 @@ impl MessagesDecoder {
                 }];
                 // Servers usually start with an empty input and stream it.
                 let given = match &block["input"] {
-                    Value::Object(map) if map.is_empty() => None,
-                    Value::Null => None,
-                    input => Some(input.to_string()),
+                    Value::Object(map) if map.is_empty() => Held::Nothing,
+                    Value::Null => Held::Nothing,
+                    input => Held::Given(input.to_string()),
                 };
                 (Open::Tool(ordinal, given), deltas)
             }
@@ -142,10 +152,15 @@ impl MessagesDecoder {
         self.open
             .values_mut()
             .filter_map(|open| match open {
-                Open::Tool(index, given) => given.take().map(|fragment| Delta::ToolCallArgs {
-                    index: *index,
-                    fragment,
-                }),
+                Open::Tool(index, held @ Held::Given(_)) => {
+                    let Held::Given(fragment) = std::mem::replace(held, Held::Sent) else {
+                        unreachable!("matched above")
+                    };
+                    Some(Delta::ToolCallArgs {
+                        index: *index,
+                        fragment,
+                    })
+                }
                 _ => None,
             })
             .collect()
@@ -171,12 +186,19 @@ impl MessagesDecoder {
                     // start carried is dropped, so the arguments stay one
                     // JSON value. An empty fragment says nothing yet.
                     let fragment = s("partial_json");
-                    if !fragment.is_empty() {
-                        *given = None;
-                    }
-                    Delta::ToolCallArgs {
-                        index: *ordinal,
-                        fragment,
+                    match given {
+                        Held::Sent if !fragment.is_empty() => {
+                            notice("tool input after the input its start carried".into())
+                        }
+                        _ => {
+                            if !fragment.is_empty() {
+                                *given = Held::Nothing;
+                            }
+                            Delta::ToolCallArgs {
+                                index: *ordinal,
+                                fragment,
+                            }
+                        }
                     }
                 }
                 ("citations_delta", _) => Delta::Citation {
@@ -191,7 +213,7 @@ impl MessagesDecoder {
 /// The input a tool call's start carried, once no fragments can follow.
 fn given_input(open: Open) -> Option<Delta> {
     match open {
-        Open::Tool(index, Some(fragment)) => Some(Delta::ToolCallArgs { index, fragment }),
+        Open::Tool(index, Held::Given(fragment)) => Some(Delta::ToolCallArgs { index, fragment }),
         _ => None,
     }
 }

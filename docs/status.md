@@ -22,8 +22,9 @@ The spec is [spec.md](spec.md). Entries up to and including Decision 5
   normal end; `failed`, `cancelled` and other statuses keep their name as
   the stop reason, and a reply's error object becomes a diagnostic (#76).
   After the end, closing events and a trailing `[DONE]` are accepted and
-  ignored, and an `error` event is refused as in the other formats (#77). A function call added twice at the same output index is
-  refused (#79).
+  ignored, and an `error` event is refused as in the other formats (#77).
+  A function call added twice at the same output index, or without one,
+  is refused (#79).
 - The repro tests are no longer ignored; they moved, with tests for the
   edges above, to `crates/protocol/tests/wire_tolerance.rs` and
   `wire_tolerance_server.rs`. Deviation: the messages wire type
