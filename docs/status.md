@@ -1,9 +1,8 @@
 # Isonomic Inference: status
 
 What is actually built, newest first, with every deviation and deferral.
-The spec is [spec.md](spec.md). Older entries, from 6 December 2026 to the
-model download fix of 8 December, are in
-[status-archive-2.md](status-archive-2.md); earlier ones are in
+The spec is [spec.md](spec.md). Most older entries, from 6 to 8 December 2026,
+are in [status-archive-2.md](status-archive-2.md); earlier ones are in
 [status-archive.md](status-archive.md).
 
 ## 2026-12-09 · The local chat stream is decoded by the protocol crate (F4)
@@ -45,6 +44,64 @@ Fixes #116.
   an `error` field that is `true` is no longer an error. An error without
   a message names its code or type. A refusal is still not carried by
   `ChatChunk`.
+
+## 2026-12-09 · Launch tuning owned by the config; fetch arguments reserved (F8)
+
+Fixes #113.
+
+- **Launch tuning** is a typed field, `LlamaConfig::tuning`
+  (`LaunchTuning` in `crates/llama/src/tuning.rs`): GPU layers (`-ngl`, a
+  count, `auto` or `all`), CPU threads (`-t`), batch size (`-b`) and
+  memory locking (`--load-mode mmap+mlock` when on, `--load-mode auto`
+  when explicitly off). Every field is unset by default and an unset field
+  sends nothing, so the command line is unchanged byte for byte. The
+  engine's hardware profile chooses the values.
+- **Memory locking on the tested build.** b12387 has no `--mlock` or
+  `--no-mmap`; locking is a loading mode (`-lm`/`--load-mode`: `auto`,
+  `none`, `mmap`, `mlock`, `mmap+mlock`, `dio`). The older spellings are
+  reserved too, so a newer config cannot pass them to an older build.
+- **Reserved arguments added** (`RESERVED_ARGS`, now in
+  `crates/llama/src/reserved.rs`), every spelling checked against the argument
+  table of the tested server build (b12387); the environment variables for
+  the same options were already off the allow-list:
+  - tuning: `-ngl`, `--gpu-layers`, `--n-gpu-layers`, `-t`, `--threads`,
+    `-b`, `--batch-size`, `-lm`, `--load-mode`, and the older `--mlock`,
+    `--no-mmap`;
+  - fetching a model, projector or draft model: `-mu`/`--model-url`,
+    `-mmu`/`--mmproj-url`, `-hf`/`-hfr`/`--hf-repo`, `-hff`/`--hf-file`,
+    `-hft`/`--hf-token`, `-hfd`/`-hfrd`/`--hf-repo-draft`/`--spec-draft-hf`,
+    `-dr`/`--docker-repo`;
+  - built-in presets that download their own model: `--embd-gemma-default`,
+    `--fim-qwen-1.5b-default`, `--fim-qwen-3b-default`,
+    `--fim-qwen-7b-default`, `--fim-qwen-7b-spec`, `--fim-qwen-14b-spec`,
+    `--fim-qwen-30b-default`, `--gpt-oss-20b-default`,
+    `--gpt-oss-120b-default`, `--vision-gemma-4b-default`,
+    `--vision-gemma-12b-default`;
+  - reaching another machine: `--rpc` (remote compute),
+    `--connect`/`--connect-code` (a tunnel that makes the server reachable
+    from elsewhere), `--tools-runtime`
+    (which can run tools over SSH), `--mcp-servers-config`,
+    `--mcp-servers-json`, `--ui-mcp-proxy`/`--webui-mcp-proxy`,
+    `-ag`/`--agent`, `--media-allow-private-urls`; with them `--tools` and
+    `--allow-unauthenticated-tools`, because the server's own tools read
+    and write files and run commands on this machine outside the engine's
+    permissions;
+  - `--reuse-port`, which would let another process share the launch's port.
+- **Underscore spellings.** The server reads `_` as `-` in a long argument
+  (`--hf_repo` is `--hf-repo`). The worker's reserved-argument check now
+  does the same for every `--` argument, so those spellings are refused too;
+  that also closes `--api_key` and `--ctx_size`, which passed before.
+- Not reserved: download-only options the server does not take (`--mtp`,
+  `--dflash`, `--eagle3`), `--offline` (it only narrows), the router
+  options (`--models-*`: a launch always names its model with `-m`, so the
+  server never runs as a router), local-file options such as a draft model
+  (`-md`), and the other tuning flags (`-tb`, `-ub`).
+- **Open:** the tested build fetches public `http(s)` media addresses in a
+  request by default. The local provider sends no image content today;
+  vision input (F17) has to send image bytes, not addresses.
+- Tests: `crates/llama/tests/launch_tuning.rs` (each field's arguments,
+  the fixed order before `extra_args`, the same line through the worker
+  spec and a stand-in launch, every reserved argument refused).
 
 ## 2026-12-09 · The restart backoff starts again after ten healthy minutes (F12)
 
@@ -234,55 +291,6 @@ Fixes #57.
   9 December all 36 entries matched.
 - Not done here: the engine could compare a download's `content-length`
   with `size_bytes` before writing anything.
-
-## 2026-12-08 · Protocol: shapes compatible servers send (#72 to #79)
-
-- **Explicit nulls (#72):** `null` in an optional field means absent in
-  every format's wire types; a chat chunk with `"error": null` is read as a
-  chunk, and a bare error string keeps its message.
-- **Messages:** a string `tool_result.content` is one text block (#73); a
-  thinking block without a signature keeps its reasoning, and an empty
-  signature reads as none (#74); emit drops a citation that is not in the
-  format's own location shape, with a diagnostic, the same rule as the
-  encoder (#75); tool input given at a block's start is held back and
-  replaced by streamed non-empty fragments when they follow; given out
-  before the stop if none came, after which a late fragment is left out
-  with a notice. The arguments are one JSON value (#79).
-- **Chat:** the in-stream error types `request_too_large` and
-  `timeout_error` decode to their kinds without an HTTP status (#78).
-- **Responses:** only a completed reply (or one with no status) is a
-  normal end; `failed`, `cancelled` and other statuses keep their name as
-  the stop reason, and a reply's error object becomes a diagnostic (#76).
-  After the end, closing events and a trailing `[DONE]` are accepted and
-  ignored, and an `error` event is refused as in the other formats (#77).
-  A function call added twice at the same output index, or without one,
-  is refused (#79).
-- The repro tests are no longer ignored; they moved, with tests for the
-  edges above, to `crates/protocol/tests/wire_tolerance.rs` and
-  `wire_tolerance_server.rs`. Deviation: the messages wire type
-  `ContentBlock::Thinking::signature` is now an `Option`; that type is the
-  crate's own wire type, not the frozen hub types. No shared contract
-  changed.
-
-## 2026-12-08 · Protocol: usage totals and stream encoding cost
-
-- **Usage totals:** the responses format's `total_tokens`, the one count
-  the crate adds up from two wire values, is capped at the largest count
-  instead of wrapping (whole replies and the stream's closing event). The
-  chat and messages formats copy counts and add none. Tests in
-  `crates/protocol/tests/usage_totals.rs` carry `u64::MAX` counts through
-  every format, both directions.
-- **Stream encoding in linear time:** the responses stream encoder appended
-  each text or refusal delta by rebuilding the part's whole text, so a long
-  reply took time in proportion to the square of its length. Parts now
-  keep their text in a growing buffer (`wire/responses/part.rs`). The other
-  encoders and the decoders already appended in place.
-  `crates/protocol/tests/stream_cost.rs` counts the bytes each encoder and
-  decoder allocates, with a counting allocator and no clock: four times the
-  deltas must cost under six times the bytes, in every format, for text,
-  refusal, reasoning and tool arguments, and 200,000 responses text deltas
-  must stay under 16 KiB per delta.
-- No wire format, shared contract or frozen type changed.
 
 ## 2026-12-09 · Tool calls without an index; a refused chunk changes nothing
 

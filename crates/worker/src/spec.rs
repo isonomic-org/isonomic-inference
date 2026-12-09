@@ -180,12 +180,28 @@ impl WorkerSpec {
             }
         }
         for arg in &self.extra_args {
-            let name = arg.split('=').next().unwrap_or(arg);
-            if self.reserved_args.iter().any(|reserved| reserved == name) {
+            let name = arg_name(arg);
+            if self
+                .reserved_args
+                .iter()
+                .any(|reserved| arg_name(reserved) == name)
+            {
                 return Err(WorkerError::ReservedArg(arg.clone()));
             }
         }
         Ok(())
+    }
+}
+
+/// The name an argument is matched by: the part before any `=`, and for a
+/// long argument (`--`) with `_` read as `-`, since a server may accept
+/// either spelling.
+fn arg_name(arg: &str) -> String {
+    let name = arg.split('=').next().unwrap_or(arg);
+    if name.starts_with("--") {
+        name.replace('_', "-")
+    } else {
+        name.to_string()
     }
 }
 
@@ -346,11 +362,21 @@ mod tests {
 
     #[test]
     fn reserved_arguments_are_refused_in_either_spelling() {
-        for arg in ["--listen", "--listen=0.0.0.0:1"] {
+        for arg in [
+            "--listen",
+            "--listen=0.0.0.0:1",
+            "--listen_addr",
+            "--listen-addr=x",
+        ] {
             let mut spec = spec();
-            spec.reserved_args = vec!["--listen".to_string()];
+            spec.reserved_args = vec!["--listen".to_string(), "--listen-addr".to_string()];
             spec.extra_args = vec![arg.to_string()];
             assert!(matches!(spec.validate(), Err(WorkerError::ReservedArg(_))));
         }
+        // Only long arguments read `_` as `-`.
+        let mut spec = spec();
+        spec.reserved_args = vec!["-a-b".to_string()];
+        spec.extra_args = vec!["-a_b".to_string()];
+        assert!(spec.validate().is_ok());
     }
 }

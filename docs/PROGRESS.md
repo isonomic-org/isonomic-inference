@@ -61,6 +61,9 @@ criteria, Files in scope and Out of scope.
 - F12 (9 Dec): a worker healthy for ten minutes restarts after 1 s again.
 - F22 (9 Dec): a start whose port another process took is launched again
   on a new port, at most three times, without counting a crash.
+- F8 (9 Dec): launch tuning is `LlamaConfig::tuning` (GPU layers, threads,
+  batch size, memory locking); the server's fetch and remote-reach
+  arguments are reserved, checked against build b12387.
 - F10 (9 Dec, #87): embeddings go out in batches, are read straight into
   `f32` vectors (anything else is a protocol error), a refused input is
   named by its index, and `LlamaConfig::pooling` sets the pooling.
