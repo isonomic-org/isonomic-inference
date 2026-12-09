@@ -116,3 +116,27 @@ async fn a_start_that_times_out_gives_its_memory_back() {
     ));
     assert_eq!(gate.reserved_bytes(), 0);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_model_split_into_files_is_asked_about_as_one_load() {
+    let rig = Rig::new().await;
+    let first = rig.config(SLEEPER);
+    // A second file of the same model next to the first, 4 bytes each.
+    let second = rig.dir.path().join("model-00002-of-00002.gguf");
+    std::fs::write(&second, b"gguf").unwrap();
+    let files = [first.model_path.clone(), second];
+    let mut config =
+        isonomic_llama::LlamaConfig::for_model_files(first.binary_path.clone(), &files).unwrap();
+    config.port = first.port;
+    config.idle_unload = None;
+    assert_eq!(config.model_path, files[0]);
+
+    // Room for one file, not for the whole model.
+    let gate = Arc::new(FixedGate::with_available(ROOM_FOR_ONE));
+    let sup = rig.supervisor_with_gate(config, gate);
+    match sup.ensure_running().await.unwrap_err() {
+        LlamaError::RamDenied(denial) => assert_eq!(denial.required_bytes, 8),
+        other => panic!("expected a memory refusal, got {other:?}"),
+    }
+    assert!(sup.pid().await.is_none(), "nothing started");
+}
