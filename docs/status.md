@@ -63,6 +63,21 @@ The spec is [spec.md](spec.md). Entries up to and including 4 December
   download removes its part file rather than keeping it.
   No shared contract, wire format or the frozen trait changed.
 
+## 2026-12-08 · xtask: quiet on a closed pipe, start timeout of at least 1 s
+
+Fixes #80.
+
+- `cargo xtask` writes to stdout through `say!` and `note!`. For a listing
+  or the usage, a closed stdout (for example `cargo xtask models | head -1`)
+  ends the task with success instead of a panic. Progress lines of `fetch`
+  and the smoke report are dropped on a closed stdout and the task goes
+  on, so its exit status still says whether it worked.
+- `--start-timeout` must be from 1 to 86400 seconds and `--max-tokens`
+  from 1 to the largest 32-bit value; anything else is refused before the
+  smoke test starts.
+- `WorkerError::Degraded` and `WorkerError::StartFailed` now point at "the
+  worker's last log lines" instead of naming a function.
+
 ## 2026-12-08 · Log capture reads every line to the end
 
 Fixes #65.
