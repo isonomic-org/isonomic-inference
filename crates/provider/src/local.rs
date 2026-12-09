@@ -244,6 +244,9 @@ impl InferenceProvider for LocalLlama {
             body["chat_template_kwargs"] =
                 serde_json::json!({ "enable_thinking": choice == ReasoningChoice::On });
         }
+        // Time to first chunk is measured from here, on the supervisor's
+        // clock, and kept in its metrics.
+        let sent_at = self.supervisor.now();
         let response = self
             .post(&endpoint, "/v1/chat/completions")
             .json(&body)
@@ -259,6 +262,7 @@ impl InferenceProvider for LocalLlama {
             let mut lines = LineBuffer::default();
             let mut indexer = ToolIndexer::default();
             let mut done = false;
+            let mut first_chunk = true;
             'outer: loop {
                 let (batch, ended) = match bytes.next().await {
                     Some(chunk) => (lines.push(&chunk?), false),
@@ -269,6 +273,9 @@ impl InferenceProvider for LocalLlama {
                         SseEvent::Chunk(c) => {
                             // Active streams count as activity for idle unload.
                             supervisor.touch();
+                            if std::mem::take(&mut first_chunk) {
+                                supervisor.record_first_chunk(sent_at);
+                            }
                             yield c;
                         }
                         SseEvent::Done => {

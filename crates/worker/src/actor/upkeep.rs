@@ -11,6 +11,7 @@ use super::{probe_after, Actor, Phase, BREAKER_WINDOW, MAX_PORT_RETRIES};
 use isonomic_inference_core::Reservation;
 
 use crate::launch::{admit, launch, Launch};
+use crate::metrics::StateReason;
 use crate::process;
 use crate::spec::WorkerError;
 use crate::state::{should_trip_breaker, ServiceState};
@@ -41,10 +42,15 @@ impl Actor {
                 &self.shared,
                 "circuit breaker tripped: >5 restarts in 10 min, entering degraded".to_string(),
             );
-            return self.degrade(WorkerError::Degraded);
+            return self.degrade(WorkerError::Degraded, StateReason::Breaker);
         }
+        let reason = if std::mem::take(&mut self.hung) {
+            StateReason::Hung
+        } else {
+            StateReason::Crash
+        };
         self.phase = Phase::Backoff;
-        self.publish(ServiceState::Starting);
+        self.publish(ServiceState::Starting, reason);
         let backoff = (self.shared.spec.backoff)(self.attempt);
         self.attempt = self.attempt.saturating_add(1);
         self.timer = Some(self.shared.clock.sleep(backoff));
@@ -86,7 +92,7 @@ impl Actor {
             Ok(launch) => self.started(launch, true),
             Err(err) => {
                 push_log(&self.shared, format!("respawn failed: {err}"));
-                self.degrade(err);
+                self.degrade(err, StateReason::StartFailed);
             }
         }
     }
@@ -128,7 +134,7 @@ impl Actor {
             Err(err) => {
                 push_log(&self.shared, format!("relaunch failed: {err}"));
                 if restart {
-                    self.degrade(err);
+                    self.degrade(err, StateReason::StartFailed);
                 } else {
                     self.fail_start(err);
                 }
@@ -167,6 +173,7 @@ impl Actor {
             // not been reaped, so the pid is still this worker's.
             if let Some(launch) = self.launch.as_mut() {
                 let _ = launch.child.start_kill();
+                self.hung = true;
             }
             self.steady_failures = 0;
         }
@@ -189,20 +196,20 @@ impl Actor {
         // Say the worker is going before looking at requests a last time: a
         // request that starts now either is seen here or sees the stop and
         // waits for the next start.
-        self.publish(ServiceState::Stopping);
+        self.publish(ServiceState::Stopping, StateReason::Idle);
         fence(Ordering::SeqCst);
         if self.shared.active.load(Ordering::SeqCst) > 0 {
             // A request began at that moment: keep the worker. Subscribers
             // see a brief Stopping, and a request that saw it is answered
             // by the healthy worker.
-            self.publish(ServiceState::Healthy);
+            self.publish(ServiceState::Healthy, StateReason::Ready);
             return self.arm_idle();
         }
         push_log(
             &self.shared,
             format!("idle for {idle:?}: unloading {}", self.shared.spec.name),
         );
-        self.stop(None);
+        self.stop(None, StateReason::Idle);
     }
 
     pub(super) fn arm_steady(&mut self) {

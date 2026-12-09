@@ -12,11 +12,7 @@ use tokio::process::Child;
 
 use crate::process::{self, Guardian};
 use crate::spec::{SecretMode, WorkerError};
-use crate::supervisor::{push_log, Endpoint, Shared};
-
-/// The longest log line kept, in bytes before decoding. The rest of a longer
-/// line is read and dropped.
-const MAX_LOG_LINE: usize = 4096;
+use crate::supervisor::{push_log, Endpoint, Shared, MAX_LOG_LINE};
 
 /// One launch of the worker.
 pub(crate) struct Launch {
@@ -67,6 +63,11 @@ pub(crate) fn launch(
         shared,
         format!("spawned {} (pid {pid}) on {addr}", spec.name),
     );
+    {
+        let mut recorded = shared.recorded.lock().expect("recorded lock");
+        recorded.launches = recorded.launches.saturating_add(1);
+        recorded.launched_at = Some(shared.clock.now());
+    }
     shared.pgid.store(pid, Ordering::SeqCst);
     Ok(Launch {
         child: spawned.child,
@@ -89,10 +90,10 @@ pub(crate) async fn probe(shared: &Shared, endpoint: &Endpoint) -> bool {
 /// it admitted until the launch is healthy or ends.
 pub(crate) async fn admit(shared: &Shared) -> Result<Reservation, WorkerError> {
     let model_bytes = tokio::fs::metadata(&shared.spec.model_path).await?.len();
-    shared
-        .gate
-        .reserve(model_bytes)
-        .map_err(WorkerError::RamDenied)
+    shared.gate.reserve(model_bytes).map_err(|denial| {
+        shared.recorded.lock().expect("recorded lock").last_refusal = Some(denial.clone());
+        WorkerError::RamDenied(denial)
+    })
 }
 
 fn spawn_log_pump<R>(shared: Arc<Shared>, reader: R, label: &'static str)

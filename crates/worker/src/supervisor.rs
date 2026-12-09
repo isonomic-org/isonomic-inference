@@ -9,18 +9,23 @@ use std::fmt;
 use std::net::SocketAddr;
 use std::sync::atomic::{fence, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use isonomic_inference_core::{Clock, RamGate, SystemClock};
 use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::actor::{self, Command};
+use crate::metrics::{Recorded, StateChange, StateReason, WorkerMetrics};
 use crate::process;
 use crate::spec::{WorkerError, WorkerSpec};
 use crate::state::ServiceState;
 
 /// How many log lines are retained (last 50).
 pub const LOG_RING_CAPACITY: usize = 50;
+
+/// The longest log line kept, in bytes; a longer one is cut at a character
+/// boundary.
+pub const MAX_LOG_LINE: usize = 4096;
 
 /// Where a running worker can be reached, and the secret it expects.
 #[derive(Clone, PartialEq, Eq)]
@@ -53,6 +58,10 @@ pub(crate) struct Shared {
     pub clock: Arc<dyn Clock>,
     pub state_tx: watch::Sender<ServiceState>,
     pub state_rx: watch::Receiver<ServiceState>,
+    /// The state with the reason it was entered, written with `state_tx`.
+    pub change_tx: watch::Sender<StateChange>,
+    /// Counts and timings for the snapshot.
+    pub recorded: std::sync::Mutex<Recorded>,
     /// The current launch's pid and endpoint, written only by the actor.
     pub view_tx: watch::Sender<View>,
     pub logs: std::sync::Mutex<VecDeque<String>>,
@@ -116,6 +125,10 @@ impl WorkerSupervisor {
     pub fn with_clock(spec: WorkerSpec, gate: Arc<dyn RamGate>, clock: Arc<dyn Clock>) -> Self {
         let (state_tx, state_rx) = watch::channel(ServiceState::Stopped);
         let (view_tx, _) = watch::channel(View::default());
+        let (change_tx, _) = watch::channel(StateChange {
+            state: ServiceState::Stopped,
+            reason: StateReason::Created,
+        });
         let now = clock.now();
         Self {
             shared: Arc::new(Shared {
@@ -124,6 +137,8 @@ impl WorkerSupervisor {
                 clock,
                 state_tx,
                 state_rx,
+                change_tx,
+                recorded: std::sync::Mutex::new(Recorded::default()),
                 view_tx,
                 logs: std::sync::Mutex::new(VecDeque::with_capacity(LOG_RING_CAPACITY)),
                 restarts: std::sync::Mutex::new(VecDeque::new()),
@@ -144,6 +159,49 @@ impl WorkerSupervisor {
     /// Subscribe to state transitions.
     pub fn subscribe(&self) -> watch::Receiver<ServiceState> {
         self.shared.state_rx.clone()
+    }
+
+    /// Subscribe to state transitions with the reason for each.
+    pub fn subscribe_changes(&self) -> watch::Receiver<StateChange> {
+        self.shared.change_tx.subscribe()
+    }
+
+    /// A snapshot of the worker: state and reason, launches, restarts, the
+    /// last load time, exit and refusal, and the time since last activity.
+    pub fn metrics(&self) -> WorkerMetrics {
+        let change = *self.shared.change_tx.borrow();
+        let now = self.shared.clock.now();
+        let last_used = *self.shared.last_used.lock().expect("last_used lock");
+        let recorded = self.shared.recorded.lock().expect("recorded lock");
+        WorkerMetrics {
+            state: change.state,
+            reason: change.reason,
+            launches: recorded.launches,
+            restarts: self.restart_total(),
+            last_load: recorded.last_load,
+            last_exit: recorded.last_exit,
+            last_refusal: recorded.last_refusal.clone(),
+            since_activity: now.saturating_duration_since(last_used),
+            last_first_chunk: recorded.last_first_chunk,
+        }
+    }
+
+    /// The supervisor's clock. A caller that times a request against the
+    /// worker reads it here, so its timings move with the clock tests move.
+    pub fn now(&self) -> Instant {
+        self.shared.clock.now()
+    }
+
+    /// Record that a request sent at `sent_at` (from [`now`](Self::now)) got
+    /// its first streamed chunk now. Returns the time it took.
+    pub fn record_first_chunk(&self, sent_at: Instant) -> Duration {
+        let took = self.shared.clock.now().saturating_duration_since(sent_at);
+        self.shared
+            .recorded
+            .lock()
+            .expect("recorded lock")
+            .last_first_chunk = Some(took);
+        took
     }
 
     pub fn spec(&self) -> &WorkerSpec {
@@ -281,7 +339,14 @@ pub(crate) fn touch(shared: &Shared) {
     *shared.last_used.lock().expect("last_used lock") = shared.clock.now();
 }
 
-pub(crate) fn push_log(shared: &Shared, line: String) {
+pub(crate) fn push_log(shared: &Shared, mut line: String) {
+    if line.len() > MAX_LOG_LINE {
+        let mut end = MAX_LOG_LINE;
+        while !line.is_char_boundary(end) {
+            end -= 1;
+        }
+        line.truncate(end);
+    }
     let mut logs = shared.logs.lock().expect("logs lock");
     if logs.len() == LOG_RING_CAPACITY {
         logs.pop_front();

@@ -19,6 +19,7 @@
 mod actor;
 mod health;
 mod launch;
+mod metrics;
 mod process;
 mod spec;
 mod state;
@@ -26,6 +27,7 @@ mod supervisor;
 
 pub use actor::{BREAKER_WINDOW, MAX_PORT_RETRIES};
 pub use health::probe_http;
+pub use metrics::{StateChange, StateReason, WorkerMetrics};
 pub use spec::{HealthProbe, HttpProbe, SecretMode, WorkerError, WorkerSpec};
 pub use state::{restart_backoff_secs, should_trip_breaker, ServiceState};
-pub use supervisor::{ActivityGuard, Endpoint, WorkerSupervisor, LOG_RING_CAPACITY};
+pub use supervisor::{ActivityGuard, Endpoint, WorkerSupervisor, LOG_RING_CAPACITY, MAX_LOG_LINE};
