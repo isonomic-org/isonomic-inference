@@ -17,7 +17,7 @@ pub(crate) const PART_SUFFIX: &str = ".part";
 ///
 /// A plain name is one path component: not empty, not `.` or `..`, no
 /// separator of any platform, no NUL or other control character, not
-/// hidden, not absolute, not ending in `.part`, a dot or a space, not a
+/// hidden, not absolute, not ending in `.part`, `.lock`, a dot or a space, not a
 /// device name on any platform, at most [`MAX_FILE_NAME_BYTES`] long.
 pub fn file_name_problem(name: &str) -> Option<&'static str> {
     if name.is_empty() {
@@ -40,6 +40,9 @@ pub fn file_name_problem(name: &str) -> Option<&'static str> {
     }
     if name.ends_with(PART_SUFFIX) {
         return Some("the file name ends with .part");
+    }
+    if name.ends_with(crate::lock::LOCK_SUFFIX) {
+        return Some("the file name ends with .lock");
     }
     if name.ends_with(['.', ' ']) {
         return Some("the file name ends with a dot or a space");
@@ -102,6 +105,7 @@ mod tests {
             "model\n.gguf",
             ".hidden.gguf",
             "model.gguf.part",
+            "model.gguf.lock",
             "model.gguf.",
             "model.gguf ",
             "CON",

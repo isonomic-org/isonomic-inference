@@ -6,6 +6,47 @@ The spec is [spec.md](spec.md). Older entries of 9 December 2026 are in
 [status-archive-2.md](status-archive-2.md), and earlier ones in
 [status-archive.md](status-archive.md).
 
+## 2026-12-09 · One download per file across processes
+
+Fixes #106.
+
+- `lock_file` (`crates/library/src/lock.rs`) now also takes an advisory
+  lock from the operating system on `<file>.lock` next to the model
+  (`std::fs::File::lock`, on a blocking thread, after the lock within the
+  process), and holds it while the file is checked, fetched and renamed
+  into place. Two processes that share a models directory now download a
+  file once: the later one waits, then finds the verified file. The
+  operating system lets go of the lock when its holder exits, even when it
+  is killed.
+- While the lock is held, part files of that model
+  (`<file>.<pid>-<n>.part`) are left over from a download that was killed,
+  and are removed (`remove_stale_parts` in `part_file.rs`).
+- The lock file stays next to the model: removing it while another process
+  waits on it would let two holders in.
+- The workspace's minimum Rust version is now 1.89 (for `File::lock`).
+- The lock is let go explicitly when the guard is dropped, not only when
+  the file is closed.
+- Tests: `crates/library/tests/download_processes.rs` (another opener of
+  the lock file stands in for another process, since the lock belongs to an
+  open file) and unit tests in `lock.rs` and `part_file.rs`. The lock test
+  fails without the change.
+- Where no lock file can be made or locked (a read-only models directory,
+  a file system without locks), only the lock within the process is taken,
+  as before, and part files are left alone, since another process may be
+  writing one. The wait for another process runs on a thread of its own:
+  a caller that gives up stops waiting, the process keeps its place in the
+  queue until the other process lets go (at most one waiting thread per
+  file), and a runtime that shuts down does not wait for it. A lock file
+  that exists but cannot be written is opened to read; a lock works on
+  either. A file name ending in `.lock` is refused, like one ending in
+  `.part`.
+- On a case-insensitive file system, `M.gguf` and `m.gguf` share one lock
+  file, so the lock across processes also orders those two calls. Still
+  open: on Windows an open part file may stay; on a shared directory whose
+  locks are local to one machine (some network mounts), two machines are
+  not ordered, and a stale-part sweep on one could remove the other's part
+  file, whose download then fails at its rename.
+
 ## 2026-12-09 · Server build checked before a start (F11)
 
 Fixes #115.

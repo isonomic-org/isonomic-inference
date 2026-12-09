@@ -37,6 +37,7 @@ async fn a_name_that_is_not_one_plain_file_name_is_refused_before_anything_is_to
         "",
         "model\0.gguf",
         "model.gguf.part",
+        "model.gguf.lock",
     ] {
         let mut events = Vec::new();
         let err = ensure(&spec(name, dead_url(), 8), &models, |p| events.push(p))

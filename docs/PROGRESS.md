@@ -56,6 +56,9 @@ criteria, Files in scope and Out of scope.
   (`DeadPort`); the suite is deterministic again.
   `ManualClock::sleeping_for` (#101, 9 Dec) lets a test wait for one
   particular sleep, such as the wait between start probes.
+- Model download (9 Dec): one download per file across processes that
+  share a models directory (`<file>.lock`); part files of a killed
+  download are removed.
 - F9 (9 Dec): start probes wait 100 ms, doubling to 5 s, so a model that
   loads fast is ready fast.
 - F12 (9 Dec): a worker healthy for ten minutes restarts after 1 s again.
