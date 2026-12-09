@@ -71,6 +71,10 @@ fn supervisor(dir: &Path, taken: &[usize]) -> (Arc<WorkerSupervisor>, Arc<Manual
         probe,
     );
     spec.idle_unload = None;
+    // The tests move the clock in steps until the operating system has done
+    // its part; on a busy machine that can take many steps, and the start
+    // must not time out meanwhile.
+    spec.start_timeout = Duration::from_secs(24 * 60 * 60);
     let clock = Arc::new(ManualClock::new());
     let sup = WorkerSupervisor::with_clock(spec, Arc::new(FixedGate::unlimited()), clock.clone());
     (Arc::new(sup), clock)

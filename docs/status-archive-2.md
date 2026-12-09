@@ -1,7 +1,155 @@
-# Isonomic Inference: status, entries from 6 to 8 December 2026
+# Isonomic Inference: status, entries from 6 to 9 December 2026
 
 Entries moved out of [status.md](status.md) to keep it small, newest first.
 Older ones are in [status-archive.md](status-archive.md).
+
+## 2026-12-09 · Catalogue addresses pinned to a commit
+
+Fixes #57.
+
+- Every `source_url` in `crates/library/models.json` and `models/*.json`
+  names a commit of the model's repository in place of `main`. Each commit
+  is one at which the host serves the file with exactly the entry's
+  `size_bytes` and `sha256`; for 35 entries that is the newest commit.
+- `qwen3.8-27b-q4-k-m`: its file on `main` changed (now 19403678976
+  bytes). The entry is pinned to `a316ea5`, the newest commit that still
+  serves the recorded file (18973870528 bytes, `c600de03…`), so it installs
+  again unchanged. The newer file is not adopted until it has been run.
+- `ModelEntry::source_revision()` returns the pinned commit, or `None` for
+  a branch, a tag or a malformed address. `crates/library/tests/catalogue.rs`
+  fails on any entry without one, and on an address that does not end in
+  the entry's file name.
+- `cargo xtask check-catalogue [<id>...]` sends one HEAD request per entry
+  (redirects not followed, 30 s limit each) and compares the host's
+  `x-linked-size` and `x-linked-etag` with the entry, and `x-repo-commit`
+  with the pin; a missing header is a failure. It needs the network and is
+  run by hand, not in CI; its comparison is unit-tested offline. On
+  9 December all 36 entries matched.
+- Not done here: the engine could compare a download's `content-length`
+  with `size_bytes` before writing anything.
+
+## 2026-12-09 · Tool calls without an index; a refused chunk changes nothing
+
+Fixes #70.
+
+- The local provider keeps a `ToolIndexer` per stream
+  (`crates/provider/src/sse.rs`). A fragment with an index goes there; one
+  without an index but with an id goes where that id went before, or else
+  to the next index not yet used. A server that sends each call in its own
+  event without an index now gets one call per id instead of a refused
+  stream. A fragment with neither is still refused.
+- `ToolCallAssembler::push` applies a chunk whole or not at all: a refused
+  chunk leaves the assembler as it was.
+- `ToolCallAssembler::finish` never gives a call an id (`call_<index>`)
+  that the model gave another call; it adds a suffix instead.
+
+## 2026-12-08 · Protocol: shapes compatible servers send (#72 to #79)
+
+- **Explicit nulls (#72):** `null` in an optional field means absent in
+  every format's wire types; a chat chunk with `"error": null` is read as a
+  chunk, and a bare error string keeps its message.
+- **Messages:** a string `tool_result.content` is one text block (#73); a
+  thinking block without a signature keeps its reasoning, and an empty
+  signature reads as none (#74); emit drops a citation that is not in the
+  format's own location shape, with a diagnostic, the same rule as the
+  encoder (#75); tool input given at a block's start is held back and
+  replaced by streamed non-empty fragments when they follow; given out
+  before the stop if none came, after which a late fragment is left out
+  with a notice. The arguments are one JSON value (#79).
+- **Chat:** the in-stream error types `request_too_large` and
+  `timeout_error` decode to their kinds without an HTTP status (#78).
+- **Responses:** only a completed reply (or one with no status) is a
+  normal end; `failed`, `cancelled` and other statuses keep their name as
+  the stop reason, and a reply's error object becomes a diagnostic (#76).
+  After the end, closing events and a trailing `[DONE]` are accepted and
+  ignored, and an `error` event is refused as in the other formats (#77).
+  A function call added twice at the same output index, or without one,
+  is refused (#79).
+- The repro tests are no longer ignored; they moved, with tests for the
+  edges above, to `crates/protocol/tests/wire_tolerance.rs` and
+  `wire_tolerance_server.rs`. Deviation: the messages wire type
+  `ContentBlock::Thinking::signature` is now an `Option`; that type is the
+  crate's own wire type, not the frozen hub types. No shared contract
+  changed.
+
+## 2026-12-08 · Protocol: usage totals and stream encoding cost
+
+- **Usage totals:** the responses format's `total_tokens`, the one count
+  the crate adds up from two wire values, is capped at the largest count
+  instead of wrapping (whole replies and the stream's closing event). The
+  chat and messages formats copy counts and add none. Tests in
+  `crates/protocol/tests/usage_totals.rs` carry `u64::MAX` counts through
+  every format, both directions.
+- **Stream encoding in linear time:** the responses stream encoder appended
+  each text or refusal delta by rebuilding the part's whole text, so a long
+  reply took time in proportion to the square of its length. Parts now
+  keep their text in a growing buffer (`wire/responses/part.rs`). The other
+  encoders and the decoders already appended in place.
+  `crates/protocol/tests/stream_cost.rs` counts the bytes each encoder and
+  decoder allocates, with a counting allocator and no clock: four times the
+  deltas must cost under six times the bytes, in every format, for text,
+  refusal, reasoning and tool arguments, and 200,000 responses text deltas
+  must stay under 16 KiB per delta.
+- No wire format, shared contract or frozen type changed.
+
+## 2026-12-08 · Model download: plain file names, a size limit, one download per file
+
+- **File names** (`crates/library/src/file_name.rs`): `ensure_model_with`
+  accepts only one plain file name (no separator, not `.` or `..`, not
+  absolute, no control character or colon, not hidden, not ending in
+  `.part`, a dot or a space, not a device name such as `CON` or `COM1`, at
+  most 200 bytes) and returns `ModelError::InvalidFileName`
+  before it creates the directory or sends a request. The manifest checks
+  its entries with the same rule. A directory or a link at the model's path
+  is reported as `ModelError::NotAFile` and left as it is.
+- **Size limit:** a download may not exceed the spec's `size_bytes`, nor
+  `MAX_DOWNLOAD_BYTES` (256 GiB) when the size is zero. A larger declared
+  Content-Length is refused before the body; a longer body is cut off at the
+  limit and the connection closed. Both return `ModelError::TooLarge`.
+- **One download per file:** calls in one process for the same file (by the
+  canonical path of the models directory) run one at a time; the later ones
+  find the verified file and report `Verifying`, `Cached`. Every download
+  writes its own `<file>.<pid>-<n>.part`, created new, synced and renamed
+  into place only after its hash matches, so the returned path is always a
+  complete, verified file.
+- **No `.part` left behind (#71):** the part file is removed on every
+  failure, including a transport error, a size over the limit and a caller
+  that drops the download halfway. The repro
+  `a_download_cut_off_halfway_leaves_no_part_file` runs without `#[ignore]`.
+- Tests: `crates/library/tests/download.rs` (the former unit tests),
+  `download_limits.rs`, `download_concurrent.rs`, `download_failures.rs`,
+  all against local servers on loopback.
+- Deferred: the per-file lock is per process. Two processes sharing one
+  models directory still never return a partial file, but may both
+  download. A part file left by a process that was killed is not swept.
+  On Windows, a part file that is still open when a download is dropped
+  cannot be removed at once and may stay; the CI runs Linux and macOS.
+  The lock key is not case-folded on case-insensitive file systems.
+  Of F13 (`architecture-backlog-2.md`), one download per file and the sync
+  before the rename are done; resume, the free-space check, the stall limit
+  and hashing off the async threads remain. Until resume exists, a dropped
+  download removes its part file rather than keeping it.
+  No shared contract, wire format or the frozen trait changed.
+
+## 2026-12-08 · A failed or cut-off chat stream ends with an error
+
+Fixes #69.
+
+- `parse_sse_line` (`crates/provider/src/sse.rs`) turns an event with an
+  `error` object, and a line starting `error:`, into
+  `GatewayError::Protocol` with the server's message. A null `error` field
+  is not an error.
+- `LocalLlama::chat` ends the stream with `GatewayError::Protocol` when the
+  body ends without `[DONE]`, so a reply cut short no longer looks
+  complete.
+- `LineBuffer` ends a line at LF, CRLF or a bare CR (a CRLF split across
+  two reads is one ending), and `finish` hands back a last line that had
+  no ending.
+- Deviation: both failures use the existing `Protocol` variant. Separate
+  typed variants belong to F6, which changes the frozen `GatewayError` and
+  waits for a decision.
+- The two repros in `crates/provider/tests/stress.rs` are no longer
+  ignored; unit tests cover the line endings and both error forms.
 
 ## 2026-12-08 · xtask: quiet on a closed pipe, start timeout of at least 1 s
 

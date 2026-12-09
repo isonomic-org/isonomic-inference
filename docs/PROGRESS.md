@@ -59,13 +59,20 @@ criteria, Files in scope and Out of scope.
 - F9 (9 Dec): start probes wait 100 ms, doubling to 5 s, so a model that
   loads fast is ready fast.
 - F12 (9 Dec): a worker healthy for ten minutes restarts after 1 s again.
+- F20 (9 Dec): off Unix a worker start is refused with a typed error.
 - F16 (9 Dec): `WorkerSupervisor::metrics()` and a reason with every
   state change; the local provider records time to first chunk.
 - F22 (9 Dec): a start whose port another process took is launched again
   on a new port, at most three times, without counting a crash.
+- F8 (9 Dec): launch tuning is `LlamaConfig::tuning` (GPU layers, threads,
+  batch size, memory locking); the server's fetch and remote-reach
+  arguments are reserved, checked against build b12387.
 - F10 (9 Dec, #87): embeddings go out in batches, are read straight into
   `f32` vectors (anything else is a protocol error), a refused input is
   named by its index, and `LlamaConfig::pooling` sets the pooling.
+- F4 (9 Dec, #116): the local provider decodes its chat stream with the
+  protocol crate's framing and chat decoder, under its limits; the
+  provider's own line parser is gone.
 
 - **P0 lifecycle defects fixed** (8 Dec): F1 (#84), F2 (#85) and F3 (#86),
   with #61 to #64, #66, #67 and #83. One task per supervisor now owns the
@@ -91,7 +98,7 @@ criteria, Files in scope and Out of scope.
   (`crates/protocol/tests/wire_tolerance*.rs`).
 
 - Status docs: `docs/status.md` holds the newest entries; older ones are
-  in `docs/status-archive-2.md` (6 to 8 Dec) and `docs/status-archive.md`
+  in `docs/status-archive-2.md` (6 to 9 Dec) and `docs/status-archive.md`
   (before that), moved to stay under the size limit. The ignored repros wait on the test clock only
   (`advance_while_waiting` in the testkit); none depends on real time.
 
@@ -111,9 +118,7 @@ Then:
    `Messages`/`Chat::emit` for remote providers, `StreamDecoder` for their
    streams, `parse_body` for whole replies and `decode_error` for failures,
    plus a `BlobStore` over the engine's content store.
-2. Move the local provider's stream parsing onto the protocol crate's chat
-   decoder (F4).
-3. Run the fuzz targets under the address sanitizer once a nightly
+2. Run the fuzz targets under the address sanitizer once a nightly
    toolchain is available. Re-run the Intel benchmark (#39) after a restart,
    with swap empty, to replace its lower bounds.
 

@@ -21,6 +21,9 @@ pub(super) fn parse_event(frame: &SseFrame, limits: &Limits) -> Result<Event, Pr
         return Ok(Event::Done);
     }
     limits.check_text_depth(data)?;
+    if frame.event.as_deref() == Some("error") {
+        return Ok(Event::Error(error_event(data)));
+    }
     let value: Value = serde_json::from_str(data)?;
     // An error is an object, or a bare message; `null` (or `false`) means
     // no error, and the chunk is read as usual.
@@ -39,6 +42,26 @@ pub(super) fn parse_event(frame: &SseFrame, limits: &Limits) -> Result<Event, Pr
         _ => {}
     }
     Ok(Event::Chunk(serde_json::from_value(value)?))
+}
+
+/// The error an event named `error` carries: an error object, on its own or
+/// under `error`, a bare message as a JSON string, or plain text.
+fn error_event(data: &str) -> ErrorBody {
+    let value = match serde_json::from_str::<Value>(data) {
+        Ok(Value::Object(mut map)) => map
+            .remove("error")
+            .filter(|e| !e.is_null())
+            .unwrap_or(Value::Object(map)),
+        Ok(value) => value,
+        Err(_) => Value::String(data.to_string()),
+    };
+    match value {
+        Value::String(message) => ErrorBody {
+            message,
+            ..ErrorBody::default()
+        },
+        value => serde_json::from_value(value).unwrap_or_default(),
+    }
 }
 
 /// Holds which tool calls have started, bounded by the limits.
