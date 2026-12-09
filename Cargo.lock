@@ -551,6 +551,7 @@ dependencies = [
  "futures-util",
  "hex",
  "isonomic-inference-core",
+ "isonomic-inference-testkit",
  "reqwest",
  "serde",
  "serde_json",
