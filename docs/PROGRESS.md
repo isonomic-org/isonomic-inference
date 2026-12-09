@@ -59,6 +59,7 @@ criteria, Files in scope and Out of scope.
 - F9 (9 Dec): start probes wait 100 ms, doubling to 5 s, so a model that
   loads fast is ready fast.
 - F12 (9 Dec): a worker healthy for ten minutes restarts after 1 s again.
+- F20 (9 Dec): off Unix a worker start is refused with a typed error.
 - F22 (9 Dec): a start whose port another process took is launched again
   on a new port, at most three times, without counting a crash.
 - F8 (9 Dec): launch tuning is `LlamaConfig::tuning` (GPU layers, threads,

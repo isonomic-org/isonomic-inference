@@ -5,6 +5,22 @@ The spec is [spec.md](spec.md). Most older entries, from 6 to 8 December 2026,
 are in [status-archive-2.md](status-archive-2.md); earlier ones are in
 [status-archive.md](status-archive.md).
 
+## 2026-12-09 · No worker starts where there is no guardian (F20)
+
+Fixes #111.
+
+- Off Unix the guardian was a no-op and there is no process group, so a
+  worker could have outlived this process. Now `WorkerSpec::validate`
+  refuses every start there with `WorkerError::UnsupportedPlatform`
+  (naming the operating system) before the memory gate is asked or
+  anything is spawned, and the guardian itself fails to start there
+  instead of doing nothing (`crates/worker/src/process.rs`, `spec.rs`).
+  The local provider reports it as `GatewayError::Unavailable`.
+- `docs/spec.md` names the supported platforms: macOS and Linux.
+- Test: a unit test of the platform check, both ways. The non-Unix build
+  was checked to compile (`cargo check --target x86_64-pc-windows-gnu`);
+  no test runs there, since nothing targets it.
+
 ## 2026-12-09 · The local chat stream is decoded by the protocol crate (F4)
 
 Fixes #116.
