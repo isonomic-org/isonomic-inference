@@ -55,7 +55,9 @@ pub fn run(argv: &[String]) -> Result<(), String> {
         }
     }
     let (report, passed) = crate::block_on(smoke(&options));
-    crate::out(format_args!("{report}"));
+    // A reader that stops early does not change the outcome: the exit
+    // status still says whether the smoke test passed.
+    let _ = crate::out(format_args!("{report}"));
     if passed {
         Ok(())
     } else {

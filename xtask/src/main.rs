@@ -10,20 +10,39 @@ mod smoke;
 use std::io::Write;
 use std::process::ExitCode;
 
-/// `println!` that ends the task quietly when stdout is closed, as when the
-/// output is piped into `head`.
+/// `println!` for output that is the whole point of the task (a listing,
+/// the usage): a closed stdout ends the task quietly with success, as when
+/// the output is piped into `head`.
 #[macro_export]
 macro_rules! say {
+    () => {
+        $crate::out_or_exit(format_args!("\n"))
+    };
     ($($arg:tt)*) => {
-        $crate::out(format_args!("{}\n", format_args!($($arg)*)))
+        $crate::out_or_exit(format_args!("{}\n", format_args!($($arg)*)))
     };
 }
 
-/// Write to stdout; a closed stdout ends the task with success, since
-/// whoever read it has what they wanted.
-pub(crate) fn out(text: std::fmt::Arguments<'_>) {
+/// `println!` for progress lines: if stdout is closed they are dropped and
+/// the task goes on, so its outcome is still reported by its exit status.
+#[macro_export]
+macro_rules! note {
+    ($($arg:tt)*) => {{
+        let _ = $crate::out(format_args!("{}\n", format_args!($($arg)*)));
+    }};
+}
+
+/// Write to stdout and flush.
+pub(crate) fn out(text: std::fmt::Arguments<'_>) -> std::io::Result<()> {
     let mut stdout = std::io::stdout().lock();
-    if let Err(err) = stdout.write_fmt(text).and_then(|()| stdout.flush()) {
+    stdout.write_fmt(text).and_then(|()| stdout.flush())
+}
+
+/// Write to stdout; a closed stdout ends the task with success, since
+/// whoever read it has what they wanted. Any other failure ends it with an
+/// error.
+pub(crate) fn out_or_exit(text: std::fmt::Arguments<'_>) {
+    if let Err(err) = out(text) {
         if err.kind() == std::io::ErrorKind::BrokenPipe {
             std::process::exit(0);
         }
@@ -57,7 +76,7 @@ fn main() -> ExitCode {
     let rest: Vec<String> = argv.collect();
     let outcome = match task.as_deref() {
         None | Some("help") | Some("--help") | Some("-h") => {
-            out(format_args!("{USAGE}"));
+            out_or_exit(format_args!("{USAGE}"));
             return ExitCode::SUCCESS;
         }
         Some("smoke") => smoke::run(&rest),

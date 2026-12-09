@@ -8,9 +8,11 @@ The spec is [spec.md](spec.md). Entries up to and including #29 are in
 
 Fixes #80.
 
-- `cargo xtask` writes to stdout through `say!`/`out`: a closed stdout
-  (for example `cargo xtask models | head -1`) ends the task with success
-  instead of a panic.
+- `cargo xtask` writes to stdout through `say!` and `note!`. For a listing
+  or the usage, a closed stdout (for example `cargo xtask models | head -1`)
+  ends the task with success instead of a panic. Progress lines of `fetch`
+  and the smoke report are dropped on a closed stdout and the task goes
+  on, so its exit status still says whether it worked.
 - `--start-timeout` must be from 1 to 86400 seconds and `--max-tokens`
   from 1 to the largest 32-bit value; anything else is refused before the
   smoke test starts.

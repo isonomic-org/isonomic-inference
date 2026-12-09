@@ -91,5 +91,8 @@ mod tests {
             .contains("from 1 to 10"));
         assert!(args.positive("m", 1, u32::MAX.into()).is_err());
         assert_eq!(args.positive("absent", 7, 10), Ok(7));
+        let args = Args::parse(&argv(&["--a", "10", "--b", "11"]), &["a", "b"]).unwrap();
+        assert_eq!(args.positive("a", 1, 10), Ok(10));
+        assert!(args.positive("b", 1, 10).is_err());
     }
 }
