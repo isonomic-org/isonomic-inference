@@ -21,6 +21,6 @@ pub use chat::{
     ProviderHealth, ProviderId, ReasoningChoice,
 };
 pub use clock::{timeout, Clock, ManualClock, Sleep, SystemClock};
-pub use gate::{FixedGate, RamDenial, RamGate};
+pub use gate::{FixedGate, RamDenial, RamGate, Reservation, ReservingGate};
 pub use model::{Capability, License, ModelMetadata, ModelRef};
 pub use tools::{ChatTool, ChatToolCall, ToolCallAssembler, ToolCallDelta};

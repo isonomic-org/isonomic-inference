@@ -168,6 +168,28 @@ Fixes #80.
 - `WorkerError::Degraded` and `WorkerError::StartFailed` now point at "the
   worker's last log lines" instead of naming a function.
 
+## 2026-12-08 · Memory held for a start until its server is healthy
+
+Fixes #68.
+
+- `RamGate` gains `reserve(model_bytes) -> Result<Reservation, RamDenial>`
+  with a default that only calls `admit` and holds nothing, so an existing
+  gate, the engine's included, keeps working unchanged.
+- `ReservingGate` (`crates/inference-core/src/gate/reserving.rs`) wraps a
+  gate: each admission asks the wrapped gate about its own bytes plus
+  every reservation still held, one admission at a time. A refusal says
+  how much is held for models still starting.
+- The supervisor asks through `reserve` on every start and restart and
+  keeps the `Reservation` in the launch: released once the start probe
+  says healthy (the memory is then in use, and a gate that reads the
+  machine sees it), or when the launch ends or is stopped.
+- To get the effect, the engine wraps its gate in one `ReservingGate` and
+  hands it to every supervisor. Without that, behaviour is as before.
+- Tests: unit tests for reservations (including eight threads racing for a
+  budget of three), and `crates/llama/tests/gate.rs`: two supervisors
+  sharing a gate with room for one, and a stopped start giving its memory
+  back.
+- `gate.rs` became `gate/mod.rs` plus `gate/reserving.rs`.
 ## 2026-12-08 · Log capture reads every line to the end
 
 Fixes #65.
