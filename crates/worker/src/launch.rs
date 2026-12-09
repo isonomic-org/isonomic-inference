@@ -45,6 +45,7 @@ pub(crate) fn launch(
     spec.validate()?;
     let addr = process::alloc_loopback_addr(spec.port)?;
     let mut env = spec.env.clone();
+    env.extend(spec.owned_env.iter().cloned());
     let api_key = match &spec.secret {
         SecretMode::PerLaunch { env_var } => {
             let key = process::new_secret()?;

@@ -13,7 +13,9 @@ use std::time::Duration;
 
 use common::{Rig, SLEEPER};
 use isonomic_inference_testkit::{process_gone, read_lines, wait_until, RECORDING_STANDIN};
-use isonomic_llama::{ApiKeyMode, LlamaError, ServiceState, API_KEY_ENV, ENV_ALLOW_LIST};
+use isonomic_llama::{
+    ApiKeyMode, LlamaError, ServiceState, API_KEY_ENV, ENV_ALLOW_LIST, SETTINGS_DIR_ENV,
+};
 
 /// Variables a POSIX shell adds to its own environment. The stand-in is a
 /// shell script, so these appear in what it records; the supervisor did not
@@ -53,13 +55,18 @@ async fn the_worker_environment_contains_only_allow_listed_variables() {
     let (env, _) = recorded(rig.dir.path()).await;
     for (name, _) in &env {
         assert!(
-            ENV_ALLOW_LIST.contains(&name.as_str()) || name == API_KEY_ENV,
+            ENV_ALLOW_LIST.contains(&name.as_str())
+                || name == API_KEY_ENV
+                || name == SETTINGS_DIR_ENV,
             "{name} reached the worker but is not on the allow-list"
         );
     }
     let mut names: Vec<&str> = env.iter().map(|(n, _)| n.as_str()).collect();
     names.sort_unstable();
-    assert_eq!(names, [API_KEY_ENV, "TMPDIR"]);
+    assert_eq!(names, [API_KEY_ENV, "TMPDIR", SETTINGS_DIR_ENV]);
+    // The server's settings file can never exist: it runs with the command
+    // line it was given.
+    assert_eq!(value(&env, SETTINGS_DIR_ENV), Some("/dev/null"));
     assert_eq!(value(&env, "TMPDIR"), Some("/tmp/isonomic-test"));
     assert!(value(&env, "PATH").is_none());
     assert!(value(&env, "HOME").is_none());
@@ -126,7 +133,8 @@ async fn a_server_without_an_api_key_option_can_run_without_a_secret() {
     let endpoint = sup.ensure_running().await.unwrap();
     assert_eq!(endpoint.api_key, None);
     let (env, _) = recorded(rig.dir.path()).await;
-    assert!(env.is_empty(), "nothing at all is passed: {env:?}");
+    let names: Vec<&str> = env.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(names, [SETTINGS_DIR_ENV], "nothing else is passed: {env:?}");
     let probes = rig.server.requests_to("GET /health");
     assert!(probes.iter().all(|p| p.authorization.is_none()));
 }
@@ -202,4 +210,14 @@ async fn the_worker_dies_with_its_parent() {
     parent.wait().unwrap();
 
     wait_until("the orphaned worker to be killed", || process_gone(worker)).await;
+}
+
+#[test]
+fn a_configuration_cannot_point_the_server_at_its_own_settings() {
+    let mut config = isonomic_llama::LlamaConfig::new("/bin/server".into(), "/m.gguf".into());
+    config.env = vec![(SETTINGS_DIR_ENV.to_string(), "/somewhere".to_string())];
+    assert!(matches!(
+        config.validate(),
+        Err(LlamaError::EnvNotAllowed(ref n)) if n == SETTINGS_DIR_ENV
+    ));
 }

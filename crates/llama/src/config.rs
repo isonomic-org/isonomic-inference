@@ -25,6 +25,10 @@ pub const HEALTH_PATH: &str = "/health";
 /// the key this way keeps it out of the process list.
 pub const API_KEY_ENV: &str = "LLAMA_API_KEY";
 
+/// The variable that tells the server where to look for its settings file.
+/// The supervisor sets it itself; see [`LlamaConfig::to_spec`].
+pub const SETTINGS_DIR_ENV: &str = "XDG_CONFIG_HOME";
+
 /// The only environment variables a worker may be started with. The worker's
 /// environment is built from this list; nothing is inherited from the parent
 /// process. Values come from [`LlamaConfig::env`]. The API key is not on it:
@@ -254,6 +258,10 @@ impl LlamaConfig {
         }
         spec.env = self.env.clone();
         spec.env_allow_list = ENV_ALLOW_LIST.iter().map(|n| n.to_string()).collect();
+        // The server reads settings from a file under this directory; one
+        // under `/dev/null` can never exist, so it reads none of them and
+        // runs with the command line it is given.
+        spec.owned_env = vec![(SETTINGS_DIR_ENV.to_string(), "/dev/null".to_string())];
         spec.port = self.port;
         spec.idle_unload = self.idle_unload;
         spec.start_timeout = self.start_timeout;

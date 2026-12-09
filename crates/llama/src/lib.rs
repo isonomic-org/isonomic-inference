@@ -25,7 +25,7 @@ use isonomic_worker::WorkerSupervisor;
 pub use build::{parse_build, server_build, DEFAULT_VERSION_TIMEOUT, TESTED_BUILD};
 pub use config::{
     ApiKeyMode, LlamaConfig, Pooling, Reasoning, ServerMode, API_KEY_ENV, DEFAULT_CONTEXT_SIZE,
-    ENV_ALLOW_LIST, HEALTH_PATH, WORKER_NAME,
+    ENV_ALLOW_LIST, HEALTH_PATH, SETTINGS_DIR_ENV, WORKER_NAME,
 };
 pub use isonomic_worker::{
     probe_http, restart_backoff_secs, should_trip_breaker, ActivityGuard, Endpoint, ServiceState,
