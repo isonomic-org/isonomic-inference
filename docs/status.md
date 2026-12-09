@@ -8,7 +8,7 @@ log capture fix of 8 December, are in
 
 ## 2026-12-09 · Server build checked before a start (F11)
 
-Fixes #ISSUE.
+Fixes #115.
 
 - **Tested build: b12387**, in one constant, `isonomic_llama::TESTED_BUILD`.
 - `LlamaConfig::minimum_build` (`None` by default: no check). When set,
