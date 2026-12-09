@@ -103,7 +103,11 @@ async fn attempt(
             // connection never waits for it.
             let mut writer = Writer::start(part.path().to_path_buf(), have, guard);
             if !writer.ready().await {
-                return Err(writer.failure().await.into());
+                // A part file that cannot be read would fail every call
+                // after this one too: it goes, and the next starts afresh.
+                let failure = writer.failure().await;
+                part.discard();
+                return Err(failure.into());
             }
             if have == job.spec.size_bytes {
                 // Interrupted after its last byte: perhaps complete already.
