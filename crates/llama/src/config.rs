@@ -9,6 +9,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use crate::build::{self, DEFAULT_VERSION_TIMEOUT};
 use isonomic_worker::{restart_backoff_secs, HttpProbe, SecretMode, WorkerError, WorkerSpec};
 
 /// Name of the worker in log lines.
@@ -142,6 +143,15 @@ pub struct LlamaConfig {
     pub extra_args: Vec<String>,
     /// Environment for the worker. Every name must be on [`ENV_ALLOW_LIST`].
     pub env: Vec<(String, String)>,
+    /// The oldest server build a start accepts. `Some`: before the first
+    /// start asks the memory gate, the binary's build is read from its
+    /// version output, and an older or unreadable build fails the start
+    /// with `BuildTooOld` or `BuildUnreadable`. `None` (default): no check.
+    /// [`TESTED_BUILD`](crate::TESTED_BUILD) is the build this crate was
+    /// checked against.
+    pub minimum_build: Option<u32>,
+    /// How long the binary has to print its version for that check.
+    pub version_timeout: Duration,
 }
 
 impl LlamaConfig {
@@ -164,6 +174,8 @@ impl LlamaConfig {
             backoff: default_backoff,
             extra_args: Vec::new(),
             env: Vec::new(),
+            minimum_build: None,
+            version_timeout: DEFAULT_VERSION_TIMEOUT,
         }
     }
 
@@ -193,6 +205,7 @@ impl LlamaConfig {
             },
             ApiKeyMode::Disabled => SecretMode::Disabled,
         };
+        spec.preflight = build::preflight(self);
         spec.env = self.env.clone();
         spec.env_allow_list = ENV_ALLOW_LIST.iter().map(|n| n.to_string()).collect();
         spec.port = self.port;
@@ -342,6 +355,9 @@ mod tests {
         assert_eq!(cfg.steady_probe_interval, Duration::from_secs(30));
         assert_eq!((cfg.backoff)(0), Duration::from_secs(1));
         assert_eq!((cfg.backoff)(10), Duration::from_secs(60));
+        assert_eq!(cfg.minimum_build, None);
+        assert!(cfg.to_spec().preflight.is_none());
+        assert_eq!(cfg.version_timeout, Duration::from_secs(10));
         assert!(cfg.validate().is_ok());
     }
 

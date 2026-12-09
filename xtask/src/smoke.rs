@@ -12,8 +12,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
-use isonomic_inference_core::{ChatMessage, ChatRequest, EmbedRequest, FixedGate};
-use isonomic_llama::{LlamaConfig, LlamaSupervisor, ServerMode};
+use isonomic_inference_core::{ChatMessage, ChatRequest, EmbedRequest, FixedGate, SystemClock};
+use isonomic_llama::{server_build, LlamaConfig, LlamaSupervisor, ServerMode, TESTED_BUILD};
 use isonomic_provider::{InferenceProvider, LocalLlama};
 
 use crate::args::Args;
@@ -73,6 +73,11 @@ async fn smoke(options: &Options) -> (String, bool) {
     row(&mut out, "host", &host);
     row(&mut out, "server", &options.server.display().to_string());
     row(&mut out, "server version", &server_version(&options.server));
+    row(
+        &mut out,
+        "server build",
+        &server_build_row(&options.server).await,
+    );
     row(&mut out, "model", &describe(&options.model));
 
     let _ = writeln!(out, "\nchat");
@@ -144,6 +149,16 @@ fn server_version(server: &Path) -> String {
             }
         }
         Err(err) => format!("(could not run --version: {err})"),
+    }
+}
+
+/// The build the supervisor reads from the server, against the tested one.
+async fn server_build_row(server: &Path) -> String {
+    let config = LlamaConfig::new(server.to_path_buf(), PathBuf::new());
+    match server_build(&config, &SystemClock).await {
+        Ok(build) if build == TESTED_BUILD => format!("{build} (the tested build)"),
+        Ok(build) => format!("{build} (tested: {TESTED_BUILD})"),
+        Err(err) => format!("({err}; tested: {TESTED_BUILD})"),
     }
 }
 
