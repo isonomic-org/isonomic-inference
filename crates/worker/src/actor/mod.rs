@@ -84,6 +84,8 @@ pub(crate) fn spawn(shared: Arc<Shared>) -> mpsc::UnboundedSender<Command> {
         start_error: None,
         deadline: None,
         attempt: 0,
+        start_probe_wait: Duration::ZERO,
+        healthy_since: None,
         steady_failures: 0,
         port_retries: 0,
         start_probe: None,
@@ -112,6 +114,10 @@ struct Actor {
     start_error: Option<WorkerError>,
     deadline: Option<Instant>,
     attempt: u32,
+    /// The wait before the next start probe of the current launch.
+    start_probe_wait: Duration,
+    /// When the current launch became healthy.
+    healthy_since: Option<Instant>,
     /// Steady probe failures of the current launch.
     steady_failures: u32,
     /// Launches of the current start retried because their port was taken.
@@ -253,6 +259,7 @@ impl Actor {
         self.deadline = Some(self.shared.clock.now() + self.shared.spec.start_timeout);
         self.steady_failures = 0;
         self.hung = false;
+        self.start_probe_wait = self.shared.spec.first_probe_interval;
         self.start_probe = Some(probe_after(&self.shared, endpoint, None));
     }
 
@@ -275,6 +282,7 @@ impl Actor {
             let endpoint = launch.endpoint.clone();
             self.phase = Phase::Healthy;
             let now = self.shared.clock.now();
+            self.healthy_since = Some(now);
             {
                 let mut recorded = self.shared.recorded.lock().expect("recorded lock");
                 let since = recorded.launched_at.unwrap_or(now);
@@ -302,8 +310,14 @@ impl Actor {
             process::kill_group_now(launch.pid);
             self.start_error = Some(WorkerError::StartTimeout(self.shared.spec.start_timeout));
         } else {
-            let interval = Some(self.shared.spec.probe_interval);
-            self.start_probe = Some(probe_after(&self.shared, launch.endpoint.clone(), interval));
+            // Probe again soon, then less often: 100 ms doubling to the
+            // start interval, so a model that loads fast is ready fast.
+            let ceiling = self.shared.spec.probe_interval;
+            let wait = self.start_probe_wait.min(ceiling);
+            let next = wait.saturating_mul(2).max(Duration::from_millis(1));
+            self.start_probe_wait = next.min(ceiling);
+            let endpoint = launch.endpoint.clone();
+            self.start_probe = Some(probe_after(&self.shared, endpoint, Some(wait)));
         }
     }
 

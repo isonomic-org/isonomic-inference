@@ -101,7 +101,7 @@ async fn another_kind_of_worker_runs_through_the_same_lifecycle() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_worker_is_probed_at_the_start_interval_until_its_probe_passes() {
+async fn a_worker_is_probed_at_growing_intervals_until_its_probe_passes() {
     let dir = tempfile::tempdir().unwrap();
     let asked = Arc::new(AtomicUsize::new(0));
     let clock = Arc::new(ManualClock::new());
@@ -115,8 +115,9 @@ async fn a_worker_is_probed_at_the_start_interval_until_its_probe_passes() {
         let sup = Arc::clone(&sup);
         async move { sup.ensure_running().await.map(|_| ()) }
     });
-    let interval = Duration::from_secs(5);
-    for probes_so_far in 1..=2 {
+    // 100 ms after the first failed probe, then 200 ms.
+    for (probes_so_far, ms) in [(1, 100), (2, 200)] {
+        let interval = Duration::from_millis(ms);
         // The wait between start probes, not the timeout of a probe still
         // running.
         wait_until("the wait between start probes", || {

@@ -69,8 +69,10 @@ size)` → spawn → probe until 200 or the start deadline) → `POST
 fragments) → caller. Every chunk calls `touch`, which resets the idle timer.
 
 **Embeddings.** Same start path against an instance launched with
-`--embeddings`; one `POST /v1/embeddings` with the whole input list; the
-reply is read into a JSON tree and copied into `Vec<Vec<f32>>`.
+`--embeddings` (and `--pooling` when `LlamaConfig::pooling` is set); one
+`POST /v1/embeddings` per batch of inputs, in order, each reply read
+straight into `f32` vectors and checked for count and length; a refused
+batch is retried one input at a time to name the input.
 
 **Lifecycle.** Three tasks per healthy worker: the *monitor* owns the child
 (reap → breaker window → backoff → gate → relaunch → probe), the *steady
@@ -201,10 +203,10 @@ are in the backlog files.
 | F6 | P1 | Typed errors: context overflow, mid-stream crash, time-out | M | Shared contract |
 | F7 | P1 | Memory gate is asked about the whole load, not the file | S | Shared contract |
 | F8 | P1 | Launch tuning owned by the config; network-fetch arguments reserved | M | — |
-| F9 | P1 | Faster readiness: start probe backs off from 100 ms | S | — |
-| F10 | P1 | Embeddings: batching, typed parsing, pooling and dimensions | M | — |
+| F9 | P1 | Faster readiness: start probe backs off from 100 ms | S | done (9 Dec) |
+| F10 | P1 | Embeddings: batching, typed parsing, pooling and dimensions | M | done (9 Dec): batches by count |
 | F11 | P1 | Server build check at launch | S | — |
-| F12 | P1 | Restart backoff resets after a stable period | S | — |
+| F12 | P1 | Restart backoff resets after a stable period | S | done (9 Dec) |
 | F13 | P1 | Downloads: resume, free-space check, cancel, single flight | L | — |
 | F14 | P2 | Verified marker for cached models | S | Approval (spec) |
 | F15 | P2 | Request controls: stop, top-p, seed, structured output | M | Decision |

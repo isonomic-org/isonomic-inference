@@ -91,13 +91,19 @@ process and handles starts, stops, restarts and unloads one at a time.
   supervisor asks through `reserve` and holds what was admitted until the
   server is healthy or the launch ends, so with a `ReservingGate` two
   starts at the same time are asked about together.
-- **Health.** A port check, then a protocol probe. Every 5 s while starting
-  (bounded by the start timeout, 120 s), every 30 s after.
+- **Health.** A port check, then a protocol probe. While starting, the
+  first probe runs at once and each failed one is followed by a wait of
+  100 ms, doubling to 5 s (`first_probe_interval`, `probe_interval`); the
+  start timeout, 120 s, is checked after each failed probe: the first
+  probe at or past it ends the start. Every 30 s after.
 - **Hung worker.** Two failed steady-state probes with the process alive:
   kill it and let the crash path restart it.
-- **Crash recovery.** Backoff from 1 s doubling to 60 s. More than five
-  restarts in ten minutes trips the breaker: the worker is `Degraded`, its
-  last 50 log lines are kept, and `reset` allows another attempt.
+- **Crash recovery.** Backoff from 1 s doubling to 60 s. A worker that has
+  stayed healthy for ten minutes (the breaker window) since its last start
+  restarts after 1 s again, whether or not it was ever unloaded. More than
+  five restarts in ten minutes trips the breaker: the worker is
+  `Degraded`, its last 50 log lines are kept, and `reset` allows another
+  attempt.
 - **Idle unload.** After the idle timeout with no activity the worker is
   stopped on purpose. This is not counted as a crash, and the next request
   starts it again. Activity (`touch`, and every streamed token) keeps the
