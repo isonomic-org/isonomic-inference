@@ -1,8 +1,8 @@
 # Isonomic Inference: status
 
 What is actually built, newest first, with every deviation and deferral.
-The spec is [spec.md](spec.md). Entries up to and including Decision 5
-(#49) are in [status-archive.md](status-archive.md).
+The spec is [spec.md](spec.md). Entries up to and including 4 December
+2026 are in [status-archive.md](status-archive.md).
 
 ## 2026-12-09 · Catalogue: entries that cannot answer left out; always-reasoning models
 
@@ -54,12 +54,72 @@ Fixes #57.
   fails on any entry without one, and on an address that does not end in
   the entry's file name.
 - `cargo xtask check-catalogue [<id>...]` sends one HEAD request per entry
-  (redirects not followed) and compares the host's `x-linked-size` and
-  `x-linked-etag` with the entry, and `x-repo-commit` with the pin. It needs
-  the network and is run by hand, not in CI; its comparison is unit-tested
-  offline. On 9 December all 36 entries matched.
+  (redirects not followed, 30 s limit each) and compares the host's
+  `x-linked-size` and `x-linked-etag` with the entry, and `x-repo-commit`
+  with the pin; a missing header is a failure. It needs the network and is
+  run by hand, not in CI; its comparison is unit-tested offline. On
+  9 December all 36 entries matched.
 - Not done here: the engine could compare a download's `content-length`
   with `size_bytes` before writing anything.
+
+## 2026-12-08 · Protocol: usage totals and stream encoding cost
+
+- **Usage totals:** the responses format's `total_tokens`, the one count
+  the crate adds up from two wire values, is capped at the largest count
+  instead of wrapping (whole replies and the stream's closing event). The
+  chat and messages formats copy counts and add none. Tests in
+  `crates/protocol/tests/usage_totals.rs` carry `u64::MAX` counts through
+  every format, both directions.
+- **Stream encoding in linear time:** the responses stream encoder appended
+  each text or refusal delta by rebuilding the part's whole text, so a long
+  reply took time in proportion to the square of its length. Parts now
+  keep their text in a growing buffer (`wire/responses/part.rs`). The other
+  encoders and the decoders already appended in place.
+  `crates/protocol/tests/stream_cost.rs` counts the bytes each encoder and
+  decoder allocates, with a counting allocator and no clock: four times the
+  deltas must cost under six times the bytes, in every format, for text,
+  refusal, reasoning and tool arguments, and 200,000 responses text deltas
+  must stay under 16 KiB per delta.
+- No wire format, shared contract or frozen type changed.
+
+## 2026-12-08 · Model download: plain file names, a size limit, one download per file
+
+- **File names** (`crates/library/src/file_name.rs`): `ensure_model_with`
+  accepts only one plain file name (no separator, not `.` or `..`, not
+  absolute, no control character or colon, not hidden, not ending in
+  `.part`, a dot or a space, not a device name such as `CON` or `COM1`, at
+  most 200 bytes) and returns `ModelError::InvalidFileName`
+  before it creates the directory or sends a request. The manifest checks
+  its entries with the same rule. A directory or a link at the model's path
+  is reported as `ModelError::NotAFile` and left as it is.
+- **Size limit:** a download may not exceed the spec's `size_bytes`, nor
+  `MAX_DOWNLOAD_BYTES` (256 GiB) when the size is zero. A larger declared
+  Content-Length is refused before the body; a longer body is cut off at the
+  limit and the connection closed. Both return `ModelError::TooLarge`.
+- **One download per file:** calls in one process for the same file (by the
+  canonical path of the models directory) run one at a time; the later ones
+  find the verified file and report `Verifying`, `Cached`. Every download
+  writes its own `<file>.<pid>-<n>.part`, created new, synced and renamed
+  into place only after its hash matches, so the returned path is always a
+  complete, verified file.
+- **No `.part` left behind (#71):** the part file is removed on every
+  failure, including a transport error, a size over the limit and a caller
+  that drops the download halfway. The repro
+  `a_download_cut_off_halfway_leaves_no_part_file` runs without `#[ignore]`.
+- Tests: `crates/library/tests/download.rs` (the former unit tests),
+  `download_limits.rs`, `download_concurrent.rs`, `download_failures.rs`,
+  all against local servers on loopback.
+- Deferred: the per-file lock is per process. Two processes sharing one
+  models directory still never return a partial file, but may both
+  download. A part file left by a process that was killed is not swept.
+  On Windows, a part file that is still open when a download is dropped
+  cannot be removed at once and may stay; the CI runs Linux and macOS.
+  The lock key is not case-folded on case-insensitive file systems.
+  Of F13 (`architecture-backlog-2.md`), one download per file and the sync
+  before the rename are done; resume, the free-space check, the stall limit
+  and hashing off the async threads remain. Until resume exists, a dropped
+  download removes its part file rather than keeping it.
+  No shared contract, wire format or the frozen trait changed.
 
 ## 2026-12-08 · Log capture reads every line to the end
 
@@ -205,45 +265,3 @@ Fixes #84 (F1), #86 (F3), #85 (F2), #61, #62, #63, #64, #66, #67 and #83.
   opened yet (one per feature, label `feature`; F5, F6, F7, F15 and F17
   wait for a decision on a shared contract); nothing was run against a real server,
   so statements about server flags are marked "to verify".
-
-## 2026-12-04 · Deterministic test harness: no busy stand-ins, no freed ports
-
-- **Two flakes fixed in testkit**, each failing roughly once in 15 full runs:
-  - *"Text file busy" on spawn.* `write_script` opened the stand-in for
-    writing in the test process; a parallel test forking at that moment
-    carried the writable descriptor into its child until the child exec'd,
-    and launching the script then failed with `ETXTBSY`. The body now goes
-    to a staging file and a separate `/bin/cp` process creates the
-    executable, so the test process never holds it open for writing.
-  - *A "dead" port that came back to life.* `dead_port()` bound port 0 and
-    closed it; a parallel test's fake server could take that port and answer
-    the probe, so the start-deadline test hung to its 30 s safety limit.
-    `DeadPort` (testkit) keeps the port bound without listening: connections
-    are refused and no one else can bind it while the guard lives. Used by
-    the lifecycle tests and the worker's health-probe test.
-- No production code, shared contract or wire format changed.
-- Deferred, unchanged: the worker's own port allocation with no port given
-  still has the drop-then-bind window documented in `process.rs`.
-- Checked: 150 runs of the lifecycle tests and 40 full `cargo test` runs,
-  no failures (before: 2 failures in 30 full runs).
-
-## 2026-11-27 · The model catalogue: 36 models, with row fields
-
-- **36 entries:** 30 chat models and 6 embedding models, single-file weights
-  from each publisher's official repository, in `models.json` plus
-  `models/google.json`, `mistral.json`, `more.json` and `qwen.json` (split to
-  keep each file under the size limit). Phi-3 mini is replaced by Phi-4 mini.
-  Left out: models whose licences are outside the allow-list, and sharded or
-  very large ones.
-- **New entries are `draft: true`** until a real download confirms the
-  hash. Hashes and sizes were read twice from the model host and agreed; the
-  hash is enforced on every download either way.
-- **Row fields:** `publisher`, `about`, `min_ram_gb` and `tags` (tools,
-  vision, code, reasoning) on every entry, all optional in the format.
-- **`default_chat_by_ram`:** the default chat model by memory (8, 16, 32 and
-  64 GB). `Manifest::default_chat_for_ram(gb)` takes the entry for the largest
-  memory at or below the machine's, else `default_chat`.
-- **`Manifest::from_parts`** reads the main file and the others; an id listed
-  twice anywhere is refused.
-- Tests: the built-in catalogue loads with every row field, the default by
-  memory and its fallback, a duplicate across files.

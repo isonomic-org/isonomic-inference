@@ -3,6 +3,48 @@
 Entries moved out of [status.md](status.md) to keep it small, newest first.
 The Milestone 0 build is in [status-milestone-0.md](status-milestone-0.md).
 
+## 2026-12-04 · Deterministic test harness: no busy stand-ins, no freed ports
+
+- **Two flakes fixed in testkit**, each failing roughly once in 15 full runs:
+  - *"Text file busy" on spawn.* `write_script` opened the stand-in for
+    writing in the test process; a parallel test forking at that moment
+    carried the writable descriptor into its child until the child exec'd,
+    and launching the script then failed with `ETXTBSY`. The body now goes
+    to a staging file and a separate `/bin/cp` process creates the
+    executable, so the test process never holds it open for writing.
+  - *A "dead" port that came back to life.* `dead_port()` bound port 0 and
+    closed it; a parallel test's fake server could take that port and answer
+    the probe, so the start-deadline test hung to its 30 s safety limit.
+    `DeadPort` (testkit) keeps the port bound without listening: connections
+    are refused and no one else can bind it while the guard lives. Used by
+    the lifecycle tests and the worker's health-probe test.
+- No production code, shared contract or wire format changed.
+- Deferred, unchanged: the worker's own port allocation with no port given
+  still has the drop-then-bind window documented in `process.rs`.
+- Checked: 150 runs of the lifecycle tests and 40 full `cargo test` runs,
+  no failures (before: 2 failures in 30 full runs).
+
+## 2026-11-27 · The model catalogue: 36 models, with row fields
+
+- **36 entries:** 30 chat models and 6 embedding models, single-file weights
+  from each publisher's official repository, in `models.json` plus
+  `models/google.json`, `mistral.json`, `more.json` and `qwen.json` (split to
+  keep each file under the size limit). Phi-3 mini is replaced by Phi-4 mini.
+  Left out: models whose licences are outside the allow-list, and sharded or
+  very large ones.
+- **New entries are `draft: true`** until a real download confirms the
+  hash. Hashes and sizes were read twice from the model host and agreed; the
+  hash is enforced on every download either way.
+- **Row fields:** `publisher`, `about`, `min_ram_gb` and `tags` (tools,
+  vision, code, reasoning) on every entry, all optional in the format.
+- **`default_chat_by_ram`:** the default chat model by memory (8, 16, 32 and
+  64 GB). `Manifest::default_chat_for_ram(gb)` takes the entry for the largest
+  memory at or below the machine's, else `default_chat`.
+- **`Manifest::from_parts`** reads the main file and the others; an id listed
+  twice anywhere is refused.
+- Tests: the built-in catalogue loads with every row field, the default by
+  memory and its fallback, a duplicate across files.
+
 ## 2026-11-27 · Decision 5: tool calls on the chat types; joining fragments
 
 - **Decision 5 is approved** (27 Nov, recorded after #49 merged): the

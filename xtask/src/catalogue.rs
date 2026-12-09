@@ -10,6 +10,8 @@
 //! `x-linked-etag`, and names the commit it served in `x-repo-commit`. This
 //! needs the network, so it is run by hand, never in CI.
 
+use std::time::Duration;
+
 use isonomic_inference_core::ModelRef;
 use isonomic_model_library::{Manifest, ModelEntry};
 use reqwest::header::HeaderMap;
@@ -65,10 +67,9 @@ pub fn compare(entry: &ModelEntry, answer: &HostAnswer) -> Vec<String> {
         return problems;
     }
     match &answer.commit {
-        Some(commit) if commit != revision => {
-            problems.push(format!("the host served commit {commit}, not {revision}"))
-        }
-        _ => {}
+        Some(commit) if commit == revision => {}
+        Some(commit) => problems.push(format!("the host served commit {commit}, not {revision}")),
+        None => problems.push("the host named no commit".to_string()),
     }
     match answer.size {
         Some(size) if size == entry.meta.size_bytes => {}
@@ -102,6 +103,7 @@ pub fn check(argv: &[String]) -> Result<(), String> {
     };
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(30))
         .build()
         .map_err(|e| e.to_string())?;
     let failed = crate::block_on(async {
@@ -188,11 +190,20 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_hash_an_error_status_or_a_branch_fails() {
+    fn a_missing_hash_or_commit_an_error_status_or_a_branch_fails() {
         let e = entry();
         let size = e.meta.size_bytes.to_string();
-        let no_hash = HostAnswer::from_headers(200, &headers(&[("content-length", &size)]));
+        let no_hash = HostAnswer::from_headers(
+            200,
+            &headers(&[("content-length", &size), ("x-repo-commit", COMMIT)]),
+        );
         assert_eq!(compare(&e, &no_hash), ["the host gave no sha256"]);
+        let etag = format!("\"{}\"", e.sha256);
+        let no_commit = HostAnswer::from_headers(
+            302,
+            &headers(&[("x-linked-size", &size), ("x-linked-etag", &etag)]),
+        );
+        assert_eq!(compare(&e, &no_commit), ["the host named no commit"]);
         let gone = HostAnswer::from_headers(404, &HeaderMap::new());
         assert_eq!(compare(&e, &gone), ["the host answered HTTP 404"]);
         let mut branch = entry();

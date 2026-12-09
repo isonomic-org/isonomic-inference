@@ -15,6 +15,7 @@ use isonomic_inference_core::{Capability, ModelMetadata, ModelRef};
 use serde::{Deserialize, Serialize};
 
 use crate::download::ModelSpec;
+use crate::file_name::file_name_problem;
 
 /// Ceiling for the default chat model: it must fit the smallest hardware
 /// profile's budget (up to 4 GB).
@@ -270,9 +271,8 @@ fn validate(entry: &ModelEntry) -> Result<(), ManifestError> {
     if entry.meta.capabilities.is_empty() {
         return Err(invalid("no capabilities are listed"));
     }
-    let name = &entry.file_name;
-    if name.is_empty() || name.contains('/') || name.contains('\\') || name.starts_with('.') {
-        return Err(invalid("the file name must be a plain file name"));
+    if let Some(problem) = file_name_problem(&entry.file_name) {
+        return Err(invalid(problem));
     }
     Ok(())
 }
