@@ -395,6 +395,21 @@ mod tests {
     }
 
     #[test]
+    fn a_variable_the_supervisor_sets_cannot_come_from_the_configuration() {
+        let mut spec = spec();
+        // Allow-listed, yet owned by the supervisor: still refused.
+        spec.env_allow_list = vec!["SETTINGS".to_string()];
+        spec.owned_env = vec![("SETTINGS".to_string(), "/dev/null".to_string())];
+        spec.env = vec![("SETTINGS".to_string(), "/elsewhere".to_string())];
+        assert!(matches!(
+            spec.validate(),
+            Err(WorkerError::EnvNotAllowed(ref n)) if n == "SETTINGS"
+        ));
+        spec.env.clear();
+        assert!(spec.validate().is_ok());
+    }
+
+    #[test]
     fn the_environment_is_limited_to_the_allow_list() {
         let mut spec = spec();
         spec.secret = SecretMode::PerLaunch {
