@@ -1,9 +1,10 @@
 # Isonomic Inference: status
 
 What is actually built, newest first, with every deviation and deferral.
-The spec is [spec.md](spec.md). Most older entries, from 6 to 9 December 2026,
-are in [status-archive-2.md](status-archive-2.md); earlier ones are in
-[status-archive.md](status-archive.md).
+The spec is [spec.md](spec.md). Older entries are in
+[status-archive-3.md](status-archive-3.md) (9 December 2026),
+[status-archive-2.md](status-archive-2.md) (6 to 8 December) and
+[status-archive.md](status-archive.md) (before that).
 
 ## 2026-12-09 · Keep a model loaded longer, or unload it now (F19)
 
