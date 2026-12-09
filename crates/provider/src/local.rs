@@ -18,9 +18,14 @@ use isonomic_inference_core::{
 use isonomic_llama::{
     ActivityGuard, Endpoint, LlamaError, LlamaSupervisor, ServerMode, ServiceState,
 };
+use isonomic_model_protocol::Limits;
 
 use crate::provider::{ChatStream, GatewayError, InferenceProvider};
-use crate::sse::{parse_stream_line, LineBuffer, SseEvent, ToolIndexer};
+use crate::sse::ChatStreamDecoder;
+
+mod embed;
+
+pub use embed::DEFAULT_EMBEDDING_BATCH;
 
 /// Whether a request may turn reasoning on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,6 +64,7 @@ pub struct LocalLlama {
     context_length: Option<u32>,
     reasoning_policy: ReasoningPolicy,
     always_reasons: bool,
+    embedding_batch: usize,
     client: reqwest::Client,
 }
 
@@ -70,6 +76,7 @@ impl LocalLlama {
             context_length: None,
             reasoning_policy: ReasoningPolicy::for_this_machine(),
             always_reasons: false,
+            embedding_batch: DEFAULT_EMBEDDING_BATCH,
             // Requests go to loopback only. Proxy settings in the environment
             // must never be able to route them anywhere else.
             client: reqwest::Client::builder()
@@ -117,6 +124,18 @@ impl LocalLlama {
     /// a reply cut off by the token limit would come back with no text.
     pub fn with_always_reasons(mut self, always_reasons: bool) -> Self {
         self.always_reasons = always_reasons;
+        self
+    }
+
+    /// How many inputs go out in one embeddings request.
+    pub fn embedding_batch(&self) -> usize {
+        self.embedding_batch
+    }
+
+    /// Send embeddings inputs in requests of at most `count` (at least
+    /// one). The vectors still come back in input order, as one list.
+    pub fn with_embedding_batch(mut self, count: usize) -> Self {
+        self.embedding_batch = count.max(1);
         self
     }
 
@@ -256,40 +275,23 @@ impl InferenceProvider for LocalLlama {
             // In flight until the stream ends or is dropped.
             let _activity = activity;
             let mut bytes = response.bytes_stream();
-            let mut lines = LineBuffer::default();
-            let mut indexer = ToolIndexer::default();
-            let mut done = false;
-            'outer: loop {
-                let (batch, ended) = match bytes.next().await {
-                    Some(chunk) => (lines.push(&chunk?), false),
-                    None => (lines.finish().into_iter().collect(), true),
+            // Bounded: one line and one event at a time, under the
+            // protocol crate's default limits.
+            let mut decoder = ChatStreamDecoder::new(Limits::default());
+            loop {
+                let (items, ended) = match bytes.next().await {
+                    Some(read) => (decoder.push(&read?), false),
+                    None => (decoder.finish(), true),
                 };
-                for line in batch {
-                    match parse_stream_line(&line, &mut indexer)? {
-                        SseEvent::Chunk(c) => {
-                            // Active streams count as activity for idle unload.
-                            supervisor.touch();
-                            yield c;
-                        }
-                        SseEvent::Done => {
-                            done = true;
-                            break 'outer;
-                        }
-                        SseEvent::Ignore => {}
-                    }
+                for item in items {
+                    let chunk = item?;
+                    // Active streams count as activity for idle unload.
+                    supervisor.touch();
+                    yield chunk;
                 }
-                if ended {
+                if ended || decoder.is_done() {
                     break;
                 }
-            }
-            // The model server always ends a stream with `[DONE]`. Without
-            // it the reply may be cut short: say so rather than end as if it
-            // were complete. A server that leaves the marker out is not
-            // supported.
-            if !done {
-                Err(GatewayError::Protocol(
-                    "the stream ended before the server marked it complete".to_string(),
-                ))?;
             }
         };
         Ok(Box::pin(stream) as ChatStream)
@@ -297,31 +299,15 @@ impl InferenceProvider for LocalLlama {
 
     async fn embeddings(&self, req: EmbedRequest) -> Result<Embeddings, GatewayError> {
         self.require(Capability::Embeddings)?;
-        let (endpoint, _activity) = self.ensure_endpoint().await?;
-        let body = self.request_body(serde_json::to_value(&req), &req.model, false)?;
-        let response = self
-            .post(&endpoint, "/v1/embeddings")
-            .json(&body)
-            .send()
-            .await?
-            .error_for_status()?;
-        let value: serde_json::Value = response.json().await?;
-        let data = value["data"]
-            .as_array()
-            .ok_or_else(|| GatewayError::Protocol("missing data array".to_string()))?;
-        let mut vectors = Vec::with_capacity(data.len());
-        for item in data {
-            let embedding = item["embedding"]
-                .as_array()
-                .ok_or_else(|| GatewayError::Protocol("missing embedding".to_string()))?;
-            vectors.push(
-                embedding
-                    .iter()
-                    .map(|x| x.as_f64().unwrap_or(0.0) as f32)
-                    .collect(),
-            );
+        // Nothing to embed needs no server.
+        if req.input.is_empty() {
+            return Ok(Embeddings {
+                vectors: Vec::new(),
+            });
         }
-        Ok(Embeddings { vectors })
+        // In flight, and the worker kept loaded, until every batch is in.
+        let _activity = self.ensure_endpoint().await?.1;
+        self.embed_batches(&req).await
     }
 
     fn cost(&self, _req: &ChatRequest) -> CostEstimate {

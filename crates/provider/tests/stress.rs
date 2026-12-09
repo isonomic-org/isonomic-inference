@@ -240,7 +240,6 @@ async fn a_stream_cut_off_before_done_is_an_error() {
 /// An embedding that is not a list of numbers is a protocol error, not a
 /// vector of zeros.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "known defect #87: non-numeric embedding values are silently read as 0.0"]
 async fn a_malformed_embedding_is_an_error() {
     let dir = tempfile::tempdir().unwrap();
     let reply = concat!(
@@ -261,7 +260,11 @@ async fn a_malformed_embedding_is_an_error() {
             input: vec!["x".to_string()],
         })
         .await;
-    assert!(result.is_err(), "got {:?}", result.map(|e| e.vectors));
+    assert!(
+        matches!(result, Err(isonomic_provider::GatewayError::Protocol(_))),
+        "got {:?}",
+        result.map(|e| e.vectors)
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -371,4 +374,25 @@ async fn an_end_marker_without_a_line_ending_completes_the_reply() {
     ))
     .await;
     assert_eq!(items, [Ok("Hel".to_string())]);
+}
+
+/// A line longer than the stream decoder's limit ends the reply with a
+/// protocol error instead of growing a buffer without bound; the text
+/// before it is delivered.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_line_over_the_limit_is_a_protocol_error() {
+    let reply = format!(
+        "{}{}data: {}\n\n",
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n",
+        "data: {\"choices\":[{\"delta\":{\"content\":\"Hel\"},\"finish_reason\":null}]}\n\n",
+        "x".repeat(1 << 20),
+    );
+    let items = chat_items(Box::leak(reply.into_boxed_str())).await;
+    assert_eq!(items[0], Ok("Hel".to_string()));
+    assert_eq!(items.len(), 2, "{:?}", &items[1..]);
+    assert!(
+        matches!(&items[1], Err(m) if m.contains("protocol error") && m.contains("over the limit")),
+        "{:?}",
+        items[1]
+    );
 }

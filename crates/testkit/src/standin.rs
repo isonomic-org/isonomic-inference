@@ -9,10 +9,12 @@ use std::path::{Path, PathBuf};
 
 /// A stand-in that records how it was started, then stays alive. `{dir}` is
 /// replaced with the directory to write `env.txt` and `args.txt` into;
-/// `args.txt` is written last, so its presence means both are complete.
+/// `args.txt` is written last, under another name and then renamed into
+/// place, so its presence means both are complete.
 pub const RECORDING_STANDIN: &str = "#!/bin/sh\n\
 /usr/bin/env > \"{dir}/env.txt\"\n\
-printf '%s\\n' \"$@\" > \"{dir}/args.txt\"\n\
+printf '%s\\n' \"$@\" > \"{dir}/args.tmp\"\n\
+/bin/mv \"{dir}/args.tmp\" \"{dir}/args.txt\"\n\
 exec /bin/sleep 3600\n";
 
 /// Write an executable script.

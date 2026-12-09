@@ -530,6 +530,7 @@ name = "isonomic-inference-testkit"
 version = "0.1.0"
 dependencies = [
  "isonomic-inference-core",
+ "serde_json",
  "tokio",
 ]
 
@@ -580,7 +581,9 @@ dependencies = [
  "isonomic-inference-core",
  "isonomic-inference-testkit",
  "isonomic-llama",
+ "isonomic-model-protocol",
  "reqwest",
+ "serde",
  "serde_json",
  "tempfile",
  "thiserror",

@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
 use isonomic_inference_core::{ChatMessage, ChatRequest, EmbedRequest, FixedGate};
-use isonomic_llama::{LlamaConfig, LlamaSupervisor, ServerMode};
+use isonomic_llama::{LlamaConfig, LlamaSupervisor, Pooling, ServerMode};
 use isonomic_provider::{InferenceProvider, LocalLlama};
 
 use crate::args::Args;
@@ -151,14 +151,16 @@ fn supervisor(
     options: &Options,
     model: &Path,
     mode: ServerMode,
-    extra: &[&str],
+    pooling: Option<Pooling>,
 ) -> LlamaSupervisor {
     let mut config = LlamaConfig::new(options.server.clone(), model.to_path_buf());
     config.mode = mode;
     config.idle_unload = None;
     config.start_timeout = options.start_timeout;
+    // Start probes back off from 100 ms; a 250 ms ceiling keeps the
+    // measured load time within a quarter second of the true one.
     config.probe_interval = Duration::from_millis(250);
-    config.extra_args = extra.iter().map(|s| s.to_string()).collect();
+    config.pooling = pooling;
     LlamaSupervisor::new(config, Arc::new(FixedGate::unlimited()))
 }
 
@@ -170,7 +172,7 @@ fn failure(supervisor: &LlamaSupervisor, error: impl ToString) -> Failure {
 }
 
 async fn chat_phase(options: &Options, out: &mut String) -> Result<(), Failure> {
-    let supervisor = Arc::new(supervisor(options, &options.model, ServerMode::Chat, &[]));
+    let supervisor = Arc::new(supervisor(options, &options.model, ServerMode::Chat, None));
     let provider = LocalLlama::new(Arc::clone(&supervisor), "smoke");
     let result = chat(options, &supervisor, &provider, out).await;
     supervisor.stop().await;
@@ -278,16 +280,16 @@ async fn embed_phase(options: &Options, out: &mut String) -> Result<(), Failure>
     // A server instance does one job, so embeddings get their own launch.
     // Without a dedicated embedding model, the chat model is reused with
     // mean pooling.
-    let (model, extra, label): (&Path, &[&str], String) = match &options.embedding_model {
-        Some(path) => (path, &[], describe(path)),
+    let (model, pooling, label) = match &options.embedding_model {
+        Some(path) => (path.as_path(), None, describe(path)),
         None => (
-            &options.model,
-            &["--pooling", "mean"],
+            options.model.as_path(),
+            Some(Pooling::Mean),
             "the chat model, mean pooling".to_string(),
         ),
     };
     row(out, "model", &label);
-    let supervisor = Arc::new(supervisor(options, model, ServerMode::Embedding, extra));
+    let supervisor = Arc::new(supervisor(options, model, ServerMode::Embedding, pooling));
     let provider = LocalLlama::new(Arc::clone(&supervisor), "smoke-embed");
     let result = embed(&supervisor, &provider, out).await;
     supervisor.stop().await;

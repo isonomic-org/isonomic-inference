@@ -1,10 +1,10 @@
 # Isonomic Inference: status
 
 What is actually built, newest first, with every deviation and deferral.
-The spec is [spec.md](spec.md). Older entries, from 6 December 2026 to the
-log capture fix of 8 December, are in
-[status-archive-2.md](status-archive-2.md); earlier ones are in
-[status-archive.md](status-archive.md).
+The spec is [spec.md](spec.md). Older entries are in
+[status-archive-3.md](status-archive-3.md) (8 and 9 December 2026),
+[status-archive-2.md](status-archive-2.md) (6 to 8 December) and
+[status-archive.md](status-archive.md) (before that).
 
 ## 2026-12-09 · One download per file across processes
 
@@ -46,6 +46,203 @@ Fixes #106.
   locks are local to one machine (some network mounts), two machines are
   not ordered, and a stale-part sweep on one could remove the other's part
   file, whose download then fails at its rename.
+
+## 2026-12-09 · No worker starts where there is no guardian (F20)
+
+Fixes #111.
+
+- Off Unix the guardian was a no-op and there is no process group, so a
+  worker could have outlived this process. Now `WorkerSpec::validate`
+  refuses every start there with `WorkerError::UnsupportedPlatform`
+  (naming the operating system) before the memory gate is asked or
+  anything is spawned, and the guardian itself fails to start there
+  instead of doing nothing (`crates/worker/src/process.rs`, `spec.rs`).
+  The local provider reports it as `GatewayError::Unavailable`.
+- `docs/spec.md` names the supported platforms: macOS and Linux.
+- Test: a unit test of the platform check, both ways. The non-Unix build
+  was checked to compile (`cargo check --target x86_64-pc-windows-gnu`);
+  no test runs there, since nothing targets it.
+
+## 2026-12-09 · The local chat stream is decoded by the protocol crate (F4)
+
+Fixes #116.
+
+- `LocalLlama::chat` feeds the response bytes to the protocol crate's event
+  framing (`SseParser`) and chat decoder (`Chat::parse_event`,
+  `ChatDecoder`) under the default `Limits`, and maps each event's deltas
+  to one `ChatChunk` (`ChatStreamDecoder` in `crates/provider/src/sse.rs`).
+  The provider's own line parser (`LineBuffer`, `parse_stream_line`) is
+  gone: one line and one event are held at a time, each under a limit, and
+  at most 512 tool-call ids are remembered. Nothing after `[DONE]` is
+  read, so a bad line after it does not fail a complete reply.
+- A line over `max_line_bytes` (1 MiB) or an event over `max_event_bytes`
+  (4 MiB) ends the stream with `GatewayError::Protocol`; the chunks before
+  it are still delivered (`a_line_over_the_limit_is_a_protocol_error` in
+  `tests/stress.rs`, unit tests with small limits).
+- Kept, with their tests: an error event or an `error:` line ends the
+  stream with `GatewayError::Protocol` and the server's message; a stream
+  without `[DONE]` is an error; a line ends at LF, CRLF or a bare CR; a
+  last line without an ending still counts (the end of the bytes ends it);
+  tool calls without an index are placed by their id (`ToolIndexer`, which
+  reads such an event again with the places filled in). The provider's
+  integration tests pass unchanged.
+- Protocol crate, internal only: the event framing reads a line
+  `error: <value>` (not a standard field) as an event named `error`, and
+  the chat decoder reads an event named `error` as an error (an error
+  object, wrapped or not, a JSON string or plain text). Remote chat
+  streams get the same; the messages and responses formats now also get
+  an event for such a line and read its data as usual. No public API changed
+  (`crates/protocol/tests/wire_tolerance.rs`).
+- Differences from the old parser: a line that is not UTF-8 is a protocol
+  error rather than decoded lossily; at most 512 tool calls per stream
+  (`max_stream_tool_calls`); a call's id and name come only on its first
+  fragment, and a fragment with no new text gives no `ToolCallDelta`;
+  several `data:` lines of one event are joined, as event streams define;
+  a line with leading spaces is not read (event streams define that too);
+  an `error` field that is `true` is no longer an error. An error without
+  a message names its code or type. A refusal is still not carried by
+  `ChatChunk`.
+
+## 2026-12-09 · Launch tuning owned by the config; fetch arguments reserved (F8)
+
+Fixes #113.
+
+- **Launch tuning** is a typed field, `LlamaConfig::tuning`
+  (`LaunchTuning` in `crates/llama/src/tuning.rs`): GPU layers (`-ngl`, a
+  count, `auto` or `all`), CPU threads (`-t`), batch size (`-b`) and
+  memory locking (`--load-mode mmap+mlock` when on, `--load-mode auto`
+  when explicitly off). Every field is unset by default and an unset field
+  sends nothing, so the command line is unchanged byte for byte. The
+  engine's hardware profile chooses the values.
+- **Memory locking on the tested build.** b12387 has no `--mlock` or
+  `--no-mmap`; locking is a loading mode (`-lm`/`--load-mode`: `auto`,
+  `none`, `mmap`, `mlock`, `mmap+mlock`, `dio`). The older spellings are
+  reserved too, so a newer config cannot pass them to an older build.
+- **Reserved arguments added** (`RESERVED_ARGS`, now in
+  `crates/llama/src/reserved.rs`), every spelling checked against the argument
+  table of the tested server build (b12387); the environment variables for
+  the same options were already off the allow-list:
+  - tuning: `-ngl`, `--gpu-layers`, `--n-gpu-layers`, `-t`, `--threads`,
+    `-b`, `--batch-size`, `-lm`, `--load-mode`, and the older `--mlock`,
+    `--no-mmap`;
+  - fetching a model, projector or draft model: `-mu`/`--model-url`,
+    `-mmu`/`--mmproj-url`, `-hf`/`-hfr`/`--hf-repo`, `-hff`/`--hf-file`,
+    `-hft`/`--hf-token`, `-hfd`/`-hfrd`/`--hf-repo-draft`/`--spec-draft-hf`,
+    `-dr`/`--docker-repo`;
+  - built-in presets that download their own model: `--embd-gemma-default`,
+    `--fim-qwen-1.5b-default`, `--fim-qwen-3b-default`,
+    `--fim-qwen-7b-default`, `--fim-qwen-7b-spec`, `--fim-qwen-14b-spec`,
+    `--fim-qwen-30b-default`, `--gpt-oss-20b-default`,
+    `--gpt-oss-120b-default`, `--vision-gemma-4b-default`,
+    `--vision-gemma-12b-default`;
+  - reaching another machine: `--rpc` (remote compute),
+    `--connect`/`--connect-code` (a tunnel that makes the server reachable
+    from elsewhere), `--tools-runtime`
+    (which can run tools over SSH), `--mcp-servers-config`,
+    `--mcp-servers-json`, `--ui-mcp-proxy`/`--webui-mcp-proxy`,
+    `-ag`/`--agent`, `--media-allow-private-urls`; with them `--tools` and
+    `--allow-unauthenticated-tools`, because the server's own tools read
+    and write files and run commands on this machine outside the engine's
+    permissions;
+  - `--reuse-port`, which would let another process share the launch's port.
+- **Underscore spellings.** The server reads `_` as `-` in a long argument
+  (`--hf_repo` is `--hf-repo`). The worker's reserved-argument check now
+  does the same for every `--` argument, so those spellings are refused too;
+  that also closes `--api_key` and `--ctx_size`, which passed before.
+- Not reserved: download-only options the server does not take (`--mtp`,
+  `--dflash`, `--eagle3`), `--offline` (it only narrows), the router
+  options (`--models-*`: a launch always names its model with `-m`, so the
+  server never runs as a router), local-file options such as a draft model
+  (`-md`), and the other tuning flags (`-tb`, `-ub`).
+- **Open:** the tested build fetches public `http(s)` media addresses in a
+  request by default. The local provider sends no image content today;
+  vision input (F17) has to send image bytes, not addresses.
+- Tests: `crates/llama/tests/launch_tuning.rs` (each field's arguments,
+  the fixed order before `extra_args`, the same line through the worker
+  spec and a stand-in launch, every reserved argument refused).
+
+## 2026-12-09 · The restart backoff starts again after ten healthy minutes (F12)
+
+Fixes #110.
+
+- The wait before a crash restart doubled with every crash for as long
+  as the worker stayed loaded, so a worker that is never unloaded (idle
+  unload off, or always in use) waited the full 60 s from its seventh
+  crash on, however far apart the crashes were. Now a crash after the
+  worker has been healthy for the breaker window (`BREAKER_WINDOW`, 10
+  minutes) since its last start restarts after 1 s again, and the backoff
+  grows from there (`crashed` in `crates/worker/src/actor/upkeep.rs`).
+- The breaker's count of restarts in the window is unchanged.
+- Test: `crates/worker/tests/backoff.rs` on `ManualClock`: crashes close
+  together wait 1 s, 2 s and, after 599 s healthy, 4 s; after 600 s
+  healthy the next waits 1 s and the one after 2 s. It fails without the
+  change.
+- `docs/spec.md` now says precisely when the start timeout ends a start:
+  it is checked after each failed start probe, so the first probe at or
+  past 120 s ends it.
+
+## 2026-12-09 · Embeddings in batches, read as numbers (F10)
+
+Fixes #87.
+
+- `LocalLlama::embeddings` sends its inputs in requests of at most
+  `DEFAULT_EMBEDDING_BATCH` (32), or the count given to
+  `with_embedding_batch` (at least one), one after another, and returns
+  the vectors as one list in input order (`crates/provider/src/local/embed.rs`).
+  The activity guard is held for the whole call, so the worker is not
+  unloaded between batches, and each batch restarts the idle timer.
+- Each reply is read straight into `f32` vectors, placed by the item's
+  `index` (in order when it has none). A value that is not a number, out of
+  `f32` range, a missing or empty vector, a reply with the wrong number of
+  vectors, and vectors of different lengths (within a batch or across
+  batches) are a `GatewayError::Protocol`. Before, a non-number became
+  `0.0` and the reply was held as a JSON tree.
+- A batch the server refuses (status 413, or 400 or 500 with a reason
+  about size, such as the server's "input is too large to process") is sent
+  again one input at a time. The first input it refuses is named by its
+  index in the request, with the server's reason, as
+  `GatewayError::Unavailable`; if it accepts each one alone, their vectors
+  are the batch's. A typed variant for a refused input needs a
+  `GatewayError` change, which is a shared contract (F6). Any other 400 or
+  500 and every other failure keep their HTTP error.
+- Each batch asks the supervisor for the running endpoint, so batches after
+  a restart between two of them go to the new launch; a batch in flight
+  when the worker dies fails the call. A stop between two batches does not
+  end the call: the next batch starts the worker again.
+- An empty input list returns no vectors without starting the server.
+- `LlamaConfig::pooling` (`Pooling::Mean`, `Cls`, `Last`; unset keeps the
+  model's own) adds `--pooling` to embedding launches; `--pooling` is now
+  reserved in `extra_args`. `cargo xtask smoke` sets mean pooling through
+  it when it reuses the chat model for embeddings.
+- The fake server answers one vector per input (`fake_embedding`), last
+  input first with each index, refuses an input over
+  `FAKE_EMBED_INPUT_LIMIT` bytes, and can hold every embeddings request
+  after the next one. Tests: `crates/provider/tests/embeddings.rs`, unit tests in
+  `embed.rs` and `crates/llama/src/config.rs`; the repro
+  `a_malformed_embedding_is_an_error` in `tests/stress.rs` now runs. The
+  test of the worker staying loaded passed 100 runs with all cores busy.
+- Not done: splitting batches by estimated tokens against the context
+  window; the count is the only limit.
+
+## 2026-12-09 · Start probes back off from 100 ms (F9)
+
+Fixes #109.
+
+- While a worker starts, its first probe runs at once and each failed
+  probe is followed by a wait of 100 ms, then 200 ms, 400 ms and so on up
+  to the start interval, 5 s by default. Before, every wait was 5 s, so a
+  model that loads in under a second was reported ready up to 5 s late.
+  The schedule is in `docs/spec.md`.
+- `WorkerSpec::first_probe_interval` (100 ms) is the first wait;
+  `probe_interval` is now the longest one. The steady-state probe (30 s)
+  and the start timeout (120 s) are unchanged; the first probe at or past
+  the deadline still ends the start.
+- `cargo xtask smoke` keeps its 250 ms ceiling, so its measured load time
+  stays within a quarter second.
+- Tests: `crates/worker/tests/readiness.rs` (a worker healthy after
+  300 ms is reported healthy at 300 ms; the waits double to 5 s and a start
+  that never becomes healthy fails with the timeout) on `ManualClock`. The
+  first fails without the change.
 
 ## 2026-12-09 · A start whose port was taken goes on on a new port (F22)
 
@@ -115,228 +312,3 @@ Fixes #56 and #58; part of #59.
   Intel Mac, where reasoning is always off, the model is refused every
   time). A way to stop this model's reasoning that it honours is not found.
 - `cargo xtask models` notes an always-reasoning entry.
-
-## 2026-12-09 · The start-interval test waits for the right sleep
-
-Fixes #101.
-
-- `ManualClock::sleeping_for(duration)` counts the waiting sleeps that end
-  exactly that long from now, so a test can tell a retry interval from a
-  probe timeout that is running at the same time.
-- `a_worker_is_probed_at_the_start_interval_until_its_probe_passes` waits
-  for the 5 s wait between start probes before it moves the clock; before,
-  it could move the clock while only the probe's timeout was waiting, and
-  then hang. 200 runs in a row passed with all cores busy.
-
-## 2026-12-09 · Catalogue addresses pinned to a commit
-
-Fixes #57.
-
-- Every `source_url` in `crates/library/models.json` and `models/*.json`
-  names a commit of the model's repository in place of `main`. Each commit
-  is one at which the host serves the file with exactly the entry's
-  `size_bytes` and `sha256`; for 35 entries that is the newest commit.
-- `qwen3.8-27b-q4-k-m`: its file on `main` changed (now 19403678976
-  bytes). The entry is pinned to `a316ea5`, the newest commit that still
-  serves the recorded file (18973870528 bytes, `c600de03…`), so it installs
-  again unchanged. The newer file is not adopted until it has been run.
-- `ModelEntry::source_revision()` returns the pinned commit, or `None` for
-  a branch, a tag or a malformed address. `crates/library/tests/catalogue.rs`
-  fails on any entry without one, and on an address that does not end in
-  the entry's file name.
-- `cargo xtask check-catalogue [<id>...]` sends one HEAD request per entry
-  (redirects not followed, 30 s limit each) and compares the host's
-  `x-linked-size` and `x-linked-etag` with the entry, and `x-repo-commit`
-  with the pin; a missing header is a failure. It needs the network and is
-  run by hand, not in CI; its comparison is unit-tested offline. On
-  9 December all 36 entries matched.
-- Not done here: the engine could compare a download's `content-length`
-  with `size_bytes` before writing anything.
-
-## 2026-12-08 · Protocol: shapes compatible servers send (#72 to #79)
-
-- **Explicit nulls (#72):** `null` in an optional field means absent in
-  every format's wire types; a chat chunk with `"error": null` is read as a
-  chunk, and a bare error string keeps its message.
-- **Messages:** a string `tool_result.content` is one text block (#73); a
-  thinking block without a signature keeps its reasoning, and an empty
-  signature reads as none (#74); emit drops a citation that is not in the
-  format's own location shape, with a diagnostic, the same rule as the
-  encoder (#75); tool input given at a block's start is held back and
-  replaced by streamed non-empty fragments when they follow; given out
-  before the stop if none came, after which a late fragment is left out
-  with a notice. The arguments are one JSON value (#79).
-- **Chat:** the in-stream error types `request_too_large` and
-  `timeout_error` decode to their kinds without an HTTP status (#78).
-- **Responses:** only a completed reply (or one with no status) is a
-  normal end; `failed`, `cancelled` and other statuses keep their name as
-  the stop reason, and a reply's error object becomes a diagnostic (#76).
-  After the end, closing events and a trailing `[DONE]` are accepted and
-  ignored, and an `error` event is refused as in the other formats (#77).
-  A function call added twice at the same output index, or without one,
-  is refused (#79).
-- The repro tests are no longer ignored; they moved, with tests for the
-  edges above, to `crates/protocol/tests/wire_tolerance.rs` and
-  `wire_tolerance_server.rs`. Deviation: the messages wire type
-  `ContentBlock::Thinking::signature` is now an `Option`; that type is the
-  crate's own wire type, not the frozen hub types. No shared contract
-  changed.
-
-## 2026-12-08 · Protocol: usage totals and stream encoding cost
-
-- **Usage totals:** the responses format's `total_tokens`, the one count
-  the crate adds up from two wire values, is capped at the largest count
-  instead of wrapping (whole replies and the stream's closing event). The
-  chat and messages formats copy counts and add none. Tests in
-  `crates/protocol/tests/usage_totals.rs` carry `u64::MAX` counts through
-  every format, both directions.
-- **Stream encoding in linear time:** the responses stream encoder appended
-  each text or refusal delta by rebuilding the part's whole text, so a long
-  reply took time in proportion to the square of its length. Parts now
-  keep their text in a growing buffer (`wire/responses/part.rs`). The other
-  encoders and the decoders already appended in place.
-  `crates/protocol/tests/stream_cost.rs` counts the bytes each encoder and
-  decoder allocates, with a counting allocator and no clock: four times the
-  deltas must cost under six times the bytes, in every format, for text,
-  refusal, reasoning and tool arguments, and 200,000 responses text deltas
-  must stay under 16 KiB per delta.
-- No wire format, shared contract or frozen type changed.
-
-## 2026-12-08 · Model download: plain file names, a size limit, one download per file
-
-- **File names** (`crates/library/src/file_name.rs`): `ensure_model_with`
-  accepts only one plain file name (no separator, not `.` or `..`, not
-  absolute, no control character or colon, not hidden, not ending in
-  `.part`, a dot or a space, not a device name such as `CON` or `COM1`, at
-  most 200 bytes) and returns `ModelError::InvalidFileName`
-  before it creates the directory or sends a request. The manifest checks
-  its entries with the same rule. A directory or a link at the model's path
-  is reported as `ModelError::NotAFile` and left as it is.
-- **Size limit:** a download may not exceed the spec's `size_bytes`, nor
-  `MAX_DOWNLOAD_BYTES` (256 GiB) when the size is zero. A larger declared
-  Content-Length is refused before the body; a longer body is cut off at the
-  limit and the connection closed. Both return `ModelError::TooLarge`.
-- **One download per file:** calls in one process for the same file (by the
-  canonical path of the models directory) run one at a time; the later ones
-  find the verified file and report `Verifying`, `Cached`. Every download
-  writes its own `<file>.<pid>-<n>.part`, created new, synced and renamed
-  into place only after its hash matches, so the returned path is always a
-  complete, verified file.
-- **No `.part` left behind (#71):** the part file is removed on every
-  failure, including a transport error, a size over the limit and a caller
-  that drops the download halfway. The repro
-  `a_download_cut_off_halfway_leaves_no_part_file` runs without `#[ignore]`.
-- Tests: `crates/library/tests/download.rs` (the former unit tests),
-  `download_limits.rs`, `download_concurrent.rs`, `download_failures.rs`,
-  all against local servers on loopback.
-- Deferred: the per-file lock is per process (done across processes on
-  9 Dec, entry above). On Windows, a part file that is still open when a
-  download is dropped cannot be removed at once and may stay; the CI runs
-  Linux and macOS.
-  The lock key is not case-folded on case-insensitive file systems.
-  Of F13 (`architecture-backlog-2.md`), one download per file and the sync
-  before the rename are done; resume, the free-space check, the stall limit
-  and hashing off the async threads remain. Until resume exists, a dropped
-  download removes its part file rather than keeping it.
-  No shared contract, wire format or the frozen trait changed.
-
-## 2026-12-09 · Tool calls without an index; a refused chunk changes nothing
-
-Fixes #70.
-
-- The local provider keeps a `ToolIndexer` per stream
-  (`crates/provider/src/sse.rs`). A fragment with an index goes there; one
-  without an index but with an id goes where that id went before, or else
-  to the next index not yet used. A server that sends each call in its own
-  event without an index now gets one call per id instead of a refused
-  stream. A fragment with neither is still refused.
-- `ToolCallAssembler::push` applies a chunk whole or not at all: a refused
-  chunk leaves the assembler as it was.
-- `ToolCallAssembler::finish` never gives a call an id (`call_<index>`)
-  that the model gave another call; it adds a suffix instead.
-
-## 2026-12-08 · A failed or cut-off chat stream ends with an error
-
-Fixes #69.
-
-- `parse_sse_line` (`crates/provider/src/sse.rs`) turns an event with an
-  `error` object, and a line starting `error:`, into
-  `GatewayError::Protocol` with the server's message. A null `error` field
-  is not an error.
-- `LocalLlama::chat` ends the stream with `GatewayError::Protocol` when the
-  body ends without `[DONE]`, so a reply cut short no longer looks
-  complete.
-- `LineBuffer` ends a line at LF, CRLF or a bare CR (a CRLF split across
-  two reads is one ending), and `finish` hands back a last line that had
-  no ending.
-- Deviation: both failures use the existing `Protocol` variant. Separate
-  typed variants belong to F6, which changes the frozen `GatewayError` and
-  waits for a decision.
-- The two repros in `crates/provider/tests/stress.rs` are no longer
-  ignored; unit tests cover the line endings and both error forms.
-
-## 2026-12-08 · xtask: quiet on a closed pipe, start timeout of at least 1 s
-
-Fixes #80.
-
-- `cargo xtask` writes to stdout through `say!` and `note!`. For a listing
-  or the usage, a closed stdout (for example `cargo xtask models | head -1`)
-  ends the task with success instead of a panic. Progress lines of `fetch`
-  and the smoke report are dropped on a closed stdout and the task goes
-  on, so its exit status still says whether it worked.
-- `--start-timeout` must be from 1 to 86400 seconds and `--max-tokens`
-  from 1 to the largest 32-bit value; anything else is refused before the
-  smoke test starts.
-- `WorkerError::Degraded` and `WorkerError::StartFailed` now point at "the
-  worker's last log lines" instead of naming a function.
-
-## 2026-12-08 · Launch checks: the secret goes only to the worker
-
-- **The API key comes only from the supervisor.** `LLAMA_API_KEY` is no
-  longer on the llama worker's environment allow-list: a configuration
-  that sets it is refused before anything starts, with or without a
-  per-launch secret (`ApiKeyMode::Disabled` included). The supervisor
-  still hands each launch its own secret.
-- **Health probes go without the secret.** `HttpProbe::get` no longer
-  sends the launch secret; the llama server's `/health` is public, so the
-  secret is only sent once the worker has answered as healthy.
-  `HttpProbe::get_with_secret` is there for a worker whose health path
-  needs it.
-- **An answer counts only from a live worker.** If the worker has exited
-  by the time a start probe is answered, the answer came from something
-  else on the port: the start fails (`StartFailed`), or a restart is
-  counted as a crash, and the endpoint is not handed out.
-- **The steady probe's kill goes through the child handle**, which only
-  signals a process that has not been reaped yet, instead of a raw pid.
-- Tests: `crates/llama/tests/hardening.rs` (API key in the environment
-  with no secret), `crates/worker/tests/probe.rs` (an answer after the
-  worker exited, with a probe the test releases), `crates/worker/src/spec.rs`
-  (which probe sends the secret). The crash stand-in in the llama tests now
-  stays up until its first start is done, since an early exit is no
-  longer taken for a start.
-- Still open: the port is chosen and released before the worker binds it
-  (F22). A process that takes the port in between and answers while the
-  worker is alive is not detected.
-
-## 2026-12-08 · Memory held for a start until its server is healthy
-
-Fixes #68.
-
-- `RamGate` gains `reserve(model_bytes) -> Result<Reservation, RamDenial>`
-  with a default that only calls `admit` and holds nothing, so an existing
-  gate, the engine's included, keeps working unchanged.
-- `ReservingGate` (`crates/inference-core/src/gate/reserving.rs`) wraps a
-  gate: each admission asks the wrapped gate about its own bytes plus
-  every reservation still held, one admission at a time. A refusal says
-  how much is held for models still starting.
-- The supervisor asks through `reserve` on every start and restart and
-  keeps the `Reservation` in the launch: released once the start probe
-  says healthy (the memory is then in use, and a gate that reads the
-  machine sees it), or when the launch ends or is stopped.
-- To get the effect, the engine wraps its gate in one `ReservingGate` and
-  hands it to every supervisor. Without that, behaviour is as before.
-- Tests: unit tests for reservations (including eight threads racing for a
-  budget of three), and `crates/llama/tests/gate.rs`: two supervisors
-  sharing a gate with room for one, and a stopped start giving its memory
-  back.
-- `gate.rs` became `gate/mod.rs` plus `gate/reserving.rs`.
