@@ -78,7 +78,11 @@ pub(crate) async fn lock_file(path: &Path) -> FileGuard {
     let spawned = std::thread::Builder::new()
         .name("model-file-lock".to_string())
         .spawn(move || {
-            let _ = send.send((lock_across_processes(Path::new(&lock_path)), guard));
+            let result = (lock_across_processes(Path::new(&lock_path)), guard);
+            if let Err((Some(file), _guard)) = send.send(result) {
+                // Nobody took it: let go at once, as `FileGuard` does.
+                let _ = file.unlock();
+            }
         });
     if spawned.is_err() {
         // No thread to wait on: order this process only.
@@ -104,6 +108,12 @@ pub(crate) async fn lock_file(path: &Path) -> FileGuard {
 /// only if the file exists and is not ours to write (a lock works on
 /// either). `None` where the file cannot be opened or locked.
 fn lock_across_processes(lock_path: &Path) -> Option<std::fs::File> {
+    // Only a regular file, or nothing yet, counts as the lock file: opening
+    // something else, such as a named pipe, could wait for good.
+    match std::fs::symlink_metadata(lock_path) {
+        Ok(meta) if !meta.is_file() => return None,
+        _ => {}
+    }
     let file = std::fs::OpenOptions::new()
         .create(true)
         .truncate(false)
@@ -115,8 +125,14 @@ fn lock_across_processes(lock_path: &Path) -> Option<std::fs::File> {
     if !file.metadata().ok()?.is_file() {
         return None;
     }
-    file.lock().ok()?;
-    Some(file)
+    loop {
+        match file.lock() {
+            Ok(()) => return Some(file),
+            // A signal ended the wait: wait again.
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => return None,
+        }
+    }
 }
 
 impl FileGuard {
@@ -229,7 +245,20 @@ mod tests {
             .worker_threads(1)
             .build()
             .unwrap();
-        runtime.spawn(async move { drop(lock_file(&model).await) });
+        runtime.spawn({
+            let model = model.clone();
+            async move { drop(lock_file(&model).await) }
+        });
+        // Real time only bounds the wait for the caller to take the lock of
+        // this process and go on to wait for the other one.
+        let give_up = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while !process_lock(&model).is_some_and(|l| l.try_lock().is_err()) {
+            assert!(
+                std::time::Instant::now() < give_up,
+                "the caller never waited"
+            );
+            std::thread::yield_now();
+        }
         // While the other process still holds the lock: shutting down does
         // not wait for the caller's wait (this would hang otherwise).
         drop(runtime);

@@ -9,8 +9,10 @@
 //! SHA-256 matches, and a cached file is hashed again before it is reused.
 //! The file name must be one plain name, so the file stays inside the models
 //! directory. A download may not be longer than the size the spec expects.
-//! Within a process, one call at a time works on a given file; the others
-//! wait and then reuse what it verified.
+//! One call at a time works on a given file, within a process and across
+//! processes that share the models directory (see `lock.rs`); the others
+//! wait and then reuse what it verified. While that lock is held across
+//! processes, part files of the file left by a killed download are removed.
 
 use std::path::{Path, PathBuf};
 
