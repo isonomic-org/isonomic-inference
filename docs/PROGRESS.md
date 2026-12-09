@@ -59,6 +59,11 @@ criteria, Files in scope and Out of scope.
 - Model download (9 Dec): one download per file across processes that
   share a models directory (`<file>.lock`); part files of a killed
   download are removed.
+- F13 (9 Dec, #130): an interrupted download keeps its part file and the
+  next call resumes it with a range request (whole file hashed again);
+  free space is checked through `FreeSpace` before the first byte; a
+  silent server is given up on after the stall limit on the clock;
+  `ensure_model_using` takes `DownloadOptions`.
 - F9 (9 Dec): start probes wait 100 ms, doubling to 5 s, so a model that
   loads fast is ready fast.
 - F12 (9 Dec): a worker healthy for ten minutes restarts after 1 s again.

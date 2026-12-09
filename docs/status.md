@@ -6,6 +6,59 @@ The spec is [spec.md](spec.md). Older entries of 9 December 2026 are in
 [status-archive-2.md](status-archive-2.md), and earlier ones in
 [status-archive.md](status-archive.md).
 
+## 2026-12-09 · Downloads resume, check free space and give up on a stalled server (F13)
+
+Fixes #130.
+
+- **Resume.** A download that is interrupted (the connection drops, the
+  server stalls, the caller drops the future, the process is killed) keeps
+  its part file when the models directory has the lock across processes.
+  The next call takes the longest part file of that model under the lock,
+  removes the others, and asks for the rest with `Range: bytes=<n>-`. The
+  bytes already there are hashed again with the new ones, so the whole
+  file's SHA-256 is checked before the rename, as before. A 206 is used
+  only when its `Content-Range` starts at `n` and runs to the end of the
+  file; a server that ignores the range (200) is read from zero, the part
+  file truncated; one that refuses it (416) or names another range is asked
+  again for the whole file. A part file as long as the expected size is
+  verified without a request and used when it matches.
+- **What is removed.** A part file with wrong bytes (a checksum mismatch)
+  or too many (over the size limit) is removed at once, and so is any part
+  file of a model whose cached file verifies. Without the lock across
+  processes nothing is kept and nothing is resumed, as before: a part file
+  left then could never safely be taken over.
+- **Free space.** Once the size is known, before the first byte is
+  written, an injected `FreeSpace` probe is asked; less room than the rest
+  of the file is `ModelError::NotEnoughSpace` with required and available
+  bytes. `SystemFreeSpace` uses `statvfs` on Unix and knows nothing
+  elsewhere (then nothing is checked).
+- **Stall limit.** Waiting for the server's answer and for each next byte
+  goes through the `Clock`; nothing for the limit (60 s by default) is
+  `ModelError::Stalled`, and what arrived is kept for a resume. Time spent
+  waiting for the disk does not count. One sleep per stall period, not one
+  per chunk.
+- **Off the async threads.** Writing, hashing and the final sync run on a
+  blocking thread (`writer.rs`); the cached-file hash too. That thread holds
+  the file's lock until its last write is on disk, so a caller that drops
+  the future lets go of the lock only then.
+- **Progress** `Received` is reported at most once per interval (100 ms by
+  default, on the clock) and always for the last byte; on a resume it
+  counts the bytes the part file already had.
+- **API.** `ensure_model` and `ensure_model_with` keep their signatures and
+  use `DownloadOptions::default()`. The new `ensure_model_using` takes
+  `DownloadOptions` (clock, free-space probe, stall limit, progress
+  interval). `ModelError` gains `NotEnoughSpace` and `Stalled`.
+- Not done: no retry within one call; the caller calls again and the
+  download resumes. No validator (`If-Range`) is sent: the pinned hash
+  catches a file that changed behind the address, and that part file is
+  removed. That the hashing runs off the async threads is by construction;
+  no test measures it.
+- Tests: `crates/library/tests/download_resume.rs`,
+  `download_clock.rs` (stall, progress, free space on `ManualClock`),
+  `download_failures.rs` (a cut-off and a dropped download are resumed;
+  without the lock nothing is left), and unit tests in `part_file.rs` and
+  `options.rs`.
+
 ## 2026-12-09 · One download per file across processes
 
 Fixes #106.
@@ -256,56 +309,3 @@ Fixes #87.
   test of the worker staying loaded passed 100 runs with all cores busy.
 - Not done: splitting batches by estimated tokens against the context
   window; the count is the only limit.
-
-## 2026-12-09 · Start probes back off from 100 ms (F9)
-
-Fixes #109.
-
-- While a worker starts, its first probe runs at once and each failed
-  probe is followed by a wait of 100 ms, then 200 ms, 400 ms and so on up
-  to the start interval, 5 s by default. Before, every wait was 5 s, so a
-  model that loads in under a second was reported ready up to 5 s late.
-  The schedule is in `docs/spec.md`.
-- `WorkerSpec::first_probe_interval` (100 ms) is the first wait;
-  `probe_interval` is now the longest one. The steady-state probe (30 s)
-  and the start timeout (120 s) are unchanged; the first probe at or past
-  the deadline still ends the start.
-- `cargo xtask smoke` keeps its 250 ms ceiling, so its measured load time
-  stays within a quarter second.
-- Tests: `crates/worker/tests/readiness.rs` (a worker healthy after
-  300 ms is reported healthy at 300 ms; the waits double to 5 s and a start
-  that never becomes healthy fails with the timeout) on `ManualClock`. The
-  first fails without the change.
-
-## 2026-12-09 · A start whose port was taken goes on on a new port (F22)
-
-Fixes #104.
-
-- The supervisor picks a free loopback port, releases it, and hands it to
-  the worker, so another process can take it in between. A launch that
-  exits while starting is now checked: if something still accepts a
-  connection on its port once the worker is reaped, another process listens
-  there, and the start is launched again on a new port
-  (`retry_on_taken_port` in `crates/worker/src/actor/upkeep.rs`,
-  `port_taken` in `process.rs`). Binding the port would not tell: on Linux
-  the worker's own closed probe connections can keep a bind refused for a
-  minute after it exits.
-- At most `MAX_PORT_RETRIES` (3) such relaunches per start; then the start
-  fails as before (`StartFailed`, or a crash for a restart). They are not
-  counted as crashes or restarts, and the memory admitted for the start
-  stays held for the new launch. Each relaunch gets its own start
-  timeout. A timed-out start, and a configuration with a fixed port
-  (`port: Some`), are not retried. Giving up is logged.
-- A launch that ends now gives its memory back before the stop or the
-  failure is answered, so a caller that sees the stop also sees the
-  memory free (a race the gate test showed under load).
-- Tests: `crates/worker/tests/port.rs`. A stand-in records its address;
-  the test takes that port and lets the launch exit, then checks that the
-  next launch gets a new port, that a start gives up after three, and that
-  a crash restart whose port was taken counts one restart. The first two
-  fail without the change; 100 runs in a row passed with all cores busy.
-  A unit test in `process.rs` shows that a port whose listener closed its
-  last connection first does not count as taken.
-- Still not covered: a process that takes the port and answers while the
-  worker is alive and has not yet failed to bind. Passing the listening
-  socket to the worker would close that, and stays out of scope.
