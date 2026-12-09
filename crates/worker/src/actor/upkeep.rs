@@ -96,7 +96,7 @@ impl Actor {
     /// [`MAX_PORT_RETRIES`] times per start, without counting a crash. The
     /// port is chosen by the supervisor and released before the worker
     /// binds it, so another process can take it in between. Whether that
-    /// happened is told by binding the port once the worker is gone.
+    /// happened is told by [`process::port_taken`] once the worker is gone.
     pub(super) fn retry_on_taken_port(&mut self, ended: &mut Launch) -> bool {
         let Phase::Starting { restart } = self.phase else {
             return false;

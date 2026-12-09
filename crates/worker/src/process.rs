@@ -185,10 +185,20 @@ pub(crate) fn alloc_loopback_addr(port: Option<u16>) -> std::io::Result<SocketAd
 /// can keep a bind refused for a minute after it exits. A holder that has
 /// bound the port but does not listen is not seen, which only means the
 /// start fails as it would have without the check.
+///
+/// The worker is not the listener as long as it did not hand its socket to
+/// a process of its own that outlives it; the model server does not. The
+/// call blocks the caller for at most a second, when a holder's queue of
+/// connections is full; a connection on loopback is otherwise accepted or
+/// refused at once.
 pub(crate) fn port_taken(addr: SocketAddr) -> bool {
-    // A bound on one call to the operating system, not a policy wait: a
-    // connection on loopback is accepted or refused at once.
-    std::net::TcpStream::connect_timeout(&addr, Duration::from_secs(1)).is_ok()
+    // A bound on one call to the operating system, not a policy wait.
+    match std::net::TcpStream::connect_timeout(&addr, Duration::from_secs(1)) {
+        // A connection to itself (the source port picked equal to the
+        // destination) means nothing listens there.
+        Ok(stream) => stream.local_addr().ok() != stream.peer_addr().ok(),
+        Err(_) => false,
+    }
 }
 
 /// A fresh random secret: 32 bytes from the operating system, as hex.
