@@ -18,6 +18,7 @@ use tokio::sync::{mpsc, oneshot};
 mod upkeep;
 
 use crate::launch::{admit, launch, probe, Launch};
+use crate::metrics::{StateChange, StateReason};
 use crate::process;
 use crate::spec::WorkerError;
 use crate::state::ServiceState;
@@ -78,6 +79,8 @@ pub(crate) fn spawn(shared: Arc<Shared>) -> mpsc::UnboundedSender<Command> {
         launch: None,
         waiters: Vec::new(),
         stop_waiters: Vec::new(),
+        stop_reason: StateReason::Stop,
+        hung: false,
         start_error: None,
         deadline: None,
         attempt: 0,
@@ -103,6 +106,10 @@ struct Actor {
     /// Callers waiting for the current start, or for the next one.
     waiters: Vec<Waiter>,
     stop_waiters: Vec<oneshot::Sender<()>>,
+    /// Why the stop under way was asked.
+    stop_reason: StateReason,
+    /// The current launch was killed because it stopped answering.
+    hung: bool,
     /// Why a first start that was killed failed, reported once it exits.
     start_error: Option<WorkerError>,
     deadline: Option<Instant>,
@@ -177,7 +184,7 @@ impl Actor {
                     self.waiters.push(waiter)
                 }
             },
-            Command::Stop(waiter) => self.stop(Some(waiter)),
+            Command::Stop(waiter) => self.stop(Some(waiter), StateReason::Stop),
             Command::Abandoned => self.abandoned(),
         }
     }
@@ -190,7 +197,7 @@ impl Actor {
         while self.phase == phase {
             match self.commands.try_recv() {
                 Ok(Command::Start(waiter)) => self.waiters.push(waiter),
-                Ok(Command::Stop(waiter)) => self.stop(Some(waiter)),
+                Ok(Command::Stop(waiter)) => self.stop(Some(waiter), StateReason::Stop),
                 Ok(Command::Abandoned) => self.abandoned(),
                 Err(_) => break,
             }
@@ -203,7 +210,7 @@ impl Actor {
         let first_start = self.phase == Phase::Starting { restart: false };
         if first_start && self.waiters.is_empty() {
             push_log(&self.shared, "start abandoned by every caller".to_string());
-            self.stop(None);
+            self.stop(None, StateReason::Stop);
         }
     }
 
@@ -229,9 +236,9 @@ impl Actor {
             Err(err) => return self.fail_start(err),
         };
         if self.waiters.is_empty() {
-            return self.go_idle();
+            return self.go_idle(StateReason::Stop);
         }
-        self.publish(ServiceState::Starting);
+        self.publish(ServiceState::Starting, StateReason::LazyStart);
         match launch(&self.shared, reservation) {
             Ok(launch) => {
                 self.attempt = 0;
@@ -251,6 +258,7 @@ impl Actor {
         self.phase = Phase::Starting { restart };
         self.deadline = Some(self.shared.clock.now() + self.shared.spec.start_timeout);
         self.steady_failures = 0;
+        self.hung = false;
         self.start_probe_wait = self.shared.spec.first_probe_interval;
         self.start_probe = Some(probe_after(&self.shared, endpoint, None));
     }
@@ -273,8 +281,14 @@ impl Actor {
             launch.reservation = None;
             let endpoint = launch.endpoint.clone();
             self.phase = Phase::Healthy;
-            self.healthy_since = Some(self.shared.clock.now());
-            self.publish(ServiceState::Healthy);
+            let now = self.shared.clock.now();
+            self.healthy_since = Some(now);
+            {
+                let mut recorded = self.shared.recorded.lock().expect("recorded lock");
+                let since = recorded.launched_at.unwrap_or(now);
+                recorded.last_load = Some(now.saturating_duration_since(since));
+            }
+            self.publish(ServiceState::Healthy, StateReason::Ready);
             touch(&self.shared);
             if self.steady_sleep.is_none() {
                 self.arm_steady();
@@ -312,10 +326,17 @@ impl Actor {
         let Some(mut launch) = self.launch.take() else {
             return;
         };
-        // How the process ended, for the log: reaped by now, so this only
-        // reads the status already collected.
+        // How the process ended, for the log and the metrics: reaped by
+        // now, so this only reads the status already collected.
         let status = launch.child.try_wait().ok().flatten();
         process::reap_group(&mut launch.guardian, launch.pid);
+        if status.is_some() {
+            self.shared
+                .recorded
+                .lock()
+                .expect("recorded lock")
+                .last_exit = status;
+        }
         let _ =
             self.shared
                 .pgid
@@ -341,11 +362,12 @@ impl Actor {
     }
 
     /// A deliberate stop, asked by a caller (`waiter`) or by the actor.
-    fn stop(&mut self, waiter: Option<oneshot::Sender<()>>) {
+    fn stop(&mut self, waiter: Option<oneshot::Sender<()>>, reason: StateReason) {
         self.stop_waiters.extend(waiter);
         if self.phase == Phase::Stopping {
             return; // joins the stop under way
         }
+        self.stop_reason = reason;
         self.fail_waiters(&WorkerError::Stopped);
         self.start_probe = None;
         self.start_error = None;
@@ -355,7 +377,7 @@ impl Actor {
             return self.stopped();
         };
         self.phase = Phase::Stopping;
-        self.publish(ServiceState::Stopping);
+        self.publish(ServiceState::Stopping, reason);
         process::stop_group(launch.pid);
         self.timer = Some(self.shared.clock.sleep(self.shared.spec.stop_grace));
     }
@@ -363,7 +385,7 @@ impl Actor {
     /// The stop is complete: answer it. A start asked meanwhile runs once
     /// this event is handled.
     fn stopped(&mut self) {
-        self.go_idle();
+        self.go_idle(self.stop_reason);
         for waiter in self.stop_waiters.drain(..) {
             let _ = waiter.send(());
         }
@@ -380,20 +402,25 @@ impl Actor {
 
     fn fail_start(&mut self, err: WorkerError) {
         self.fail_waiters(&err);
-        self.go_idle();
+        let reason = match err {
+            WorkerError::RamDenied(_) => StateReason::Gate,
+            WorkerError::Stopped => StateReason::Stop,
+            _ => StateReason::StartFailed,
+        };
+        self.go_idle(reason);
     }
 
-    fn degrade(&mut self, err: WorkerError) {
+    fn degrade(&mut self, err: WorkerError, reason: StateReason) {
         self.fail_waiters(&err);
         self.clear_schedule();
         self.phase = Phase::Degraded;
-        self.publish(ServiceState::Degraded);
+        self.publish(ServiceState::Degraded, reason);
     }
 
-    fn go_idle(&mut self) {
+    fn go_idle(&mut self, reason: StateReason) {
         self.clear_schedule();
         self.phase = Phase::Idle;
-        self.publish(ServiceState::Stopped);
+        self.publish(ServiceState::Stopped, reason);
     }
 
     fn clear_schedule(&mut self) {
@@ -420,7 +447,14 @@ impl Actor {
         }
     }
 
-    fn publish(&self, state: ServiceState) {
+    /// Publish a state and its reason. Publishing the same pair again, as
+    /// an idle unload does on its way to the stop, wakes nobody.
+    fn publish(&self, state: ServiceState, reason: StateReason) {
+        let change = StateChange { state, reason };
+        if *self.shared.change_tx.borrow() == change {
+            return;
+        }
+        self.shared.change_tx.send_replace(change);
         self.shared.state_tx.send_replace(state);
     }
 }

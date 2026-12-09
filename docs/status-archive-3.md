@@ -4,6 +4,84 @@ Entries moved out of [status.md](status.md) to keep it small, newest first.
 Older ones are in [status-archive-2.md](status-archive-2.md) and
 [status-archive.md](status-archive.md).
 
+## 2026-12-09 · Launch tuning owned by the config; fetch arguments reserved (F8)
+
+Fixes #113.
+
+- **Launch tuning** is a typed field, `LlamaConfig::tuning`
+  (`LaunchTuning` in `crates/llama/src/tuning.rs`): GPU layers (`-ngl`, a
+  count, `auto` or `all`), CPU threads (`-t`), batch size (`-b`) and
+  memory locking (`--load-mode mmap+mlock` when on, `--load-mode auto`
+  when explicitly off). Every field is unset by default and an unset field
+  sends nothing, so the command line is unchanged byte for byte. The
+  engine's hardware profile chooses the values.
+- **Memory locking on the tested build.** b12387 has no `--mlock` or
+  `--no-mmap`; locking is a loading mode (`-lm`/`--load-mode`: `auto`,
+  `none`, `mmap`, `mlock`, `mmap+mlock`, `dio`). The older spellings are
+  reserved too, so a newer config cannot pass them to an older build.
+- **Reserved arguments added** (`RESERVED_ARGS`, now in
+  `crates/llama/src/reserved.rs`), every spelling checked against the argument
+  table of the tested server build (b12387); the environment variables for
+  the same options were already off the allow-list:
+  - tuning: `-ngl`, `--gpu-layers`, `--n-gpu-layers`, `-t`, `--threads`,
+    `-b`, `--batch-size`, `-lm`, `--load-mode`, and the older `--mlock`,
+    `--no-mmap`;
+  - fetching a model, projector or draft model: `-mu`/`--model-url`,
+    `-mmu`/`--mmproj-url`, `-hf`/`-hfr`/`--hf-repo`, `-hff`/`--hf-file`,
+    `-hft`/`--hf-token`, `-hfd`/`-hfrd`/`--hf-repo-draft`/`--spec-draft-hf`,
+    `-dr`/`--docker-repo`;
+  - built-in presets that download their own model: `--embd-gemma-default`,
+    `--fim-qwen-1.5b-default`, `--fim-qwen-3b-default`,
+    `--fim-qwen-7b-default`, `--fim-qwen-7b-spec`, `--fim-qwen-14b-spec`,
+    `--fim-qwen-30b-default`, `--gpt-oss-20b-default`,
+    `--gpt-oss-120b-default`, `--vision-gemma-4b-default`,
+    `--vision-gemma-12b-default`;
+  - reaching another machine: `--rpc` (remote compute),
+    `--connect`/`--connect-code` (a tunnel that makes the server reachable
+    from elsewhere), `--tools-runtime`
+    (which can run tools over SSH), `--mcp-servers-config`,
+    `--mcp-servers-json`, `--ui-mcp-proxy`/`--webui-mcp-proxy`,
+    `-ag`/`--agent`, `--media-allow-private-urls`; with them `--tools` and
+    `--allow-unauthenticated-tools`, because the server's own tools read
+    and write files and run commands on this machine outside the engine's
+    permissions;
+  - `--reuse-port`, which would let another process share the launch's port.
+- **Underscore spellings.** The server reads `_` as `-` in a long argument
+  (`--hf_repo` is `--hf-repo`). The worker's reserved-argument check now
+  does the same for every `--` argument, so those spellings are refused too;
+  that also closes `--api_key` and `--ctx_size`, which passed before.
+- Not reserved: download-only options the server does not take (`--mtp`,
+  `--dflash`, `--eagle3`), `--offline` (it only narrows), the router
+  options (`--models-*`: a launch always names its model with `-m`, so the
+  server never runs as a router), local-file options such as a draft model
+  (`-md`), and the other tuning flags (`-tb`, `-ub`).
+- **Open:** the tested build fetches public `http(s)` media addresses in a
+  request by default. The local provider sends no image content today;
+  vision input (F17) has to send image bytes, not addresses.
+- Tests: `crates/llama/tests/launch_tuning.rs` (each field's arguments,
+  the fixed order before `extra_args`, the same line through the worker
+  spec and a stand-in launch, every reserved argument refused).
+
+## 2026-12-09 · The restart backoff starts again after ten healthy minutes (F12)
+
+Fixes #110.
+
+- The wait before a crash restart doubled with every crash for as long
+  as the worker stayed loaded, so a worker that is never unloaded (idle
+  unload off, or always in use) waited the full 60 s from its seventh
+  crash on, however far apart the crashes were. Now a crash after the
+  worker has been healthy for the breaker window (`BREAKER_WINDOW`, 10
+  minutes) since its last start restarts after 1 s again, and the backoff
+  grows from there (`crashed` in `crates/worker/src/actor/upkeep.rs`).
+- The breaker's count of restarts in the window is unchanged.
+- Test: `crates/worker/tests/backoff.rs` on `ManualClock`: crashes close
+  together wait 1 s, 2 s and, after 599 s healthy, 4 s; after 600 s
+  healthy the next waits 1 s and the one after 2 s. It fails without the
+  change.
+- `docs/spec.md` now says precisely when the start timeout ends a start:
+  it is checked after each failed start probe, so the first probe at or
+  past 120 s ends it.
+
 ## 2026-12-09 · Embeddings in batches, read as numbers (F10)
 
 Fixes #87.
