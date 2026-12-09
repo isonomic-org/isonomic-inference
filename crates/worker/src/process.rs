@@ -158,19 +158,6 @@ pub(crate) fn stop_group(pgid: u32) {
     let _ = pgid;
 }
 
-/// SIGKILL one process.
-pub(crate) fn kill_pid(pid: u32) {
-    #[cfg(unix)]
-    if pid != 0 {
-        // SAFETY: kill(2) has no memory-safety preconditions.
-        unsafe {
-            libc::kill(pid as libc::pid_t, libc::SIGKILL);
-        }
-    }
-    #[cfg(not(unix))]
-    let _ = pid;
-}
-
 /// The address a launch listens on: always loopback. With no port given, the
 /// operating system picks a free one.
 pub(crate) fn alloc_loopback_addr(port: Option<u16>) -> std::io::Result<SocketAddr> {

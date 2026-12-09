@@ -245,6 +245,14 @@ impl Actor {
         let Some(launch) = self.launch.as_mut() else {
             return;
         };
+        // An answer only counts while this launch's process is alive: if it
+        // exited, whatever answered on its port is not the worker, and it
+        // must not be handed the endpoint and its secret. A failed answer
+        // from an exited worker is its exit. If the exit cannot be told
+        // (`None`), the worker is taken to be alive.
+        if matches!(launch.child_exited(), Some(true)) {
+            return self.on_exit();
+        }
         if healthy {
             // The model is loaded: its memory is in use now, and the gate
             // sees it as such.
@@ -263,9 +271,6 @@ impl Actor {
                 let _ = waiter.send(Ok(endpoint.clone()));
             }
             return;
-        }
-        if matches!(launch.child_exited(), Some(true)) {
-            return self.on_exit();
         }
         let timed_out = self
             .deadline

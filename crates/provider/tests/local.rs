@@ -214,9 +214,16 @@ async fn every_request_carries_the_secret_of_the_current_launch() {
     let requests = rig.server.requests();
     assert!(requests.len() >= 2, "a probe and a chat request");
     for request in &requests {
+        // The health path is public: the probe goes without the secret, so
+        // it only ever reaches a server that already answered as healthy.
+        let want = if request.request == "GET /health" {
+            None
+        } else {
+            Some(expected.as_str())
+        };
         assert_eq!(
             request.authorization.as_deref(),
-            Some(expected.as_str()),
+            want,
             "{}",
             request.request
         );

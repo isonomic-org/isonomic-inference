@@ -114,8 +114,10 @@ impl Actor {
                 &self.shared,
                 "health probe failed twice while process alive: killing for restart".to_string(),
             );
-            if let Some(launch) = &self.launch {
-                process::kill_pid(launch.pid);
+            // Through the child handle: it signals only a process that has
+            // not been reaped, so the pid is still this worker's.
+            if let Some(launch) = self.launch.as_mut() {
+                let _ = launch.child.start_kill();
             }
             self.steady_failures = 0;
         }
