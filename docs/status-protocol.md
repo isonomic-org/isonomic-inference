@@ -4,6 +4,18 @@ What `crates/protocol` actually does, newest first, with every lossy path,
 deviation and deferral. The spec is the protocol section of
 [spec.md](spec.md). The rest of the repo is in [status.md](status.md).
 
+## An error line in a stream (#116)
+
+- The event framing reads a line `error: <value>`, which is not a standard
+  event-stream field, as an event named `error` carrying that value, under
+  the same event limit as data. A server that fails part-way may report
+  the failure that way.
+- The chat decoder reads an event named `error` as an in-stream error: an
+  error object (on its own or under `error`), a JSON string, or plain
+  text, each with its message. Other formats read the event's data as
+  before. No public API changed. Tests: `sse.rs` unit tests and
+  `tests/wire_tolerance.rs`.
+
 ## Client trait and parse; the server direction behind a feature (#36)
 
 The crate's first scope is the client direction for messages and chat.

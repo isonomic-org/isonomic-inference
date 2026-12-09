@@ -65,12 +65,15 @@ the protocol crate's limits, diagnostics and constant-memory decoders.
 (fast path if `Healthy`; otherwise validate spec → `RamGate::admit(file
 size)` → spawn → probe until 200 or the start deadline) → `POST
 /v1/chat/completions` with `stream: true` and the launch secret → bytes →
-`LineBuffer` → `parse_sse_line` → `ChatChunk` (answer, reasoning, tool-call
-fragments) → caller. Every chunk calls `touch`, which resets the idle timer.
+the protocol crate's `SseParser` and chat decoder, under its limits →
+`ChatStreamDecoder` → one `ChatChunk` per event (answer, reasoning,
+tool-call fragments) → caller. Every chunk calls `touch`, which resets the idle timer.
 
 **Embeddings.** Same start path against an instance launched with
-`--embeddings`; one `POST /v1/embeddings` with the whole input list; the
-reply is read into a JSON tree and copied into `Vec<Vec<f32>>`.
+`--embeddings` (and `--pooling` when `LlamaConfig::pooling` is set); one
+`POST /v1/embeddings` per batch of inputs, in order, each reply read
+straight into `f32` vectors and checked for count and length; a refused
+batch is retried one input at a time to name the input.
 
 **Lifecycle.** Three tasks per healthy worker: the *monitor* owns the child
 (reap → breaker window → backoff → gate → relaunch → probe), the *steady
@@ -196,13 +199,13 @@ are in the backlog files.
 | F1 | P0 | One start at a time: a request during a restart joins it | M | — |
 | F2 | P0 | Requests in flight keep the model loaded | S | — |
 | F3 | P0 | Stop interrupts a start; endpoint without the lock | M | F1 |
-| F4 | P1 | Local provider decodes its stream with the protocol crate | M | — |
+| F4 | P1 | Local provider decodes its stream with the protocol crate | M | done (9 Dec) |
 | F5 | P1 | Token usage and timings on the stream | M | Decision; F4 |
 | F6 | P1 | Typed errors: context overflow, mid-stream crash, time-out | M | Shared contract |
 | F7 | P1 | Memory gate is asked about the whole load, not the file | S | Shared contract |
 | F8 | P1 | Launch tuning owned by the config; network-fetch arguments reserved | M | — |
-| F9 | P1 | Faster readiness: start probe backs off from 100 ms | S | — |
-| F10 | P1 | Embeddings: batching, typed parsing, pooling and dimensions | M | — |
+| F9 | P1 | Faster readiness: start probe backs off from 100 ms | S | done (9 Dec) |
+| F10 | P1 | Embeddings: batching, typed parsing, pooling and dimensions | M | done (9 Dec): batches by count |
 | F11 | P1 | Server build check at launch | S | — |
 | F12 | P1 | Restart backoff resets after a stable period | S | — |
 | F13 | P1 | Downloads: resume, free-space check, cancel, single flight | L | — |

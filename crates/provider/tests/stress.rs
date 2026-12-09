@@ -240,7 +240,6 @@ async fn a_stream_cut_off_before_done_is_an_error() {
 /// An embedding that is not a list of numbers is a protocol error, not a
 /// vector of zeros.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "known defect #87: non-numeric embedding values are silently read as 0.0"]
 async fn a_malformed_embedding_is_an_error() {
     let dir = tempfile::tempdir().unwrap();
     let reply = concat!(
@@ -261,7 +260,11 @@ async fn a_malformed_embedding_is_an_error() {
             input: vec!["x".to_string()],
         })
         .await;
-    assert!(result.is_err(), "got {:?}", result.map(|e| e.vectors));
+    assert!(
+        matches!(result, Err(isonomic_provider::GatewayError::Protocol(_))),
+        "got {:?}",
+        result.map(|e| e.vectors)
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

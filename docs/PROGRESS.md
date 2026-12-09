@@ -56,8 +56,16 @@ criteria, Files in scope and Out of scope.
   (`DeadPort`); the suite is deterministic again.
   `ManualClock::sleeping_for` (#101, 9 Dec) lets a test wait for one
   particular sleep, such as the wait between start probes.
+- F9 (9 Dec): start probes wait 100 ms, doubling to 5 s, so a model that
+  loads fast is ready fast.
 - F22 (9 Dec): a start whose port another process took is launched again
   on a new port, at most three times, without counting a crash.
+- F10 (9 Dec, #87): embeddings go out in batches, are read straight into
+  `f32` vectors (anything else is a protocol error), a refused input is
+  named by its index, and `LlamaConfig::pooling` sets the pooling.
+- F4 (9 Dec, #116): the local provider decodes its chat stream with the
+  protocol crate's framing and chat decoder, under its limits; the
+  provider's own line parser is gone.
 
 - **P0 lifecycle defects fixed** (8 Dec): F1 (#84), F2 (#85) and F3 (#86),
   with #61 to #64, #66, #67 and #83. One task per supervisor now owns the
@@ -103,9 +111,7 @@ Then:
    `Messages`/`Chat::emit` for remote providers, `StreamDecoder` for their
    streams, `parse_body` for whole replies and `decode_error` for failures,
    plus a `BlobStore` over the engine's content store.
-2. Move the local provider's stream parsing onto the protocol crate's chat
-   decoder (F4).
-3. Run the fuzz targets under the address sanitizer once a nightly
+2. Run the fuzz targets under the address sanitizer once a nightly
    toolchain is available. Re-run the Intel benchmark (#39) after a restart,
    with swap empty, to replace its lower bounds.
 
