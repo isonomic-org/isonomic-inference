@@ -107,6 +107,20 @@ impl ManualClock {
         state.sleepers.retain(|(_, wake)| !wake.is_closed());
         state.sleepers.len()
     }
+
+    /// How many waiting sleeps end exactly `duration` from now. Tests use
+    /// this to tell one wait from another, such as a retry interval from a
+    /// timeout running at the same time.
+    pub fn sleeping_for(&self, duration: Duration) -> usize {
+        let mut state = self.state.lock().expect("manual clock lock");
+        state.sleepers.retain(|(_, wake)| !wake.is_closed());
+        let due = state.elapsed + duration;
+        state
+            .sleepers
+            .iter()
+            .filter(|(deadline, _)| *deadline == due)
+            .count()
+    }
 }
 
 impl Default for ManualClock {
@@ -140,6 +154,22 @@ impl Clock for ManualClock {
 mod tests {
     use super::*;
     use std::sync::Arc;
+
+    #[test]
+    fn sleeping_for_counts_only_sleeps_that_end_that_long_from_now() {
+        let clock = ManualClock::new();
+        let five = clock.sleep(Duration::from_secs(5));
+        let two = clock.sleep(Duration::from_secs(2));
+        assert_eq!(clock.sleeping_for(Duration::from_secs(5)), 1);
+        assert_eq!(clock.sleeping_for(Duration::from_secs(2)), 1);
+        assert_eq!(clock.sleeping_for(Duration::from_secs(3)), 0);
+        drop(two);
+        assert_eq!(clock.sleeping_for(Duration::from_secs(2)), 0, "dropped");
+        clock.advance(Duration::from_secs(1));
+        assert_eq!(clock.sleeping_for(Duration::from_secs(5)), 0);
+        assert_eq!(clock.sleeping_for(Duration::from_secs(4)), 1);
+        drop(five);
+    }
 
     #[tokio::test]
     async fn a_manual_sleep_completes_only_when_the_clock_passes_its_deadline() {

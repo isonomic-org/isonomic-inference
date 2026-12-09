@@ -15,8 +15,7 @@ use std::time::Duration;
 
 use isonomic_inference_core::{FixedGate, ManualClock};
 use isonomic_inference_testkit::{
-    process_gone, read_lines, wait_for_sleepers, wait_until, write_model, write_script,
-    RECORDING_STANDIN,
+    process_gone, read_lines, wait_until, write_model, write_script, RECORDING_STANDIN,
 };
 use isonomic_worker::{
     Endpoint, HealthProbe, SecretMode, ServiceState, WorkerError, WorkerSpec, WorkerSupervisor,
@@ -116,11 +115,17 @@ async fn a_worker_is_probed_at_the_start_interval_until_its_probe_passes() {
         let sup = Arc::clone(&sup);
         async move { sup.ensure_running().await.map(|_| ()) }
     });
+    let interval = Duration::from_secs(5);
     for probes_so_far in 1..=2 {
-        wait_for_sleepers(&clock, 1).await; // the wait between start probes
+        // The wait between start probes, not the timeout of a probe still
+        // running.
+        wait_until("the wait between start probes", || {
+            clock.sleeping_for(interval) == 1
+        })
+        .await;
         assert_eq!(asked.load(Ordering::SeqCst), probes_so_far);
         assert_eq!(sup.state(), ServiceState::Starting);
-        clock.advance(Duration::from_secs(5));
+        clock.advance(interval);
     }
     starting.await.unwrap().unwrap();
     assert_eq!(asked.load(Ordering::SeqCst), 3);
