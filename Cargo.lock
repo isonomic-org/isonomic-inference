@@ -580,6 +580,7 @@ dependencies = [
  "isonomic-inference-core",
  "isonomic-inference-testkit",
  "isonomic-llama",
+ "isonomic-model-protocol",
  "reqwest",
  "serde_json",
  "tempfile",
