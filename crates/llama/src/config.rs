@@ -120,6 +120,9 @@ pub struct LlamaConfig {
     /// files, the first one; the server finds the others next to it by
     /// their names (see [`LlamaConfig::for_model_files`]).
     pub model_path: PathBuf,
+    /// The other files of a split model, after `model_path`: the memory
+    /// gate is asked about all of them.
+    pub model_parts: Vec<PathBuf>,
     /// What this instance is for.
     pub mode: ServerMode,
     /// Context window per launch, in tokens (`-c`).
@@ -179,6 +182,7 @@ impl LlamaConfig {
         Self {
             binary_path,
             model_path,
+            model_parts: Vec::new(),
             mode: ServerMode::Chat,
             context_size: DEFAULT_CONTEXT_SIZE,
             parallel: 1,
@@ -204,10 +208,13 @@ impl LlamaConfig {
 
     /// [`LlamaConfig::new`] for a model given as all of its files in order,
     /// as the model library returns them: the server is pointed at the
-    /// first. `None` when there is no file.
+    /// first, and the memory gate is asked about all. `None` when there is
+    /// no file.
     pub fn for_model_files(binary_path: PathBuf, files: &[PathBuf]) -> Option<Self> {
-        let first = files.first()?;
-        Some(Self::new(binary_path, first.clone()))
+        let (first, rest) = files.split_first()?;
+        let mut config = Self::new(binary_path, first.clone());
+        config.model_parts = rest.to_vec();
+        Some(config)
     }
 
     /// The server command line for a launch on `addr`.
@@ -228,6 +235,7 @@ impl LlamaConfig {
             move |addr| owned_args(addr, &model, &options),
             HttpProbe::get(HEALTH_PATH),
         );
+        spec.model_parts = self.model_parts.clone();
         spec.extra_args = self.extra_args.clone();
         spec.reserved_args = RESERVED_ARGS.iter().map(|a| a.to_string()).collect();
         spec.secret = match self.api_key {

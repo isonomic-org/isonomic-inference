@@ -97,9 +97,13 @@ pub struct WorkerSpec {
     /// Path to the worker binary. Supplied by the caller; this crate knows
     /// nothing about where binaries are bundled.
     pub binary_path: PathBuf,
-    /// The model file the worker loads. Its size is what the memory gate is
-    /// asked about before every lazy start.
+    /// The model file the worker loads. Its size, with that of
+    /// `model_parts`, is what the memory gate is asked about before every
+    /// start.
     pub model_path: PathBuf,
+    /// The other files of a model split into several, after `model_path`.
+    /// The worker finds them itself; they count towards the load.
+    pub model_parts: Vec<PathBuf>,
     /// The arguments the supervisor owns, for a launch on the given address.
     pub args: Arc<ArgsFn>,
     /// Extra arguments appended after the owned ones.
@@ -153,6 +157,7 @@ impl WorkerSpec {
             name: name.into(),
             binary_path,
             model_path,
+            model_parts: Vec::new(),
             args: Arc::new(args),
             extra_args: Vec::new(),
             reserved_args: Vec::new(),
