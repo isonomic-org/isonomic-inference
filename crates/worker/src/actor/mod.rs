@@ -444,10 +444,14 @@ impl Actor {
         }
     }
 
+    /// Publish a state and its reason. Publishing the same pair again, as
+    /// an idle unload does on its way to the stop, wakes nobody.
     fn publish(&self, state: ServiceState, reason: StateReason) {
-        self.shared
-            .change_tx
-            .send_replace(StateChange { state, reason });
+        let change = StateChange { state, reason };
+        if *self.shared.change_tx.borrow() == change {
+            return;
+        }
+        self.shared.change_tx.send_replace(change);
         self.shared.state_tx.send_replace(state);
     }
 }
