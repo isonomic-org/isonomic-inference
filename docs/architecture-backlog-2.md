@@ -23,6 +23,9 @@ once per network chunk.
 
 Done on 8 Dec: one download per file within a process, each in its own
 `.part` file, synced before the rename.
+Done on 9 Dec (#130): one download per file across processes; resume with
+a range request; the free-space probe; the stall limit on the clock;
+writing and hashing on a blocking thread; coalesced progress.
 
 **Files in scope.** `crates/library/src/download.rs` (split to stay under
 the size limit), `crates/library/Cargo.toml`, `docs/spec.md`, status.

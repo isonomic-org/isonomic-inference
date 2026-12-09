@@ -6,6 +6,64 @@ The spec is [spec.md](spec.md). Older entries of 9 December 2026 are in
 [status-archive-2.md](status-archive-2.md), and earlier ones in
 [status-archive.md](status-archive.md).
 
+## 2026-12-09 · Downloads resume, check free space and give up on a stalled server (F13)
+
+Fixes #130.
+
+- **Resume.** A download that is interrupted (the connection drops, the
+  server stalls, the caller drops the future, the process is killed) keeps
+  its part file when the models directory has the lock across processes.
+  The next call takes the longest part file of that model under the lock,
+  removes the others, hashes the bytes already there, and only then asks
+  for the rest with `Range: bytes=<n>-`; the new bytes join the same hash,
+  so the whole file's SHA-256 is checked before the rename, as before. If
+  that hash does not match, the part file is removed and the file is
+  fetched once more from zero within the same call (progress then reports
+  `Started` again and `Received` counts from zero). A part file that cannot
+  be read is removed with the error, so the next call starts afresh. A 206 is used
+  only when its `Content-Range` starts at `n` and runs to the end of the
+  file; a server that ignores the range (200) is read from zero, the part
+  file truncated; one that refuses it (416) or names another range is asked
+  again for the whole file. A part file as long as the expected size is
+  verified without a request and used when it matches.
+- **What is removed.** A part file with wrong bytes (a checksum mismatch)
+  or too many (over the size limit) is removed at once, and so is any part
+  file of a model whose cached file verifies. Without the lock across
+  processes nothing is kept and nothing is resumed, as before: a part file
+  left then could never safely be taken over.
+- **Free space.** Once the size is known, before the first byte is
+  written, an injected `FreeSpace` probe is asked; less room than the rest
+  of the file is `ModelError::NotEnoughSpace` with required and available
+  bytes. `SystemFreeSpace` uses `statvfs` on Unix and knows nothing
+  elsewhere (then nothing is checked).
+- **Stall limit.** Waiting for the server's answer and for each next byte
+  goes through the `Clock`; nothing for the limit (60 s by default) is
+  `ModelError::Stalled`, and what arrived is kept for a resume. Time spent
+  waiting for the disk does not count. One sleep per stall period, not one
+  per chunk. A zero limit waits for good.
+- **Off the async threads.** Writing, hashing and the final sync run on a
+  blocking thread (`writer.rs`); the cached-file hash too. That thread holds
+  the file's lock until its last write is on disk, so a caller that drops
+  the future lets go of the lock only then.
+- **Progress** `Received` is reported at most once per interval (100 ms by
+  default, on the clock) and always for the last byte; on a resume it
+  counts the bytes the part file already had.
+- **API.** `ensure_model` and `ensure_model_with` keep their signatures and
+  use `DownloadOptions::default()`. The new `ensure_model_using` takes
+  `DownloadOptions` (clock, free-space probe, stall limit, progress
+  interval). `ModelError` gains `NotEnoughSpace` and `Stalled`.
+- Not done: no retry of an interrupted transfer within one call; the
+  caller calls again and the download resumes. No validator (`If-Range`) is
+  sent: the pinned hash catches a file that changed behind the address. A
+  206 that stops before the end of the file is not used (the whole file is
+  asked for). That the hashing runs off the async threads is by
+  construction; no test measures it.
+- Tests: `crates/library/tests/download_resume.rs`,
+  `download_clock.rs` (stall, progress, free space on `ManualClock`),
+  `download_failures.rs` (a cut-off and a dropped download are resumed;
+  without the lock nothing is left), and unit tests in `part_file.rs` and
+  `options.rs`.
+
 ## 2026-12-09 · Worker metrics and a reason for every state change (F16)
 
 Fixes #120.
@@ -189,144 +247,3 @@ Fixes #116.
   an `error` field that is `true` is no longer an error. An error without
   a message names its code or type. A refusal is still not carried by
   `ChatChunk`.
-
-## 2026-12-09 · Launch tuning owned by the config; fetch arguments reserved (F8)
-
-Fixes #113.
-
-- **Launch tuning** is a typed field, `LlamaConfig::tuning`
-  (`LaunchTuning` in `crates/llama/src/tuning.rs`): GPU layers (`-ngl`, a
-  count, `auto` or `all`), CPU threads (`-t`), batch size (`-b`) and
-  memory locking (`--load-mode mmap+mlock` when on, `--load-mode auto`
-  when explicitly off). Every field is unset by default and an unset field
-  sends nothing, so the command line is unchanged byte for byte. The
-  engine's hardware profile chooses the values.
-- **Memory locking on the tested build.** b12387 has no `--mlock` or
-  `--no-mmap`; locking is a loading mode (`-lm`/`--load-mode`: `auto`,
-  `none`, `mmap`, `mlock`, `mmap+mlock`, `dio`). The older spellings are
-  reserved too, so a newer config cannot pass them to an older build.
-- **Reserved arguments added** (`RESERVED_ARGS`, now in
-  `crates/llama/src/reserved.rs`), every spelling checked against the argument
-  table of the tested server build (b12387); the environment variables for
-  the same options were already off the allow-list:
-  - tuning: `-ngl`, `--gpu-layers`, `--n-gpu-layers`, `-t`, `--threads`,
-    `-b`, `--batch-size`, `-lm`, `--load-mode`, and the older `--mlock`,
-    `--no-mmap`;
-  - fetching a model, projector or draft model: `-mu`/`--model-url`,
-    `-mmu`/`--mmproj-url`, `-hf`/`-hfr`/`--hf-repo`, `-hff`/`--hf-file`,
-    `-hft`/`--hf-token`, `-hfd`/`-hfrd`/`--hf-repo-draft`/`--spec-draft-hf`,
-    `-dr`/`--docker-repo`;
-  - built-in presets that download their own model: `--embd-gemma-default`,
-    `--fim-qwen-1.5b-default`, `--fim-qwen-3b-default`,
-    `--fim-qwen-7b-default`, `--fim-qwen-7b-spec`, `--fim-qwen-14b-spec`,
-    `--fim-qwen-30b-default`, `--gpt-oss-20b-default`,
-    `--gpt-oss-120b-default`, `--vision-gemma-4b-default`,
-    `--vision-gemma-12b-default`;
-  - reaching another machine: `--rpc` (remote compute),
-    `--connect`/`--connect-code` (a tunnel that makes the server reachable
-    from elsewhere), `--tools-runtime`
-    (which can run tools over SSH), `--mcp-servers-config`,
-    `--mcp-servers-json`, `--ui-mcp-proxy`/`--webui-mcp-proxy`,
-    `-ag`/`--agent`, `--media-allow-private-urls`; with them `--tools` and
-    `--allow-unauthenticated-tools`, because the server's own tools read
-    and write files and run commands on this machine outside the engine's
-    permissions;
-  - `--reuse-port`, which would let another process share the launch's port.
-- **Underscore spellings.** The server reads `_` as `-` in a long argument
-  (`--hf_repo` is `--hf-repo`). The worker's reserved-argument check now
-  does the same for every `--` argument, so those spellings are refused too;
-  that also closes `--api_key` and `--ctx_size`, which passed before.
-- Not reserved: download-only options the server does not take (`--mtp`,
-  `--dflash`, `--eagle3`), `--offline` (it only narrows), the router
-  options (`--models-*`: a launch always names its model with `-m`, so the
-  server never runs as a router), local-file options such as a draft model
-  (`-md`), and the other tuning flags (`-tb`, `-ub`).
-- **Open:** the tested build fetches public `http(s)` media addresses in a
-  request by default. The local provider sends no image content today;
-  vision input (F17) has to send image bytes, not addresses.
-- Tests: `crates/llama/tests/launch_tuning.rs` (each field's arguments,
-  the fixed order before `extra_args`, the same line through the worker
-  spec and a stand-in launch, every reserved argument refused).
-
-## 2026-12-09 · The restart backoff starts again after ten healthy minutes (F12)
-
-Fixes #110.
-
-- The wait before a crash restart doubled with every crash for as long
-  as the worker stayed loaded, so a worker that is never unloaded (idle
-  unload off, or always in use) waited the full 60 s from its seventh
-  crash on, however far apart the crashes were. Now a crash after the
-  worker has been healthy for the breaker window (`BREAKER_WINDOW`, 10
-  minutes) since its last start restarts after 1 s again, and the backoff
-  grows from there (`crashed` in `crates/worker/src/actor/upkeep.rs`).
-- The breaker's count of restarts in the window is unchanged.
-- Test: `crates/worker/tests/backoff.rs` on `ManualClock`: crashes close
-  together wait 1 s, 2 s and, after 599 s healthy, 4 s; after 600 s
-  healthy the next waits 1 s and the one after 2 s. It fails without the
-  change.
-- `docs/spec.md` now says precisely when the start timeout ends a start:
-  it is checked after each failed start probe, so the first probe at or
-  past 120 s ends it.
-
-## 2026-12-09 · Embeddings in batches, read as numbers (F10)
-
-Fixes #87.
-
-- `LocalLlama::embeddings` sends its inputs in requests of at most
-  `DEFAULT_EMBEDDING_BATCH` (32), or the count given to
-  `with_embedding_batch` (at least one), one after another, and returns
-  the vectors as one list in input order (`crates/provider/src/local/embed.rs`).
-  The activity guard is held for the whole call, so the worker is not
-  unloaded between batches, and each batch restarts the idle timer.
-- Each reply is read straight into `f32` vectors, placed by the item's
-  `index` (in order when it has none). A value that is not a number, out of
-  `f32` range, a missing or empty vector, a reply with the wrong number of
-  vectors, and vectors of different lengths (within a batch or across
-  batches) are a `GatewayError::Protocol`. Before, a non-number became
-  `0.0` and the reply was held as a JSON tree.
-- A batch the server refuses (status 413, or 400 or 500 with a reason
-  about size, such as the server's "input is too large to process") is sent
-  again one input at a time. The first input it refuses is named by its
-  index in the request, with the server's reason, as
-  `GatewayError::Unavailable`; if it accepts each one alone, their vectors
-  are the batch's. A typed variant for a refused input needs a
-  `GatewayError` change, which is a shared contract (F6). Any other 400 or
-  500 and every other failure keep their HTTP error.
-- Each batch asks the supervisor for the running endpoint, so batches after
-  a restart between two of them go to the new launch; a batch in flight
-  when the worker dies fails the call. A stop between two batches does not
-  end the call: the next batch starts the worker again.
-- An empty input list returns no vectors without starting the server.
-- `LlamaConfig::pooling` (`Pooling::Mean`, `Cls`, `Last`; unset keeps the
-  model's own) adds `--pooling` to embedding launches; `--pooling` is now
-  reserved in `extra_args`. `cargo xtask smoke` sets mean pooling through
-  it when it reuses the chat model for embeddings.
-- The fake server answers one vector per input (`fake_embedding`), last
-  input first with each index, refuses an input over
-  `FAKE_EMBED_INPUT_LIMIT` bytes, and can hold every embeddings request
-  after the next one. Tests: `crates/provider/tests/embeddings.rs`, unit tests in
-  `embed.rs` and `crates/llama/src/config.rs`; the repro
-  `a_malformed_embedding_is_an_error` in `tests/stress.rs` now runs. The
-  test of the worker staying loaded passed 100 runs with all cores busy.
-- Not done: splitting batches by estimated tokens against the context
-  window; the count is the only limit.
-
-## 2026-12-09 · Start probes back off from 100 ms (F9)
-
-Fixes #109.
-
-- While a worker starts, its first probe runs at once and each failed
-  probe is followed by a wait of 100 ms, then 200 ms, 400 ms and so on up
-  to the start interval, 5 s by default. Before, every wait was 5 s, so a
-  model that loads in under a second was reported ready up to 5 s late.
-  The schedule is in `docs/spec.md`.
-- `WorkerSpec::first_probe_interval` (100 ms) is the first wait;
-  `probe_interval` is now the longest one. The steady-state probe (30 s)
-  and the start timeout (120 s) are unchanged; the first probe at or past
-  the deadline still ends the start.
-- `cargo xtask smoke` keeps its 250 ms ceiling, so its measured load time
-  stays within a quarter second.
-- Tests: `crates/worker/tests/readiness.rs` (a worker healthy after
-  300 ms is reported healthy at 300 ms; the waits double to 5 s and a start
-  that never becomes healthy fails with the timeout) on `ManualClock`. The
-  first fails without the change.

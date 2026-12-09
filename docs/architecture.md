@@ -208,7 +208,7 @@ are in the backlog files.
 | F10 | P1 | Embeddings: batching, typed parsing, pooling and dimensions | M | done (9 Dec): batches by count |
 | F11 | P1 | Server build check at launch | S | done (9 Dec): `minimum_build`, `TESTED_BUILD` |
 | F12 | P1 | Restart backoff resets after a stable period | S | done (9 Dec) |
-| F13 | P1 | Downloads: resume, free-space check, cancel, single flight | L | — |
+| F13 | P1 | Downloads: resume, free-space check, cancel, single flight | L | done (9 Dec): resume, free space, stall limit |
 | F14 | P2 | Verified marker for cached models | S | Approval (spec) |
 | F15 | P2 | Request controls: stop, top-p, seed, structured output | M | Decision |
 | F16 | P2 | Worker metrics and state reasons | M | done (9 Dec) |

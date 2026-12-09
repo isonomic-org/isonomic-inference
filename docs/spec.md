@@ -57,9 +57,21 @@ Types every other crate agrees on. No process, network or file-system code.
   off. The local provider refuses a request with reasoning off for it (see
   provider), and a list can say so.
 - Download with streaming hash verification. Bytes go to a `.part` file of
-  their own that is renamed only after the hash matches, and that is removed
-  on every other outcome. A cached file is hashed again before it is
-  reused; a corrupt one is discarded and fetched again.
+  their own that is synced and renamed only after the hash of the whole
+  file matches. A part file with wrong bytes or too many is removed. An
+  interrupted download (lost connection, stalled server, a caller that gave
+  up) keeps its part file where the models directory has the lock across
+  processes, and the next call hashes its bytes again and then resumes it
+  with a range request; a server that ignores or refuses the range is read
+  from zero, and resumed bytes that fail the hash are fetched once more
+  from zero. Without that lock a part file is removed on every outcome but the
+  rename. A cached file is hashed again before it is reused; a corrupt one
+  is discarded and fetched again. Writing and hashing run off the async
+  threads.
+- Before the first byte, an injected free-space probe is asked; less room
+  than the rest of the file is a typed error with required and available
+  bytes. No byte from the server for the stall limit (waited on the
+  injected clock, 60 s by default) is a typed error.
 - A model's file name is one plain name inside the models directory;
   anything else is refused before any file is touched. Something other than
   a regular file at that path is left alone and reported.
@@ -68,11 +80,13 @@ Types every other crate agrees on. No process, network or file-system code.
 - One call at a time works on a given model file, within a process and
   across processes that share the models directory (an advisory lock on
   `<file>.lock`, which stays next to the model); the others wait and then
-  reuse the verified file. Part files of that model left by a download
-  that was killed are removed while the lock is held. Without a lock file
+  reuse the verified file. While the lock is held, the longest part file
+  of that model is resumed and the others are removed. Without a lock file
   (read-only directory, no file locks), only one process is ordered; locks
   that are local to one machine do not order machines sharing a directory.
-- Progress events: started, received, verifying, cached, done.
+- Progress events: started, received, verifying, cached, done. Received
+  is reported at most once per interval (100 ms by default, on the clock)
+  and for the last byte.
 
 ### worker
 
