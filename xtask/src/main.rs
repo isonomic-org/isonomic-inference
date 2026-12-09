@@ -7,7 +7,49 @@ mod args;
 mod models;
 mod smoke;
 
+use std::io::Write;
 use std::process::ExitCode;
+
+/// `println!` for output that is the whole point of the task (a listing,
+/// the usage): a closed stdout ends the task quietly with success, as when
+/// the output is piped into `head`.
+#[macro_export]
+macro_rules! say {
+    () => {
+        $crate::out_or_exit(format_args!("\n"))
+    };
+    ($($arg:tt)*) => {
+        $crate::out_or_exit(format_args!("{}\n", format_args!($($arg)*)))
+    };
+}
+
+/// `println!` for progress lines: if stdout is closed they are dropped and
+/// the task goes on, so its outcome is still reported by its exit status.
+#[macro_export]
+macro_rules! note {
+    ($($arg:tt)*) => {{
+        let _ = $crate::out(format_args!("{}\n", format_args!($($arg)*)));
+    }};
+}
+
+/// Write to stdout and flush.
+pub(crate) fn out(text: std::fmt::Arguments<'_>) -> std::io::Result<()> {
+    let mut stdout = std::io::stdout().lock();
+    stdout.write_fmt(text).and_then(|()| stdout.flush())
+}
+
+/// Write to stdout; a closed stdout ends the task with success, since
+/// whoever read it has what they wanted. Any other failure ends it with an
+/// error.
+pub(crate) fn out_or_exit(text: std::fmt::Arguments<'_>) {
+    if let Err(err) = out(text) {
+        if err.kind() == std::io::ErrorKind::BrokenPipe {
+            std::process::exit(0);
+        }
+        eprintln!("cannot write to stdout: {err}");
+        std::process::exit(1);
+    }
+}
 
 const USAGE: &str = "\
 usage: cargo xtask <task>
@@ -34,7 +76,7 @@ fn main() -> ExitCode {
     let rest: Vec<String> = argv.collect();
     let outcome = match task.as_deref() {
         None | Some("help") | Some("--help") | Some("-h") => {
-            print!("{USAGE}");
+            out_or_exit(format_args!("{USAGE}"));
             return ExitCode::SUCCESS;
         }
         Some("smoke") => smoke::run(&rest),

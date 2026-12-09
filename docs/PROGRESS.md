@@ -64,9 +64,16 @@ criteria, Files in scope and Out of scope.
   (#84), F2 (#85), F3 (#86) and F10 (#87), label `enhancement`; the
   others are opened one per feature as they come up.
 
+- Protocol: usage totals are capped instead of wrapping, and the responses
+  stream encoder runs in linear time (`tests/usage_totals.rs`,
+  `tests/stream_cost.rs`).
+
 - Model download (8 Dec): one plain file name inside the models
   directory, a size limit from the spec, one download per file in a
   process, and no `.part` left after a failure (#71 fixed).
+
+- Protocol defects #72 to #79 are fixed; their tests run by default
+  (`crates/protocol/tests/wire_tolerance*.rs`).
 
 - Status docs: `docs/status.md` holds the entries from 6 Dec on; older
   ones are in `docs/status-archive.md` (moved on 8 Dec to stay under the
@@ -77,7 +84,7 @@ criteria, Files in scope and Out of scope.
 
 Bugs first, in this order:
 
-1. The other defects found on 8 December (#68, #70, #72 to #80; #71 is
+1. The other defects found on 8 December (#68, #70; #71 to #80 are
    fixed), and the
    catalogue entries #56 to #59.
 

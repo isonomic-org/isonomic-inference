@@ -4,6 +4,55 @@ What is actually built, newest first, with every deviation and deferral.
 The spec is [spec.md](spec.md). Entries up to and including 4 December
 2026 are in [status-archive.md](status-archive.md).
 
+## 2026-12-08 · Protocol: shapes compatible servers send (#72 to #79)
+
+- **Explicit nulls (#72):** `null` in an optional field means absent in
+  every format's wire types; a chat chunk with `"error": null` is read as a
+  chunk, and a bare error string keeps its message.
+- **Messages:** a string `tool_result.content` is one text block (#73); a
+  thinking block without a signature keeps its reasoning, and an empty
+  signature reads as none (#74); emit drops a citation that is not in the
+  format's own location shape, with a diagnostic, the same rule as the
+  encoder (#75); tool input given at a block's start is held back and
+  replaced by streamed non-empty fragments when they follow; given out
+  before the stop if none came, after which a late fragment is left out
+  with a notice. The arguments are one JSON value (#79).
+- **Chat:** the in-stream error types `request_too_large` and
+  `timeout_error` decode to their kinds without an HTTP status (#78).
+- **Responses:** only a completed reply (or one with no status) is a
+  normal end; `failed`, `cancelled` and other statuses keep their name as
+  the stop reason, and a reply's error object becomes a diagnostic (#76).
+  After the end, closing events and a trailing `[DONE]` are accepted and
+  ignored, and an `error` event is refused as in the other formats (#77).
+  A function call added twice at the same output index, or without one,
+  is refused (#79).
+- The repro tests are no longer ignored; they moved, with tests for the
+  edges above, to `crates/protocol/tests/wire_tolerance.rs` and
+  `wire_tolerance_server.rs`. Deviation: the messages wire type
+  `ContentBlock::Thinking::signature` is now an `Option`; that type is the
+  crate's own wire type, not the frozen hub types. No shared contract
+  changed.
+
+## 2026-12-08 · Protocol: usage totals and stream encoding cost
+
+- **Usage totals:** the responses format's `total_tokens`, the one count
+  the crate adds up from two wire values, is capped at the largest count
+  instead of wrapping (whole replies and the stream's closing event). The
+  chat and messages formats copy counts and add none. Tests in
+  `crates/protocol/tests/usage_totals.rs` carry `u64::MAX` counts through
+  every format, both directions.
+- **Stream encoding in linear time:** the responses stream encoder appended
+  each text or refusal delta by rebuilding the part's whole text, so a long
+  reply took time in proportion to the square of its length. Parts now
+  keep their text in a growing buffer (`wire/responses/part.rs`). The other
+  encoders and the decoders already appended in place.
+  `crates/protocol/tests/stream_cost.rs` counts the bytes each encoder and
+  decoder allocates, with a counting allocator and no clock: four times the
+  deltas must cost under six times the bytes, in every format, for text,
+  refusal, reasoning and tool arguments, and 200,000 responses text deltas
+  must stay under 16 KiB per delta.
+- No wire format, shared contract or frozen type changed.
+
 ## 2026-12-08 · Model download: plain file names, a size limit, one download per file
 
 - **File names** (`crates/library/src/file_name.rs`): `ensure_model_with`
@@ -62,6 +111,22 @@ Fixes #69.
   waits for a decision.
 - The two repros in `crates/provider/tests/stress.rs` are no longer
   ignored; unit tests cover the line endings and both error forms.
+
+## 2026-12-08 · xtask: quiet on a closed pipe, start timeout of at least 1 s
+
+Fixes #80.
+
+- `cargo xtask` writes to stdout through `say!` and `note!`. For a listing
+  or the usage, a closed stdout (for example `cargo xtask models | head -1`)
+  ends the task with success instead of a panic. Progress lines of `fetch`
+  and the smoke report are dropped on a closed stdout and the task goes
+  on, so its exit status still says whether it worked.
+- `--start-timeout` must be from 1 to 86400 seconds and `--max-tokens`
+  from 1 to the largest 32-bit value; anything else is refused before the
+  smoke test starts.
+- `WorkerError::Degraded` and `WorkerError::StartFailed` now point at "the
+  worker's last log lines" instead of naming a function.
+
 ## 2026-12-08 · Log capture reads every line to the end
 
 Fixes #65.
@@ -172,7 +237,8 @@ Fixes #84 (F1), #86 (F3), #85 (F2), #61, #62, #63, #64, #66, #67 and #83.
   request up to its Content-Length before it answers.
 - **Known defects, one `#[ignore]`d test each, with the issue in the
   reason:** supervisor #61, #62, #64, #65; local provider #69; download #71;
-  protocol #72 to #79; overlapping stops #83; F1 #84, F2 #85, F3 #86 and
+  protocol #72 to #79 (since fixed); overlapping stops #83; F1 #84, F2
+  #85, F3 #86 and
   F10 #87 of `architecture-backlog.md`. Run them with `cargo test -- --ignored` (protocol server-side
   ones need `--features server`). Found by reading, no test yet: #63, #66,
   #67, #68, #70; the xtask CLI items are #80.
