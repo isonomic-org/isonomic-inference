@@ -56,6 +56,7 @@ criteria, Files in scope and Out of scope.
   (`DeadPort`); the suite is deterministic again.
   `ManualClock::sleeping_for` (#101, 9 Dec) lets a test wait for one
   particular sleep, such as the wait between start probes.
+- F20 (9 Dec): off Unix a worker start is refused with a typed error.
 - F22 (9 Dec): a start whose port another process took is launched again
   on a new port, at most three times, without counting a crash.
 

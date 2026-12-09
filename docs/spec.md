@@ -117,6 +117,10 @@ How a worker is started:
   environment and sent on every request.
 - **Process group.** The worker leads its own process group and dies with
   its parent, including when the parent is killed outright.
+- **Platforms.** Workers run on Unix only: macOS and Linux, where the
+  guardian and process groups exist. Elsewhere every start is refused with
+  `WorkerError::UnsupportedPlatform` before the gate is asked or anything
+  is spawned.
 - **Arguments.** The supervisor owns where to listen, what to load, and the
   secret. Those arguments are refused in the caller's extra arguments.
 

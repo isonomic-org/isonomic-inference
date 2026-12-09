@@ -212,7 +212,7 @@ are in the backlog files.
 | F17 | P2 | Vision input: projector file and image content | L | Decision |
 | F18 | P2 | Multi-file weights in the catalogue and downloader | M | — |
 | F19 | P2 | Per-request keep-alive and explicit unload | S | F2 |
-| F20 | P3 | Refuse to start a worker where no guardian exists | S | — |
+| F20 | P3 | Refuse to start a worker where no guardian exists | S | done (9 Dec) |
 | F21 | P3 | Verification debt: drafts, tool-call run, sanitizer fuzz, benchmark | M | Hardware |
 | F22 | P3 | Port handoff without the bind race | S | done (9 Dec): retry on a new port |
 | F23 | P3 | Speech and image workers (reserved crates) | L | A spec per worker |
