@@ -155,6 +155,22 @@ mod tests {
     use super::*;
     use std::sync::Arc;
 
+    #[test]
+    fn sleeping_for_counts_only_sleeps_that_end_that_long_from_now() {
+        let clock = ManualClock::new();
+        let five = clock.sleep(Duration::from_secs(5));
+        let two = clock.sleep(Duration::from_secs(2));
+        assert_eq!(clock.sleeping_for(Duration::from_secs(5)), 1);
+        assert_eq!(clock.sleeping_for(Duration::from_secs(2)), 1);
+        assert_eq!(clock.sleeping_for(Duration::from_secs(3)), 0);
+        drop(two);
+        assert_eq!(clock.sleeping_for(Duration::from_secs(2)), 0, "dropped");
+        clock.advance(Duration::from_secs(1));
+        assert_eq!(clock.sleeping_for(Duration::from_secs(5)), 0);
+        assert_eq!(clock.sleeping_for(Duration::from_secs(4)), 1);
+        drop(five);
+    }
+
     #[tokio::test]
     async fn a_manual_sleep_completes_only_when_the_clock_passes_its_deadline() {
         let clock = Arc::new(ManualClock::new());
