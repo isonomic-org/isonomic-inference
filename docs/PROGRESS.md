@@ -87,13 +87,11 @@ criteria, Files in scope and Out of scope.
 
 Bugs first, in this order:
 
-1. #69: a stream error or a cut-off stream ends as a normal reply (ignored
-   tests in `crates/provider/tests/stress.rs`).
-2. The other defects found on 8 December (#70, #72 to #79; #68, #71 and
-   #80 are fixed). Catalogue: #57 is fixed (every address is pinned to a
-   commit; check them with `cargo xtask check-catalogue`), #56 and #58 are
-   fixed by leaving the three entries out, and #59 needs the engine to pass
-   `always_reasons` to `LocalLlama::with_always_reasons`.
+1. #70 (tool calls without an index). The other defects found on 8
+   December (#61 to #80) are fixed. Catalogue: #57 is fixed (every address
+   is pinned to a commit; check them with `cargo xtask check-catalogue`),
+   #56 and #58 are fixed by leaving the three entries out, and #59 needs
+   the engine to pass `always_reasons` to `LocalLlama::with_always_reasons`.
 
 Then:
 

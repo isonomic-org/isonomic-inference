@@ -214,7 +214,6 @@ async fn scripted_server(reply: &'static str) -> u16 {
 /// The server dies after the first token: no finish reason, no `[DONE]`.
 /// The caller must see an error, not a reply that looks complete.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "known defect: a stream cut off before [DONE] ends as if it were complete (#69)"]
 async fn a_stream_cut_off_before_done_is_an_error() {
     let dir = tempfile::tempdir().unwrap();
     let reply = concat!(
@@ -303,7 +302,6 @@ async fn a_request_after_an_idle_unload_under_load_starts_a_fresh_worker() {
 /// The server reports a failure inside the stream (the way the model server
 /// does when generation fails part-way). The caller must see an error.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "known defect: an error event inside the stream is dropped or read as an empty chunk (#69)"]
 async fn an_error_event_inside_the_stream_is_an_error() {
     let dir = tempfile::tempdir().unwrap();
     let reply = concat!(
@@ -330,4 +328,47 @@ async fn an_error_event_inside_the_stream_is_an_error() {
             .map(|i| i.as_ref().map(|c| c.delta.clone()))
             .collect::<Vec<_>>()
     );
+}
+
+/// Collect every item of a chat against a server that sends `reply`.
+async fn chat_items(reply: &'static str) -> Vec<Result<String, String>> {
+    let dir = tempfile::tempdir().unwrap();
+    let port = scripted_server(reply).await;
+    let clock = Arc::new(ManualClock::new());
+    let _launches = Launches::in_dir(dir.path());
+    let provider = provider(config(dir.path(), port), &clock);
+    let mut stream = provider.chat(hello()).await.unwrap();
+    let mut items = Vec::new();
+    while let Some(item) = stream.next().await {
+        items.push(item.map(|c| c.delta).map_err(|e| e.to_string()));
+    }
+    items
+}
+
+/// The model server's own error line ends the stream with its message.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_error_line_inside_the_stream_is_an_error() {
+    let items = chat_items(concat!(
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n",
+        "data: {\"choices\":[{\"delta\":{\"content\":\"Hel\"},\"finish_reason\":null}]}\n\n",
+        "error: {\"code\":500,\"message\":\"context full\",\"type\":\"server_error\"}\n\n",
+    ))
+    .await;
+    assert_eq!(items[0], Ok("Hel".to_string()));
+    assert!(
+        matches!(items.last(), Some(Err(m)) if m.contains("context full")),
+        "{items:?}"
+    );
+}
+
+/// A last `[DONE]` without a line ending still ends the reply normally.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_end_marker_without_a_line_ending_completes_the_reply() {
+    let items = chat_items(concat!(
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n",
+        "data: {\"choices\":[{\"delta\":{\"content\":\"Hel\"},\"finish_reason\":\"stop\"}]}\r\n\r\n",
+        "data: [DONE]",
+    ))
+    .await;
+    assert_eq!(items, [Ok("Hel".to_string())]);
 }

@@ -257,19 +257,38 @@ impl InferenceProvider for LocalLlama {
             let _activity = activity;
             let mut bytes = response.bytes_stream();
             let mut lines = LineBuffer::default();
-            'outer: while let Some(chunk) = bytes.next().await {
-                let chunk = chunk?;
-                for line in lines.push(&chunk) {
+            let mut done = false;
+            'outer: loop {
+                let (batch, ended) = match bytes.next().await {
+                    Some(chunk) => (lines.push(&chunk?), false),
+                    None => (lines.finish().into_iter().collect(), true),
+                };
+                for line in batch {
                     match parse_sse_line(&line)? {
                         SseEvent::Chunk(c) => {
                             // Active streams count as activity for idle unload.
                             supervisor.touch();
                             yield c;
                         }
-                        SseEvent::Done => break 'outer,
+                        SseEvent::Done => {
+                            done = true;
+                            break 'outer;
+                        }
                         SseEvent::Ignore => {}
                     }
                 }
+                if ended {
+                    break;
+                }
+            }
+            // The model server always ends a stream with `[DONE]`. Without
+            // it the reply may be cut short: say so rather than end as if it
+            // were complete. A server that leaves the marker out is not
+            // supported.
+            if !done {
+                Err(GatewayError::Protocol(
+                    "the stream ended before the server marked it complete".to_string(),
+                ))?;
             }
         };
         Ok(Box::pin(stream) as ChatStream)
