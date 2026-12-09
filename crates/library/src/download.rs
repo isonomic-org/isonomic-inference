@@ -5,24 +5,31 @@
 //! under a models directory chosen by the caller.
 //!
 //! The file a caller receives has always been hashed in full: a download is
-//! written to its own `.part` file and renamed into place only after its
-//! SHA-256 matches, and a cached file is hashed again before it is reused.
-//! The file name must be one plain name, so the file stays inside the models
-//! directory. A download may not be longer than the size the spec expects.
-//! One call at a time works on a given file, within a process and across
-//! processes that share the models directory (see `lock.rs`); the others
-//! wait and then reuse what it verified. While that lock is held across
-//! processes, part files of the file left by a killed download are removed.
+//! written to its own `.part` file and renamed into place only after the
+//! SHA-256 of the whole file matches, and a cached file is hashed again
+//! before it is reused. The file name must be one plain name, so the file
+//! stays inside the models directory. A download may not be longer than the
+//! size the spec expects. One call at a time works on a given file, within
+//! a process and across processes that share the models directory (see
+//! `lock.rs`); the others wait and then reuse what it verified.
+//!
+//! While that lock is held across processes, the part file of an
+//! interrupted download (a dropped connection, a stalled server, a caller
+//! that gave up, a killed process) is resumed with a range request, and its
+//! bytes are hashed again with the rest; other part files of the model are
+//! removed. Free space is checked before the first byte, a server that
+//! sends nothing for the stall limit is given up on, and writing and
+//! hashing run on a blocking thread (see `transfer.rs` and `writer.rs`).
 
 use std::path::{Path, PathBuf};
-
-use futures_util::StreamExt;
-use sha2::{Digest, Sha256};
+use std::time::Duration;
 
 use crate::file_name::file_name_problem;
 use crate::lock::lock_file;
-use crate::part_file::remove_stale_parts;
-use crate::part_file::PartFile;
+use crate::options::DownloadOptions;
+use crate::part_file::take_stale_part;
+use crate::transfer::{download, Job};
+use crate::writer::file_sha256;
 
 /// The most any one download may be, in bytes, whatever its spec says.
 pub const MAX_DOWNLOAD_BYTES: u64 = 256 * 1024 * 1024 * 1024;
@@ -82,6 +89,20 @@ pub enum ModelError {
     /// left as it is.
     #[error("{} is not a regular file", path.display())]
     NotAFile { path: PathBuf },
+    /// The models directory has less free space than the rest of the
+    /// download needs; nothing was written.
+    #[error(
+        "not enough free space for {name}: {required_bytes} bytes needed, {available_bytes} available"
+    )]
+    NotEnoughSpace {
+        name: String,
+        required_bytes: u64,
+        available_bytes: u64,
+    },
+    /// The server sent nothing for the stall limit. What arrived is kept
+    /// for the next call to resume, where the models directory allows it.
+    #[error("download of {name} stalled: nothing arrived for {limit:?}")]
+    Stalled { name: String, limit: Duration },
 }
 
 /// Ensure `spec` is present and checksum-verified under `cache_dir`, downloading if absent.
@@ -100,6 +121,25 @@ pub async fn ensure_model_with(
     client: &reqwest::Client,
     spec: &ModelSpec,
     cache_dir: &Path,
+    progress: impl FnMut(DownloadProgress),
+) -> Result<PathBuf, ModelError> {
+    ensure_model_using(
+        client,
+        spec,
+        cache_dir,
+        &DownloadOptions::default(),
+        progress,
+    )
+    .await
+}
+
+/// [`ensure_model_with`] with the clock, free-space probe, stall limit and
+/// progress interval set by the caller.
+pub async fn ensure_model_using(
+    client: &reqwest::Client,
+    spec: &ModelSpec,
+    cache_dir: &Path,
+    options: &DownloadOptions,
     mut progress: impl FnMut(DownloadProgress),
 ) -> Result<PathBuf, ModelError> {
     // Both checks come before anything touches the disk or the network.
@@ -115,17 +155,24 @@ pub async fn ensure_model_with(
     let dest = cache_dir.join(&spec.file_name);
     let canonical = tokio::fs::canonicalize(cache_dir).await?;
     let held = lock_file(&canonical.join(&spec.file_name)).await;
-    // Nobody else works on this file now, in any process: part files of it
-    // are left over from a download that was killed. Without the lock
-    // across processes, another process may be writing one, so they stay.
-    if held.across_processes() {
-        remove_stale_parts(cache_dir, &spec.file_name).await;
-    }
+    // Nobody else works on this file now, in any process: its part files
+    // are left over from downloads that were interrupted, and the longest
+    // is resumed. Without the lock across processes, another process may be
+    // writing one, so they stay, and a download keeps no part file.
+    let resumable = held.across_processes();
+    let stale = if resumable {
+        take_stale_part(cache_dir, &spec.file_name, limit_bytes).await
+    } else {
+        None
+    };
 
     match tokio::fs::symlink_metadata(&dest).await {
         Ok(meta) if meta.is_file() => {
             progress(DownloadProgress::Verifying);
             if file_sha256(&dest).await? == spec.sha256_hex {
+                if let Some(part) = stale {
+                    part.discard();
+                }
                 progress(DownloadProgress::Cached);
                 return Ok(dest);
             }
@@ -137,7 +184,16 @@ pub async fn ensure_model_with(
         Err(e) => return Err(e.into()),
     }
 
-    download(client, spec, cache_dir, &dest, limit_bytes, &mut progress).await?;
+    let job = Job {
+        client,
+        spec,
+        options,
+        dir: cache_dir,
+        dest: &dest,
+        limit_bytes,
+        resumable,
+    };
+    download(&job, stale, held, &mut progress).await?;
     progress(DownloadProgress::Done);
     Ok(dest)
 }
@@ -154,78 +210,4 @@ fn download_limit(spec: &ModelSpec) -> Result<u64, ModelError> {
         0 => MAX_DOWNLOAD_BYTES,
         size => size,
     })
-}
-
-/// Fetch `spec` into a part file of its own, verify it and rename it to
-/// `dest`. On any error the part file is removed.
-async fn download(
-    client: &reqwest::Client,
-    spec: &ModelSpec,
-    cache_dir: &Path,
-    dest: &Path,
-    limit_bytes: u64,
-    progress: &mut impl FnMut(DownloadProgress),
-) -> Result<(), ModelError> {
-    let too_large = || ModelError::TooLarge {
-        name: spec.file_name.clone(),
-        limit_bytes,
-    };
-    let response = client.get(&spec.url).send().await?.error_for_status()?;
-    if response
-        .content_length()
-        .is_some_and(|len| len > limit_bytes)
-    {
-        return Err(too_large());
-    }
-    let total_bytes = response.content_length().unwrap_or(spec.size_bytes);
-    progress(DownloadProgress::Started { total_bytes });
-
-    let (part, mut file) = PartFile::create(cache_dir, &spec.file_name).await?;
-    let mut hasher = Sha256::new();
-    let mut stream = response.bytes_stream();
-    let mut received: u64 = 0;
-    while let Some(chunk) = stream.next().await {
-        let chunk = chunk?;
-        received += chunk.len() as u64;
-        if received > limit_bytes {
-            // Dropping the stream closes the connection: nothing more is read.
-            return Err(too_large());
-        }
-        hasher.update(&chunk);
-        tokio::io::AsyncWriteExt::write_all(&mut file, &chunk).await?;
-        progress(DownloadProgress::Received {
-            bytes: received,
-            total_bytes,
-        });
-    }
-    tokio::io::AsyncWriteExt::flush(&mut file).await?;
-    file.sync_all().await?;
-    drop(file);
-
-    progress(DownloadProgress::Verifying);
-    let actual = hex::encode(hasher.finalize());
-    if actual != spec.sha256_hex {
-        return Err(ModelError::ChecksumMismatch {
-            name: spec.file_name.clone(),
-            expected: spec.sha256_hex.clone(),
-            actual,
-        });
-    }
-    part.persist(dest).await?;
-    Ok(())
-}
-
-async fn file_sha256(path: &Path) -> std::io::Result<String> {
-    use tokio::io::AsyncReadExt;
-    let mut file = tokio::fs::File::open(path).await?;
-    let mut hasher = Sha256::new();
-    let mut buf = vec![0u8; 1024 * 1024];
-    loop {
-        let n = file.read(&mut buf).await?;
-        if n == 0 {
-            break;
-        }
-        hasher.update(&buf[..n]);
-    }
-    Ok(hex::encode(hasher.finalize()))
 }

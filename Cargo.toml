@@ -21,6 +21,7 @@ publish = false
 [workspace.dependencies]
 async-stream = "0.3"
 async-trait = "0.1"
+bytes = "1"
 futures-core = "0.3"
 futures-util = "0.3"
 getrandom = "0.3"

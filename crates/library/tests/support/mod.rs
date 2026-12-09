@@ -5,12 +5,17 @@
 
 #![allow(dead_code)]
 
+pub mod range;
+
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use isonomic_inference_testkit::DeadPort;
-use isonomic_model_library::{ensure_model_with, DownloadProgress, ModelError, ModelSpec};
+use isonomic_model_library::{
+    ensure_model_using, ensure_model_with, DownloadOptions, DownloadProgress, FreeSpace,
+    ModelError, ModelSpec,
+};
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -24,6 +29,51 @@ pub async fn ensure(
 ) -> Result<PathBuf, ModelError> {
     let client = reqwest::Client::builder().no_proxy().build().unwrap();
     ensure_model_with(&client, spec, dir, progress).await
+}
+
+/// [`ensure_model_using`] with `options` and a client that ignores proxy
+/// variables.
+pub async fn ensure_using(
+    spec: &ModelSpec,
+    dir: &Path,
+    options: &DownloadOptions,
+    progress: impl FnMut(DownloadProgress),
+) -> Result<PathBuf, ModelError> {
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    ensure_model_using(&client, spec, dir, options, progress).await
+}
+
+/// A free-space probe that always gives the same answer.
+pub struct FixedSpace(pub Option<u64>);
+
+impl FreeSpace for FixedSpace {
+    fn available_bytes(&self, _dir: &Path) -> Option<u64> {
+        self.0
+    }
+}
+
+/// Bytes that differ from position to position, so a misplaced range shows.
+pub fn patterned(len: usize) -> Vec<u8> {
+    (0..len as u32).map(|i| (i % 251) as u8).collect()
+}
+
+/// The part files in `dir`.
+pub fn parts_in(dir: &Path) -> Vec<String> {
+    names_in(dir)
+        .into_iter()
+        .filter(|name| name.ends_with(".part"))
+        .collect()
+}
+
+/// Wait until `ready` holds, yielding to the runtime; real time only as a
+/// safety limit.
+pub async fn until(mut ready: impl FnMut() -> bool) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !ready() {
+        assert!(std::time::Instant::now() < deadline, "gave up waiting");
+        tokio::task::yield_now().await;
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
 }
 
 pub fn sha256_hex(body: &[u8]) -> String {
