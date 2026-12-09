@@ -25,6 +25,9 @@ pub fn list() -> Result<(), String> {
         if entry.draft {
             notes.push("hash not yet confirmed by a download");
         }
+        if entry.always_reasons {
+            notes.push("always reasons");
+        }
         println!(
             "{}\n    {} · {:.2} GB · {} · {}{}",
             meta.id,

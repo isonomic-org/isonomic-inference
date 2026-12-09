@@ -3,6 +3,7 @@
 
 //! Rules every entry of the built-in catalogue keeps.
 
+use isonomic_inference_core::ModelRef;
 use isonomic_model_library::{Manifest, ModelEntry};
 
 fn entry_with_url(url: &str) -> ModelEntry {
@@ -48,5 +49,34 @@ fn the_revision_is_read_only_from_a_commit_hash() {
         "https://host.invalid/m.gguf",
     ] {
         assert_eq!(entry_with_url(url).source_revision(), None, "{url}");
+    }
+}
+
+#[test]
+fn always_reasons_is_read_and_defaults_to_false() {
+    let catalogue = Manifest::builtin();
+    let marked: Vec<&str> = catalogue
+        .entries()
+        .iter()
+        .filter(|e| e.always_reasons)
+        .map(|e| e.meta.id.as_str())
+        .collect();
+    assert_eq!(marked, ["deepseek-r1-0528-qwen3-8b-q4-k-m"]);
+    assert!(!catalogue.default_chat().always_reasons);
+}
+
+#[test]
+fn entries_whose_chat_template_does_not_render_are_left_out() {
+    // Their files' own chat templates do not work with the bundled server
+    // (one fails to parse, one is only a template name), so they cannot
+    // answer a conversation. They come back once the catalogue can give
+    // them a template that works.
+    let catalogue = Manifest::builtin();
+    for id in [
+        "olmo-3-7b-instruct-q4-k-m",
+        "olmo-3.1-32b-instruct-q4-k-m",
+        "magistral-small-2509-q4-k-m",
+    ] {
+        assert!(catalogue.get(&ModelRef::new(id)).is_none(), "{id}");
     }
 }
