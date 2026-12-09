@@ -160,7 +160,7 @@ async fn a_valid_cached_file_wins_and_its_part_files_are_removed() {
 
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
-async fn the_kept_bytes_are_hashed_before_the_range_request_goes_out() {
+async fn the_kept_bytes_are_hashed_before_the_range_request_goes_out_and_unreadable_ones_go() {
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
     let body = patterned(64 * 1024);
@@ -181,4 +181,8 @@ async fn the_kept_bytes_are_hashed_before_the_range_request_goes_out() {
         "asked before hashing: {:?}",
         server.asked()
     );
+    // The unreadable part file is gone, so the next call starts afresh.
+    let path = ensure(&spec, dir.path(), |_| {}).await.unwrap();
+    assert_eq!(std::fs::read(path).unwrap(), body);
+    assert_eq!(server.asked(), [None]);
 }

@@ -18,7 +18,9 @@ Fixes #130.
   for the rest with `Range: bytes=<n>-`; the new bytes join the same hash,
   so the whole file's SHA-256 is checked before the rename, as before. If
   that hash does not match, the part file is removed and the file is
-  fetched once more from zero within the same call. A 206 is used
+  fetched once more from zero within the same call (progress then reports
+  `Started` again and `Received` counts from zero). A part file that cannot
+  be read is removed with the error, so the next call starts afresh. A 206 is used
   only when its `Content-Range` starts at `n` and runs to the end of the
   file; a server that ignores the range (200) is read from zero, the part
   file truncated; one that refuses it (416) or names another range is asked
@@ -61,6 +63,7 @@ Fixes #130.
   `download_failures.rs` (a cut-off and a dropped download are resumed;
   without the lock nothing is left), and unit tests in `part_file.rs` and
   `options.rs`.
+
 ## 2026-12-09 · Worker metrics and a reason for every state change (F16)
 
 Fixes #120.
