@@ -22,7 +22,7 @@ pub(super) fn parse_event(frame: &SseFrame, limits: &Limits) -> Result<Event, Pr
     }
     limits.check_text_depth(data)?;
     if frame.event.as_deref() == Some("error") {
-        return Ok(Event::Error(error_line(data)));
+        return Ok(Event::Error(error_event(data)));
     }
     let value: Value = serde_json::from_str(data)?;
     // An error is an object, or a bare message; `null` (or `false`) means
@@ -44,17 +44,23 @@ pub(super) fn parse_event(frame: &SseFrame, limits: &Limits) -> Result<Event, Pr
     Ok(Event::Chunk(serde_json::from_value(value)?))
 }
 
-/// The body of an `error` event: `{"error": {...}}`, the error object
-/// itself, a JSON string, or plain text.
-fn error_line(data: &str) -> ErrorBody {
-    let value = serde_json::from_str::<Value>(data).unwrap_or(Value::String(data.to_string()));
-    let error = value.get("error").cloned().unwrap_or(value);
-    match error {
+/// The error an event named `error` carries: an error object, on its own or
+/// under `error`, a bare message as a JSON string, or plain text.
+fn error_event(data: &str) -> ErrorBody {
+    let value = match serde_json::from_str::<Value>(data) {
+        Ok(Value::Object(mut map)) => map
+            .remove("error")
+            .filter(|e| !e.is_null())
+            .unwrap_or(Value::Object(map)),
+        Ok(value) => value,
+        Err(_) => Value::String(data.to_string()),
+    };
+    match value {
         Value::String(message) => ErrorBody {
             message,
             ..ErrorBody::default()
         },
-        other => serde_json::from_value(other).unwrap_or_default(),
+        value => serde_json::from_value(value).unwrap_or_default(),
     }
 }
 

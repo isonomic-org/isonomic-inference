@@ -111,23 +111,22 @@ impl SseParser {
             None => (line.as_str(), ""),
         };
         match field {
-            // The model server reports a failure part-way through a stream on
-            // a line of its own, `error: {...}`, which the standard does not
-            // define. It is read as the data of an event named `error`.
+            "data" => self.push_data(value)?,
+            "event" => self.event = Some(value.to_string()),
+            // Not a standard field: a server that fails part-way may send
+            // its error on a line of its own, `error: {...}`. It is read as
+            // an event named `error` carrying that value.
             "error" => {
                 self.event = Some("error".to_string());
-                return self.data_line(value);
+                self.push_data(value)?;
             }
-            "data" => return self.data_line(value),
-            "event" => self.event = Some(value.to_string()),
             // `id` and `retry` concern reconnection, which the engine owns.
             _ => {}
         }
         Ok(None)
     }
 
-    /// Add one line of data to the event being read.
-    fn data_line(&mut self, value: &str) -> Result<Option<SseFrame>, ProtocolError> {
+    fn push_data(&mut self, value: &str) -> Result<(), ProtocolError> {
         let extra = value.len() + usize::from(self.has_data);
         if self.data.len() + extra > self.limits.max_event_bytes {
             return Err(ProtocolError::Limit {
@@ -140,7 +139,7 @@ impl SseParser {
         }
         self.data.push_str(value);
         self.has_data = true;
-        Ok(None)
+        Ok(())
     }
 
     fn dispatch(&mut self) -> Option<SseFrame> {
@@ -201,6 +200,25 @@ mod tests {
         // Only at the very start.
         let got = frames("data: \u{feff}y\n\n");
         assert_eq!(got[0].data, "\u{feff}y");
+    }
+
+    #[test]
+    fn an_error_line_is_an_event_named_error() {
+        let got = frames("data: a\n\nerror: {\"message\":\"m\"}\n\n");
+        assert_eq!(
+            got[1],
+            SseFrame {
+                event: Some("error".into()),
+                data: "{\"message\":\"m\"}".into()
+            }
+        );
+        // Under the same limit as data.
+        let limits = Limits {
+            max_event_bytes: 4,
+            ..Limits::default()
+        };
+        let mut parser = SseParser::new(limits);
+        assert!(parser.push(b"error: 12345\n").is_err());
     }
 
     #[test]
