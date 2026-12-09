@@ -90,9 +90,10 @@ Bugs first, in this order:
 1. #69: a stream error or a cut-off stream ends as a normal reply (ignored
    tests in `crates/provider/tests/stress.rs`).
 2. The other defects found on 8 December (#68, #70, #72 to #79; #71 and
-   #80 are fixed), and the catalogue entries #56, #58 and #59 (#57 is
-   fixed: every catalogue address is pinned to a commit; check them with
-   `cargo xtask check-catalogue`).
+   #80 are fixed). Catalogue: #57 is fixed (every address is pinned to a
+   commit; check them with `cargo xtask check-catalogue`), #56 and #58 are
+   fixed by leaving the three entries out, and #59 needs the engine to pass
+   `always_reasons` to `LocalLlama::with_always_reasons`.
 
 Then:
 

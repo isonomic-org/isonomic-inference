@@ -4,6 +4,42 @@ What is actually built, newest first, with every deviation and deferral.
 The spec is [spec.md](spec.md). Entries up to and including 4 December
 2026 are in [status-archive.md](status-archive.md).
 
+## 2026-12-09 · Catalogue: entries that cannot answer left out; always-reasoning models
+
+Fixes #56 and #58; part of #59.
+
+- **Left out until a chat template override exists:**
+  `olmo-3-7b-instruct-q4-k-m` and `olmo-3.1-32b-instruct-q4-k-m` (their
+  built-in template fails to parse with `--jinja` when a request has no
+  tools: the 7B never loads, the 32B answers every chat request 400), and
+  `magistral-small-2509-q4-k-m` (its file's template is only the name
+  `mistral-v7-tekken`, so the prompt is that text and the replies are
+  unrelated to the conversation). The catalogue now has 27 chat models and
+  6 embedding models. A test keeps the three out.
+- **Catalogue rule** (`docs/spec.md`): an entry joins once its file has
+  loaded on the bundled server and answered.
+- **`always_reasons`** (optional row field, default false) on `ModelEntry`:
+  the model reasons before every answer and ignores the switch that turns
+  reasoning off. Set on `deepseek-r1-0528-qwen3-8b-q4-k-m`, whose `about`
+  now says so.
+- **`LocalLlama::with_always_reasons`**: for such a model, a chat request
+  that would go out with reasoning off (asked by the request, or forced by
+  `ReasoningPolicy::AlwaysOff`) is refused before the server starts, with
+  `GatewayError::Unavailable` naming the model and saying to ask with
+  reasoning on. Before, it reasoned until the token limit and the reply had
+  no text. Requests with reasoning on or unset are served as before (unset
+  still sends nothing and keeps the launch default); the model reasons
+  either way, so a small token limit can still be used up before the
+  answer. Tests
+  in `crates/provider/tests/always_reasons.rs`. Neither frozen file
+  changes.
+- **Still open in #59:** the engine has to pass the catalogue's
+  `always_reasons` to `with_always_reasons` when it builds the provider,
+  and decide how its own reasoning-off requests use such a model (on an
+  Intel Mac, where reasoning is always off, the model is refused every
+  time). A way to stop this model's reasoning that it honours is not found.
+- `cargo xtask models` notes an always-reasoning entry.
+
 ## 2026-12-09 · Catalogue addresses pinned to a commit
 
 Fixes #57.
