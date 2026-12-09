@@ -59,6 +59,8 @@ criteria, Files in scope and Out of scope.
 - Model download (9 Dec): one download per file across processes that
   share a models directory (`<file>.lock`); part files of a killed
   download are removed.
+- F22 (9 Dec): a start whose port another process took is launched again
+  on a new port, at most three times, without counting a crash.
 
 - **P0 lifecycle defects fixed** (8 Dec): F1 (#84), F2 (#85) and F3 (#86),
   with #61 to #64, #66, #67 and #83. One task per supervisor now owns the

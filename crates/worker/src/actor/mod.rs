@@ -26,6 +26,9 @@ use crate::supervisor::{push_log, touch, Endpoint, Shared, View};
 /// Restart window for the circuit breaker (more than 5 restarts in 10 minutes).
 pub const BREAKER_WINDOW: Duration = Duration::from_secs(600);
 
+/// Launches of one start that may be retried because their port was taken.
+pub const MAX_PORT_RETRIES: u32 = 3;
+
 type Waiter = oneshot::Sender<Result<Endpoint, WorkerError>>;
 type Probe = Pin<Box<dyn Future<Output = bool> + Send>>;
 
@@ -79,6 +82,7 @@ pub(crate) fn spawn(shared: Arc<Shared>) -> mpsc::UnboundedSender<Command> {
         deadline: None,
         attempt: 0,
         steady_failures: 0,
+        port_retries: 0,
         start_probe: None,
         steady_probe: None,
         timer: None,
@@ -103,6 +107,8 @@ struct Actor {
     attempt: u32,
     /// Steady probe failures of the current launch.
     steady_failures: u32,
+    /// Launches of the current start retried because their port was taken.
+    port_retries: u32,
     start_probe: Option<Probe>,
     steady_probe: Option<Probe>,
     /// The restart backoff, or the stop grace.
@@ -198,6 +204,7 @@ impl Actor {
     /// A first start, for the callers in `waiters`.
     async fn begin_start(&mut self) {
         self.phase = Phase::Starting { restart: false };
+        self.port_retries = 0;
         let admitted = match self.shared.spec.validate() {
             Ok(()) => admit(&self.shared).await,
             Err(err) => Err(err),
@@ -299,6 +306,12 @@ impl Actor {
         self.shared.view_tx.send_modify(|view| view.pid = None);
         self.start_probe = None;
         self.leave_healthy();
+        if self.retry_on_taken_port(&mut launch) {
+            return;
+        }
+        // Gone: its memory is given back before anyone is answered, so a
+        // caller that sees the stop or the failure also sees the memory free.
+        drop(launch);
         match self.phase {
             Phase::Stopping => self.stopped(),
             Phase::Starting { restart: false } => {

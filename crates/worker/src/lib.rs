@@ -24,7 +24,7 @@ mod spec;
 mod state;
 mod supervisor;
 
-pub use actor::BREAKER_WINDOW;
+pub use actor::{BREAKER_WINDOW, MAX_PORT_RETRIES};
 pub use health::probe_http;
 pub use spec::{HealthProbe, HttpProbe, SecretMode, WorkerError, WorkerSpec};
 pub use state::{restart_backoff_secs, should_trip_breaker, ServiceState};

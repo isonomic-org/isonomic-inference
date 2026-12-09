@@ -10,6 +10,7 @@ use std::ffi::OsString;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::Path;
 use std::process::Stdio;
+use std::time::Duration;
 
 use tokio::process::{Child, Command};
 
@@ -165,14 +166,38 @@ pub(crate) fn alloc_loopback_addr(port: Option<u16>) -> std::io::Result<SocketAd
     match port {
         Some(p) => Ok(SocketAddr::new(ip, p)),
         None => {
-            // Bind port 0, record what the OS gave us. (Small race window
-            // between drop and the worker binding it: accepted; the worker
-            // fails fast and the crash path picks a new port.)
+            // Bind port 0, record what the OS gave us. Another process can
+            // take the port before the worker binds it; the worker then
+            // exits, and the start is retried on a new port
+            // (`retry_on_taken_port`).
             let listener = std::net::TcpListener::bind((ip, 0))?;
             let addr = listener.local_addr()?;
             drop(listener);
             Ok(addr)
         }
+    }
+}
+
+/// Whether another process listens on `addr`: a connection to it is
+/// accepted. Asked once this launch's worker is gone and reaped, so the
+/// worker is not the listener. Binding the port would not tell: on Linux
+/// the worker's own closed connections (the health probes it answered)
+/// can keep a bind refused for a minute after it exits. A holder that has
+/// bound the port but does not listen is not seen, which only means the
+/// start fails as it would have without the check.
+///
+/// The worker is not the listener as long as it did not hand its socket to
+/// a process of its own that outlives it; the model server does not. The
+/// call blocks the caller for at most a second, when a holder's queue of
+/// connections is full; a connection on loopback is otherwise accepted or
+/// refused at once.
+pub(crate) fn port_taken(addr: SocketAddr) -> bool {
+    // A bound on one call to the operating system, not a policy wait.
+    match std::net::TcpStream::connect_timeout(&addr, Duration::from_secs(1)) {
+        // A connection to itself (the source port picked equal to the
+        // destination) means nothing listens there.
+        Ok(stream) => stream.local_addr().ok() != stream.peer_addr().ok(),
+        Err(_) => false,
     }
 }
 
@@ -186,6 +211,66 @@ pub(crate) fn new_secret() -> std::io::Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A listener on a loopback port of its own, bound without
+    /// SO_REUSEADDR, as a worker's server may be.
+    #[cfg(unix)]
+    fn listener_without_reuse() -> (libc::c_int, SocketAddr) {
+        // SAFETY: plain socket calls on a socket this test owns, with a
+        // zeroed address of the right size.
+        unsafe {
+            let fd = libc::socket(libc::AF_INET, libc::SOCK_STREAM, 0);
+            assert!(fd >= 0);
+            let mut sin: libc::sockaddr_in = std::mem::zeroed();
+            #[cfg(any(target_os = "macos", target_os = "ios", target_os = "freebsd"))]
+            {
+                sin.sin_len = std::mem::size_of::<libc::sockaddr_in>() as u8;
+            }
+            sin.sin_family = libc::AF_INET as libc::sa_family_t;
+            sin.sin_addr.s_addr = u32::from(Ipv4Addr::LOCALHOST).to_be();
+            let len = std::mem::size_of::<libc::sockaddr_in>() as libc::socklen_t;
+            let sa = &mut sin as *mut libc::sockaddr_in as *mut libc::sockaddr;
+            assert_eq!(libc::bind(fd, sa, len), 0);
+            assert_eq!(libc::listen(fd, 4), 0);
+            let mut got = len;
+            assert_eq!(libc::getsockname(fd, sa, &mut got), 0);
+            let port = u16::from_be(sin.sin_port);
+            (fd, SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), port))
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_port_counts_as_taken_only_while_something_listens_on_it() {
+        use std::io::Read;
+        let (fd, addr) = listener_without_reuse();
+        assert!(port_taken(addr), "a listener holds it");
+        // SAFETY: accept and close the check's own connection.
+        unsafe {
+            let probe = libc::accept(fd, std::ptr::null_mut(), std::ptr::null_mut());
+            assert!(probe >= 0);
+            libc::close(probe);
+        }
+
+        // The server answers one connection and closes it first, as a
+        // worker does with a health probe, then exits. Its side of the
+        // connection lingers, which can keep a bind of the port refused.
+        let mut client = std::net::TcpStream::connect(addr).unwrap();
+        // SAFETY: accept and close on sockets this test owns.
+        unsafe {
+            let conn = libc::accept(fd, std::ptr::null_mut(), std::ptr::null_mut());
+            assert!(conn >= 0);
+            libc::close(conn);
+        }
+        let mut buf = [0u8; 1];
+        assert_eq!(client.read(&mut buf).unwrap(), 0);
+        drop(client);
+        // SAFETY: closing the listener this test owns.
+        unsafe {
+            libc::close(fd);
+        }
+        assert!(!port_taken(addr), "nothing listens any more");
+    }
 
     #[test]
     fn an_unspecified_port_is_a_free_loopback_port() {
