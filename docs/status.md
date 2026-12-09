@@ -54,7 +54,9 @@ Fixes #130.
   for the rest with `Range: bytes=<n>-`; the new bytes join the same hash,
   so the whole file's SHA-256 is checked before the rename, as before. If
   that hash does not match, the part file is removed and the file is
-  fetched once more from zero within the same call. A 206 is used
+  fetched once more from zero within the same call (progress then reports
+  `Started` again and `Received` counts from zero). A part file that cannot
+  be read is removed with the error, so the next call starts afresh. A 206 is used
   only when its `Content-Range` starts at `n` and runs to the end of the
   file; a server that ignores the range (200) is read from zero, the part
   file truncated; one that refuses it (416) or names another range is asked
@@ -97,6 +99,33 @@ Fixes #130.
   `download_failures.rs` (a cut-off and a dropped download are resumed;
   without the lock nothing is left), and unit tests in `part_file.rs` and
   `options.rs`.
+
+## 2026-12-09 · Worker metrics and a reason for every state change (F16)
+
+Fixes #120.
+
+- `WorkerSupervisor::metrics()` returns a `WorkerMetrics` snapshot, all
+  on the supervisor's clock: the state and the `StateReason` it was
+  entered for, launches (first starts, restarts and relaunches on a new
+  port), restarts, the last load time (spawn to first passing probe), the
+  last exit status, the memory gate's last refusal, the time since last
+  activity, and the last time to first chunk (`crates/worker/src/metrics.rs`).
+- Reasons: created, lazy start, ready, crash, hung (killed after two
+  failed steady probes), idle, stop (also every caller giving up on a
+  start), gate, start failed (also a restart that timed out), breaker.
+  `subscribe_changes()` streams each state with its reason; `subscribe()`
+  is unchanged.
+- Every log line, the worker's and the supervisor's own, is cut at
+  `MAX_LOG_LINE` (4096 bytes) at a character boundary. Before, only the
+  worker's output was cut, and its `[stderr] ` prefix came on top.
+- `LocalLlama::chat` records the time from sending a request to its first
+  streamed chunk with `WorkerSupervisor::record_first_chunk`, measured on
+  the supervisor's clock (`now()`). Only the last request's time is kept;
+  the engine reads it from the snapshot. Nothing is exported.
+- Tests: `crates/worker/tests/metrics.rs` (the snapshot across a start, a
+  crash and an idle unload; the gate, hung and stop reasons; a restart
+  that times out; long log lines) and `crates/provider/tests/first_chunk.rs`, on `ManualClock`.
+  100 runs in a row passed with all cores busy.
 
 ## 2026-12-09 · Error lines in every format; errors without a message
 
@@ -254,61 +283,3 @@ Fixes #116.
   an `error` field that is `true` is no longer an error. An error without
   a message names its code or type. A refusal is still not carried by
   `ChatChunk`.
-
-## 2026-12-09 · Launch tuning owned by the config; fetch arguments reserved (F8)
-
-Fixes #113.
-
-- **Launch tuning** is a typed field, `LlamaConfig::tuning`
-  (`LaunchTuning` in `crates/llama/src/tuning.rs`): GPU layers (`-ngl`, a
-  count, `auto` or `all`), CPU threads (`-t`), batch size (`-b`) and
-  memory locking (`--load-mode mmap+mlock` when on, `--load-mode auto`
-  when explicitly off). Every field is unset by default and an unset field
-  sends nothing, so the command line is unchanged byte for byte. The
-  engine's hardware profile chooses the values.
-- **Memory locking on the tested build.** b12387 has no `--mlock` or
-  `--no-mmap`; locking is a loading mode (`-lm`/`--load-mode`: `auto`,
-  `none`, `mmap`, `mlock`, `mmap+mlock`, `dio`). The older spellings are
-  reserved too, so a newer config cannot pass them to an older build.
-- **Reserved arguments added** (`RESERVED_ARGS`, now in
-  `crates/llama/src/reserved.rs`), every spelling checked against the argument
-  table of the tested server build (b12387); the environment variables for
-  the same options were already off the allow-list:
-  - tuning: `-ngl`, `--gpu-layers`, `--n-gpu-layers`, `-t`, `--threads`,
-    `-b`, `--batch-size`, `-lm`, `--load-mode`, and the older `--mlock`,
-    `--no-mmap`;
-  - fetching a model, projector or draft model: `-mu`/`--model-url`,
-    `-mmu`/`--mmproj-url`, `-hf`/`-hfr`/`--hf-repo`, `-hff`/`--hf-file`,
-    `-hft`/`--hf-token`, `-hfd`/`-hfrd`/`--hf-repo-draft`/`--spec-draft-hf`,
-    `-dr`/`--docker-repo`;
-  - built-in presets that download their own model: `--embd-gemma-default`,
-    `--fim-qwen-1.5b-default`, `--fim-qwen-3b-default`,
-    `--fim-qwen-7b-default`, `--fim-qwen-7b-spec`, `--fim-qwen-14b-spec`,
-    `--fim-qwen-30b-default`, `--gpt-oss-20b-default`,
-    `--gpt-oss-120b-default`, `--vision-gemma-4b-default`,
-    `--vision-gemma-12b-default`;
-  - reaching another machine: `--rpc` (remote compute),
-    `--connect`/`--connect-code` (a tunnel that makes the server reachable
-    from elsewhere), `--tools-runtime`
-    (which can run tools over SSH), `--mcp-servers-config`,
-    `--mcp-servers-json`, `--ui-mcp-proxy`/`--webui-mcp-proxy`,
-    `-ag`/`--agent`, `--media-allow-private-urls`; with them `--tools` and
-    `--allow-unauthenticated-tools`, because the server's own tools read
-    and write files and run commands on this machine outside the engine's
-    permissions;
-  - `--reuse-port`, which would let another process share the launch's port.
-- **Underscore spellings.** The server reads `_` as `-` in a long argument
-  (`--hf_repo` is `--hf-repo`). The worker's reserved-argument check now
-  does the same for every `--` argument, so those spellings are refused too;
-  that also closes `--api_key` and `--ctx_size`, which passed before.
-- Not reserved: download-only options the server does not take (`--mtp`,
-  `--dflash`, `--eagle3`), `--offline` (it only narrows), the router
-  options (`--models-*`: a launch always names its model with `-m`, so the
-  server never runs as a router), local-file options such as a draft model
-  (`-md`), and the other tuning flags (`-tb`, `-ub`).
-- **Open:** the tested build fetches public `http(s)` media addresses in a
-  request by default. The local provider sends no image content today;
-  vision input (F17) has to send image bytes, not addresses.
-- Tests: `crates/llama/tests/launch_tuning.rs` (each field's arguments,
-  the fixed order before `extra_args`, the same line through the worker
-  spec and a stand-in launch, every reserved argument refused).
