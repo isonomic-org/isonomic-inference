@@ -1,0 +1,83 @@
+// Copyright 2026 Anud Inc.
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Ensuring every file of a model, for a model whose weights are split.
+//!
+//! The files are checked and fetched one after the other, each with every
+//! guarantee of [`crate::ensure_model_using`]. The model is present only
+//! when the call returns: every file verified. Progress covers the set: one
+//! `Started` with the size of all files, `Received` counting from the first
+//! byte of the first file, and one `Cached` or `Done` at the end.
+
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+
+use crate::download::{ensure_model_using, DownloadProgress, ModelError, ModelSpec};
+use crate::file_name::file_name_problem;
+use crate::options::DownloadOptions;
+
+/// Ensure every file in `specs` is present and verified under `cache_dir`,
+/// downloading what is missing. Returns their paths in the same order; the
+/// first is the one the model server loads. Every name is checked before
+/// anything touches the disk or the network; a name listed twice is
+/// refused.
+pub async fn ensure_model_files(
+    client: &reqwest::Client,
+    specs: &[ModelSpec],
+    cache_dir: &Path,
+    options: &DownloadOptions,
+    mut progress: impl FnMut(DownloadProgress),
+) -> Result<Vec<PathBuf>, ModelError> {
+    let mut names = HashSet::new();
+    for spec in specs {
+        let invalid = |reason| ModelError::InvalidFileName {
+            name: spec.file_name.clone(),
+            reason,
+        };
+        if let Some(reason) = file_name_problem(&spec.file_name) {
+            return Err(invalid(reason));
+        }
+        if !names.insert(spec.file_name.as_str()) {
+            return Err(invalid("the file name is listed twice"));
+        }
+    }
+    let total_bytes = specs
+        .iter()
+        .fold(0u64, |sum, spec| sum.saturating_add(spec.size_bytes));
+
+    let mut paths = Vec::with_capacity(specs.len());
+    let mut before: u64 = 0;
+    let mut started = false;
+    let mut fetched = false;
+    for spec in specs {
+        let path = ensure_model_using(client, spec, cache_dir, options, |event| match event {
+            DownloadProgress::Started { .. } => {
+                fetched = true;
+                if !started {
+                    started = true;
+                    progress(DownloadProgress::Started { total_bytes });
+                }
+            }
+            DownloadProgress::Received { bytes, .. } => progress(DownloadProgress::Received {
+                bytes: before.saturating_add(bytes),
+                total_bytes,
+            }),
+            DownloadProgress::Verifying => progress(DownloadProgress::Verifying),
+            DownloadProgress::Done => fetched = true,
+            DownloadProgress::Cached => {}
+        })
+        .await?;
+        let size = match spec.size_bytes {
+            0 => tokio::fs::metadata(&path).await?.len(),
+            size => size,
+        };
+        before = before.saturating_add(size);
+        paths.push(path);
+    }
+    progress(if fetched {
+        DownloadProgress::Done
+    } else {
+        DownloadProgress::Cached
+    });
+    Ok(paths)
+}

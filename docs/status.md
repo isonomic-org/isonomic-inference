@@ -6,6 +6,42 @@ The spec is [spec.md](spec.md). Older entries of 9 December 2026 are in
 [status-archive-2.md](status-archive-2.md), and earlier ones in
 [status-archive.md](status-archive.md).
 
+## 2026-12-09 · Models split into several files (F18)
+
+Fixes #134.
+
+- **Catalogue.** An entry may list `files`, each with `file_name`,
+  `source_url`, `sha256` and `size_bytes` (`ModelFile`). With files, the
+  entry's own file name, address and hash are those of the first file (the
+  one the server loads) and its `size_bytes` is the sum of all. Loading
+  refuses a list of one file, a first file that is not the entry's own,
+  names out of the server's split naming `<name>-0000k-of-0000n.gguf` or
+  out of order, a file without a plain name, an https address, a hash or a
+  size, and sizes that do not add up. An entry without `files` reads and
+  serializes as before; no built-in entry has files yet.
+- `ModelEntry::specs()` gives every file in order (one for a single-file
+  entry); `spec()` is unchanged for a single file and gives the first file
+  of a split one.
+- **Download.** `ensure_model_files(client, specs, dir, options, progress)`
+  refuses a bad or repeated name before anything is touched, then ensures
+  each file in turn with every guarantee of `ensure_model_using` (verified,
+  resumable, locked per file). It returns all paths, the first being the
+  one to load, only once every file verified. Progress covers the set: one
+  `Started` with the size of all files, `Received` counted from the first
+  byte of the first file, one `Done` (or `Cached` when nothing was
+  fetched) at the end.
+- **Launch.** `LlamaConfig::for_model_files(binary, &paths)` points the
+  server at the first file; the server finds the others next to it by
+  name.
+- Not done: the memory gate is asked about the size of the file the server
+  is pointed at, so for a split model it sees the first file only; that
+  belongs with asking the gate about the whole load (F7). Free space is
+  checked per file, not for the whole set up front. `cargo xtask
+  check-catalogue` checks an entry's own address, the first file of a split
+  entry.
+- Tests: `crates/library/tests/model_files.rs`, unit tests in
+  `model_files.rs` and `crates/llama/src/config.rs`.
+
 ## 2026-12-09 · Downloads resume, check free space and give up on a stalled server (F13)
 
 Fixes #130.
@@ -276,23 +312,3 @@ Fixes #113.
 - Tests: `crates/llama/tests/launch_tuning.rs` (each field's arguments,
   the fixed order before `extra_args`, the same line through the worker
   spec and a stand-in launch, every reserved argument refused).
-
-## 2026-12-09 · The restart backoff starts again after ten healthy minutes (F12)
-
-Fixes #110.
-
-- The wait before a crash restart doubled with every crash for as long
-  as the worker stayed loaded, so a worker that is never unloaded (idle
-  unload off, or always in use) waited the full 60 s from its seventh
-  crash on, however far apart the crashes were. Now a crash after the
-  worker has been healthy for the breaker window (`BREAKER_WINDOW`, 10
-  minutes) since its last start restarts after 1 s again, and the backoff
-  grows from there (`crashed` in `crates/worker/src/actor/upkeep.rs`).
-- The breaker's count of restarts in the window is unchanged.
-- Test: `crates/worker/tests/backoff.rs` on `ManualClock`: crashes close
-  together wait 1 s, 2 s and, after 599 s healthy, 4 s; after 600 s
-  healthy the next waits 1 s and the one after 2 s. It fails without the
-  change.
-- `docs/spec.md` now says precisely when the start timeout ends a start:
-  it is checked after each failed start probe, so the first probe at or
-  past 120 s ends it.

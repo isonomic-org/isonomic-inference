@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::download::ModelSpec;
 use crate::file_name::file_name_problem;
+use crate::model_files::{files_problem, is_sha256_hex, ModelFile};
 
 /// Ceiling for the default chat model: it must fit the smallest hardware
 /// profile's budget (up to 4 GB).
@@ -66,16 +67,37 @@ pub struct ModelEntry {
     /// (`LocalLlama::with_always_reasons`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub always_reasons: bool,
+    /// Every file of a model whose weights are split, in order; empty for a
+    /// model of one file. With files, `file_name`, `source_url` and
+    /// `sha256` are those of the first file, the one the server loads, and
+    /// the size is that of all of them (see [`crate::model_files`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<ModelFile>,
 }
 
 impl ModelEntry {
-    /// What the downloader needs to fetch and verify this model.
+    /// What the downloader needs to fetch and verify this model's file, or
+    /// for a split model its first file. A split model needs all of
+    /// [`specs`](Self::specs).
     pub fn spec(&self) -> ModelSpec {
-        ModelSpec {
-            file_name: self.file_name.clone(),
-            url: self.source_url.clone(),
-            sha256_hex: self.sha256.clone(),
-            size_bytes: self.meta.size_bytes,
+        match self.files.first() {
+            Some(first) => first.spec(),
+            None => ModelSpec {
+                file_name: self.file_name.clone(),
+                url: self.source_url.clone(),
+                sha256_hex: self.sha256.clone(),
+                size_bytes: self.meta.size_bytes,
+            },
+        }
+    }
+
+    /// Every file of this model, the one the server loads first; one for a
+    /// model of one file. For [`crate::ensure_model_files`].
+    pub fn specs(&self) -> Vec<ModelSpec> {
+        if self.files.is_empty() {
+            vec![self.spec()]
+        } else {
+            self.files.iter().map(ModelFile::spec).collect()
         }
     }
 
@@ -254,12 +276,7 @@ fn validate(entry: &ModelEntry) -> Result<(), ManifestError> {
     if entry.meta.license.name.trim().is_empty() {
         return Err(invalid("the license has no name"));
     }
-    let hex_ok = entry.sha256.len() == 64
-        && entry
-            .sha256
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
-    if !hex_ok {
+    if !is_sha256_hex(&entry.sha256) {
         return Err(invalid("sha256 must be 64 lowercase hex characters"));
     }
     if !entry.source_url.starts_with("https://") {
@@ -273,6 +290,9 @@ fn validate(entry: &ModelEntry) -> Result<(), ManifestError> {
     }
     if let Some(problem) = file_name_problem(&entry.file_name) {
         return Err(invalid(problem));
+    }
+    if let Some(problem) = files_problem(entry) {
+        return Err(invalid(&problem));
     }
     Ok(())
 }
