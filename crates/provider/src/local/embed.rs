@@ -36,14 +36,10 @@ struct Item {
     embedding: Vec<f32>,
 }
 
-/// Statuses with which the server refuses what it was sent: an input over
-/// its batch or context size comes back as one of these, with the reason in
-/// the body.
-const REFUSAL_STATUSES: &[u16] = &[400, 413];
-
-/// A server error (500) counts as a refusal only when its reason is about
+/// A request too large (413) is a refusal of what was sent. A bad request
+/// (400) or a server error (500) counts as one only when its reason is about
 /// an input's size, as the model server's "input is too large to process"
-/// is. Any other 500 keeps its HTTP error.
+/// is; any other keeps its HTTP error.
 const SIZE_WORDS: &[&str] = &["too large", "too long", "batch size", "context size"];
 
 impl LocalLlama {
@@ -51,7 +47,9 @@ impl LocalLlama {
     /// caller holds the activity guard for the whole call, so the worker
     /// stays loaded between batches; each batch also restarts the idle
     /// timer, and asks for the running endpoint again, so the batches after
-    /// a restart between two of them go to the new launch.
+    /// a restart between two of them go to the new launch. A stop between
+    /// two batches does not end the call: the next batch starts the worker
+    /// again, as any request would.
     pub(super) async fn embed_batches(
         &self,
         req: &EmbedRequest,
@@ -93,12 +91,12 @@ impl LocalLlama {
             .send()
             .await?;
         let status = response.status().as_u16();
-        if REFUSAL_STATUSES.contains(&status) || status == 500 {
+        if matches!(status, 400 | 413 | 500) {
             let http_error = response.error_for_status_ref().err();
             let reason = refusal_reason(&response.bytes().await?);
             let lower = reason.to_ascii_lowercase();
             let about_size = SIZE_WORDS.iter().any(|w| lower.contains(w));
-            if status != 500 || about_size {
+            if status == 413 || about_size {
                 return Ok(BatchReply::Refused(reason));
             }
             // An error status always comes with its HTTP error.

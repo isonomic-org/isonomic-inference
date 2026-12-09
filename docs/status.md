@@ -22,17 +22,18 @@ Fixes #87.
   vectors, and vectors of different lengths (within a batch or across
   batches) are a `GatewayError::Protocol`. Before, a non-number became
   `0.0` and the reply was held as a JSON tree.
-- A batch the server refuses (status 400 or 413, or 500 with a reason
+- A batch the server refuses (status 413, or 400 or 500 with a reason
   about size, such as the server's "input is too large to process") is sent
   again one input at a time. The first input it refuses is named by its
   index in the request, with the server's reason, as
   `GatewayError::Unavailable`; if it accepts each one alone, their vectors
   are the batch's. A typed variant for a refused input needs a
-  `GatewayError` change, which is a shared contract (F6). Any other 500 and
-  every other failure keep their HTTP error.
+  `GatewayError` change, which is a shared contract (F6). Any other 400 or
+  500 and every other failure keep their HTTP error.
 - Each batch asks the supervisor for the running endpoint, so batches after
   a restart between two of them go to the new launch; a batch in flight
-  when the worker dies fails the call.
+  when the worker dies fails the call. A stop between two batches does not
+  end the call: the next batch starts the worker again.
 - An empty input list returns no vectors without starting the server.
 - `LlamaConfig::pooling` (`Pooling::Mean`, `Cls`, `Last`; unset keeps the
   model's own) adds `--pooling` to embedding launches; `--pooling` is now
@@ -40,8 +41,8 @@ Fixes #87.
   it when it reuses the chat model for embeddings.
 - The fake server answers one vector per input (`fake_embedding`), last
   input first with each index, refuses an input over
-  `FAKE_EMBED_INPUT_LIMIT` bytes, and can hold embeddings requests after
-  the first. Tests: `crates/provider/tests/embeddings.rs`, unit tests in
+  `FAKE_EMBED_INPUT_LIMIT` bytes, and can hold every embeddings request
+  after the next one. Tests: `crates/provider/tests/embeddings.rs`, unit tests in
   `embed.rs` and `crates/llama/src/config.rs`; the repro
   `a_malformed_embedding_is_an_error` in `tests/stress.rs` now runs. The
   test of the worker staying loaded passed 100 runs with all cores busy.
