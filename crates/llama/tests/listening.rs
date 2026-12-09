@@ -26,6 +26,9 @@ async fn an_answer_before_the_listening_line_is_not_a_start() {
     let rig = Rig::new().await;
     let mut config = rig.config(LISTENS_ON_GO);
     config.wait_for_listening_line = true;
+    // The clock moves in steps until the operating system has done its
+    // part; the start must not time out meanwhile.
+    config.start_timeout = Duration::from_secs(24 * 60 * 60);
     let step = config.probe_interval;
     let sup = Arc::new(rig.supervisor(config));
     let start = tokio::spawn({
@@ -91,4 +94,24 @@ fn the_check_is_on_by_default() {
         addr
     ));
     assert!(!accepts("listening on http://127.0.0.1:18998", addr));
+    let short = "127.0.0.1:1899".parse().unwrap();
+    assert!(!accepts("listening on http://127.0.0.1:18990", short));
+    assert!(accepts(
+        "listening on http://127.0.0.1:1899 - started",
+        short
+    ));
+}
+
+#[test]
+fn arguments_that_silence_the_log_are_refused_while_the_line_is_awaited() {
+    let mut config = isonomic_llama::LlamaConfig::new("/bin/server".into(), "/m.gguf".into());
+    for arg in ["--log-disable", "-lv", "--verbosity", "--log-verbosity"] {
+        config.extra_args = vec![arg.to_string(), "1".to_string()];
+        assert!(
+            matches!(config.validate(), Err(LlamaError::ReservedArg(_))),
+            "{arg}"
+        );
+    }
+    config.wait_for_listening_line = false;
+    assert!(config.validate().is_ok());
 }

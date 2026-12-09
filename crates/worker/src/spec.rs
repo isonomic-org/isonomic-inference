@@ -117,7 +117,8 @@ pub struct WorkerSpec {
     pub preflight: Option<Preflight>,
     /// When set, a start probe's healthy answer counts only once the worker
     /// has logged a line this accepts for its address: whatever answers on
-    /// the port before that may be another process.
+    /// the port before that may be another process. A probe that sends the
+    /// secret (`HttpProbe::get_with_secret`) still sends it before the line.
     pub ready_line: Option<ReadyLine>,
     /// Environment for the worker. Every name must be on `env_allow_list`.
     /// Nothing is inherited from this process.
