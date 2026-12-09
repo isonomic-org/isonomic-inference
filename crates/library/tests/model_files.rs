@@ -261,3 +261,134 @@ async fn a_bad_or_repeated_name_is_refused_before_anything_is_touched() {
         assert!(!models.exists());
     }
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cached_first_file_counts_toward_the_progress_of_the_rest() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b) = (patterned(8 * 1024), patterned(4 * 1024));
+    std::fs::write(dir.path().join("m-00001-of-00002.gguf"), &a).unwrap();
+    let sb = RangeServer::start(b.clone(), Ranges::Honor).await;
+    let specs = [
+        spec_for("m-00001-of-00002.gguf", dead_url(), &a),
+        spec_for("m-00002-of-00002.gguf", sb.url.clone(), &b),
+    ];
+    let mut events = Vec::new();
+    ensure_model_files(
+        &client(),
+        &specs,
+        dir.path(),
+        &DownloadOptions::default(),
+        |p| events.push(p),
+    )
+    .await
+    .unwrap();
+    let total = (a.len() + b.len()) as u64;
+    assert_eq!(events[0], DownloadProgress::Verifying);
+    assert_eq!(events[1], DownloadProgress::Started { total_bytes: total });
+    match events[2] {
+        DownloadProgress::Received { bytes, .. } => assert!(bytes > a.len() as u64, "{bytes}"),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(events.last(), Some(&DownloadProgress::Done));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_that_starts_over_from_zero_is_announced_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b) = (patterned(8 * 1024), patterned(8 * 1024));
+    let (sa, sb) = (
+        RangeServer::start(a.clone(), Ranges::Honor).await,
+        RangeServer::start(b.clone(), Ranges::Honor).await,
+    );
+    // A part file of the second file with wrong bytes: resumed, then
+    // fetched again from zero.
+    std::fs::write(
+        dir.path().join("m-00002-of-00002.gguf.4242-0.part"),
+        [0u8; 100],
+    )
+    .unwrap();
+    let specs = [
+        spec_for("m-00001-of-00002.gguf", sa.url.clone(), &a),
+        spec_for("m-00002-of-00002.gguf", sb.url.clone(), &b),
+    ];
+    let mut events = Vec::new();
+    let paths = ensure_model_files(
+        &client(),
+        &specs,
+        dir.path(),
+        &DownloadOptions::default(),
+        |p| events.push(p),
+    )
+    .await
+    .unwrap();
+    assert_eq!(std::fs::read(&paths[1]).unwrap(), b);
+    let starts: Vec<usize> = events
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| matches!(e, DownloadProgress::Started { .. }))
+        .map(|(i, _)| i)
+        .collect();
+    assert_eq!(starts.len(), 2, "{events:?}");
+    // Within each start the count only grows.
+    for window in [&events[starts[0]..starts[1]], &events[starts[1]..]] {
+        let counts: Vec<u64> = window
+            .iter()
+            .filter_map(|e| match e {
+                DownloadProgress::Received { bytes, .. } => Some(*bytes),
+                _ => None,
+            })
+            .collect();
+        assert!(counts.windows(2).all(|w| w[0] <= w[1]), "{counts:?}");
+    }
+    assert_eq!(sb.asked().len(), 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn no_file_a_name_twice_in_any_case_or_a_size_over_the_limit_is_refused_first() {
+    let dir = tempfile::tempdir().unwrap();
+    let models = dir.path().join("models");
+    let one = |name: &str, size_bytes| ModelSpec {
+        file_name: name.to_string(),
+        url: dead_url(),
+        sha256_hex: "0".repeat(64),
+        size_bytes,
+    };
+    let empty =
+        ensure_model_files(&client(), &[], &models, &DownloadOptions::default(), |_| {}).await;
+    assert!(
+        matches!(empty, Err(ModelError::InvalidFileName { .. })),
+        "{empty:?}"
+    );
+    let twice = [
+        one("m-00001-of-00002.gguf", 1),
+        one("M-00001-OF-00002.gguf", 1),
+    ];
+    let err = ensure_model_files(
+        &client(),
+        &twice,
+        &models,
+        &DownloadOptions::default(),
+        |_| {},
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, ModelError::InvalidFileName { .. }), "{err}");
+    let huge = [
+        one("m-00001-of-00002.gguf", 1),
+        one(
+            "m-00002-of-00002.gguf",
+            isonomic_model_library::MAX_DOWNLOAD_BYTES + 1,
+        ),
+    ];
+    let err = ensure_model_files(
+        &client(),
+        &huge,
+        &models,
+        &DownloadOptions::default(),
+        |_| {},
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, ModelError::TooLarge { .. }), "{err}");
+    assert!(!models.exists());
+}

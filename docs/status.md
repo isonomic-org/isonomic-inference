@@ -23,22 +23,25 @@ Fixes #134.
   entry); `spec()` is unchanged for a single file and gives the first file
   of a split one.
 - **Download.** `ensure_model_files(client, specs, dir, options, progress)`
-  refuses a bad or repeated name before anything is touched, then ensures
+  refuses an empty list, a bad name, a name listed twice (in any case) and
+  a size over the limit before anything is touched, then ensures
   each file in turn with every guarantee of `ensure_model_using` (verified,
   resumable, locked per file). It returns all paths, the first being the
   one to load, only once every file verified. Progress covers the set: one
   `Started` with the size of all files, `Received` counted from the first
-  byte of the first file, one `Done` (or `Cached` when nothing was
-  fetched) at the end.
+  byte of the first file (a file that starts over from zero is announced
+  with `Started` again), one `Done` (or `Cached` when nothing was fetched)
+  at the end.
 - **Launch.** `LlamaConfig::for_model_files(binary, &paths)` points the
   server at the first file; the server finds the others next to it by
   name.
 - Not done: the memory gate is asked about the size of the file the server
   is pointed at, so for a split model it sees the first file only; that
   belongs with asking the gate about the whole load (F7). Free space is
-  checked per file, not for the whole set up front. `cargo xtask
-  check-catalogue` checks an entry's own address, the first file of a split
-  entry.
+  checked per file, not for the whole set up front. `cargo xtask fetch`
+  fetches only the first file of a split entry, and `cargo xtask
+  check-catalogue` would report a size mismatch for one (it compares the
+  first file with the size of all); both wait until split entries exist.
 - Tests: `crates/library/tests/model_files.rs`, unit tests in
   `model_files.rs` and `crates/llama/src/config.rs`.
 
