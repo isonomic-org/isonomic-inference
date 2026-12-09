@@ -61,6 +61,8 @@ criteria, Files in scope and Out of scope.
 - F12 (9 Dec): a worker healthy for ten minutes restarts after 1 s again.
 - F16 (9 Dec): `WorkerSupervisor::metrics()` and a reason with every
   state change; the local provider records time to first chunk.
+- F19 (9 Dec): `keep_loaded_for` holds off idle unload; `unload` frees
+  the worker once no request is in flight.
 - F22 (9 Dec): a start whose port another process took is launched again
   on a new port, at most three times, without counting a crash.
 - F10 (9 Dec, #87): embeddings go out in batches, are read straight into

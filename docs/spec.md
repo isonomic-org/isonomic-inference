@@ -124,11 +124,11 @@ process and handles starts, stops, restarts and unloads one at a time.
 
 - **Metrics.** `metrics()` is a snapshot on the supervisor's clock: the
   state and why it was entered (`StateReason`: lazy start, ready, crash,
-  hung, idle, stop, gate, start failed, breaker), launches, restarts, the
-  last load time (spawn to first passing probe), the last exit status, the
-  last refusal by the memory gate, the time since last activity, and the
-  local provider's last time to first chunk (request sent to first
-  streamed chunk). `subscribe_changes` streams each state with its reason.
+  hung, idle, stop, unload, gate, start failed, breaker), launches,
+  restarts, the last load time (spawn to first passing probe), the last
+  exit status, the last refusal by the memory gate, the time since last
+  activity, and the local provider's last time to first chunk (request
+  sent to first streamed chunk). `subscribe_changes` streams each state with its reason.
   Log lines are cut at `MAX_LOG_LINE` (4096 bytes). Nothing is exported:
   the engine reads the snapshot.
 
