@@ -119,6 +119,8 @@ How a worker is started:
   its parent, including when the parent is killed outright.
 - **Arguments.** The supervisor owns where to listen, what to load, and the
   secret. Those arguments are refused in the caller's extra arguments.
+- **Preflight.** A spec may carry a check of the binary, run before every
+  start and restart asks the gate; a failure ends the start with its error.
 
 ### llama
 
@@ -131,6 +133,12 @@ the mode, the context window (`-c`, 8,192 tokens by default), the number of
 request slots (`-np 1`) and, for chat, whether the model thinks before it
 answers (`-rea`, off by default). That is the launch default; a request can
 override it (see provider).
+
+**Server build.** The build this crate was checked against is one
+constant (`TESTED_BUILD`). With a minimum build configured, a start reads
+the binary's build from its version output (run like a worker, bounded on
+the clock) before it asks the memory gate, and refuses an older or
+unreadable build with a typed error.
 
 **One server, one job.** The llama.cpp server restricts an instance to
 embeddings when started with `--embeddings` and refuses embeddings otherwise.

@@ -6,6 +6,37 @@ log capture fix of 8 December, are in
 [status-archive-2.md](status-archive-2.md); earlier ones are in
 [status-archive.md](status-archive.md).
 
+## 2026-12-09 · Server build checked before a start (F11)
+
+Fixes #ISSUE.
+
+- **Tested build: b12387**, in one constant, `isonomic_llama::TESTED_BUILD`.
+- `LlamaConfig::minimum_build` (`None` by default: no check). When set,
+  the first start reads the binary's build from `--version` before it asks
+  the memory gate; a build below the minimum fails the start with
+  `WorkerError::BuildTooOld { found, minimum }`, and output without a build
+  number, a binary that cannot run or one that does not answer within
+  `version_timeout` (10 s, on the supervisor's clock) with
+  `WorkerError::BuildUnreadable`. Nothing is admitted or launched then. A
+  passed check is not repeated for the same supervisor; a failed one is,
+  at the next start. Restarts go through the same check.
+- The version run is started like a worker: the allow-listed environment
+  only (no secret), no input, its own process group with a guardian; its
+  group is killed after a time-out, and what it leaves behind after it
+  exits. `isonomic_worker::run_once` does this, called from a new
+  `WorkerSpec::preflight` hook that runs before the gate on every start and
+  restart.
+- Both version formats are read: `version: <release> (build <n>, commit
+  <hash>)` (current builds, on stderr) and `version: <n> (<hash>)` (older
+  ones). A build made from a source tree without its history reports a low
+  number such as 1; leave `minimum_build` unset for such a build.
+- While the check runs, a `stop` waits for it (at most `version_timeout`).
+- `server_build(&config, &clock)` reads the build on its own;
+  `cargo xtask smoke` reports it next to the tested build.
+- Tests: `crates/llama/tests/build_check.rs` with stand-ins (new enough,
+  too old, an older format, garbage, no output, a hang killed on the
+  clock, checked once), stressed 100 times under full CPU load.
+
 ## 2026-12-09 · A start whose port was taken goes on on a new port (F22)
 
 Fixes #104.
