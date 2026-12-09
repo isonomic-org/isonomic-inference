@@ -32,10 +32,13 @@ Fixes #106.
   fails without the change.
 - Where no lock file can be made or locked (a read-only models directory,
   a file system without locks), only the lock within the process is taken,
-  as before. The wait for another process cannot be interrupted: a caller
-  that gives up stops waiting, but the process keeps its place in the
-  queue until the other process lets go, so at most one thread per file
-  waits. A file name ending in `.lock` is refused, like one ending in
+  as before, and part files are left alone, since another process may be
+  writing one. The wait for another process runs on a thread of its own:
+  a caller that gives up stops waiting, the process keeps its place in the
+  queue until the other process lets go (at most one waiting thread per
+  file), and a runtime that shuts down does not wait for it. A lock file
+  that exists but cannot be written is opened to read; a lock works on
+  either. A file name ending in `.lock` is refused, like one ending in
   `.part`.
 - On a case-insensitive file system, `M.gguf` and `m.gguf` share one lock
   file, so the lock across processes also orders those two calls. Still
@@ -227,8 +230,9 @@ Fixes #57.
   `download_limits.rs`, `download_concurrent.rs`, `download_failures.rs`,
   all against local servers on loopback.
 - Deferred: the per-file lock is per process (done across processes on
-  9 Dec, entry above). On Windows, a part file that is still open when a download is dropped
-  cannot be removed at once and may stay; the CI runs Linux and macOS.
+  9 Dec, entry above). On Windows, a part file that is still open when a
+  download is dropped cannot be removed at once and may stay; the CI runs
+  Linux and macOS.
   The lock key is not case-folded on case-insensitive file systems.
   Of F13 (`architecture-backlog-2.md`), one download per file and the sync
   before the rename are done; resume, the free-space check, the stall limit

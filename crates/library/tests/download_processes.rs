@@ -88,3 +88,19 @@ async fn part_files_of_a_killed_download_are_removed() {
     ensure(&spec, dir.path(), |_| {}).await.unwrap();
     assert_eq!(names_in(dir.path()), ["m.gguf", "n.gguf.4242-0.part"]);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn without_the_lock_across_processes_part_files_are_left_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let body = b"bytes".to_vec();
+    let server = HeldServer::start(body.clone()).await;
+    server.release();
+    let spec = spec_for("m.gguf", server.url.clone(), &body);
+    // No lock file can be made (its path is a directory), so another
+    // process may be writing this part file right now.
+    std::fs::create_dir(dir.path().join("m.gguf.lock")).unwrap();
+    std::fs::write(dir.path().join("m.gguf.4242-0.part"), b"half").unwrap();
+
+    ensure(&spec, dir.path(), |_| {}).await.unwrap();
+    assert!(dir.path().join("m.gguf.4242-0.part").exists());
+}

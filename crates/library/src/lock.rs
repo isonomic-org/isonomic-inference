@@ -68,30 +68,61 @@ pub(crate) async fn lock_file(path: &Path) -> FileGuard {
     let guard = Arc::clone(&lock).lock_owned().await;
     let mut lock_path = path.as_os_str().to_owned();
     lock_path.push(LOCK_SUFFIX);
-    // The guard of this process goes along to the blocking wait: if the
-    // caller gives up, it is let go only when that wait ends, so a later
-    // caller here never starts a second wait for the same file.
-    let waited = tokio::task::spawn_blocking(move || {
-        let file = std::fs::OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(&lock_path)
-            .and_then(|file| file.lock().map(|()| file));
-        (file.ok(), guard)
-    })
-    .await;
-    match waited {
+    // The wait runs on a thread of its own, not one of the runtime's, so a
+    // runtime that shuts down never waits for it, and the guard of this
+    // process goes along: if the caller gives up, it is let go only when
+    // that wait ends, so a later caller here never starts a second wait for
+    // the same file. When nobody takes the result, the thread drops it,
+    // which lets go of both locks.
+    let (send, receive) = tokio::sync::oneshot::channel();
+    let spawned = std::thread::Builder::new()
+        .name("model-file-lock".to_string())
+        .spawn(move || {
+            let _ = send.send((lock_across_processes(Path::new(&lock_path)), guard));
+        });
+    if spawned.is_err() {
+        // No thread to wait on: order this process only.
+        return FileGuard {
+            across: None,
+            _guard: lock.lock_owned().await,
+        };
+    }
+    match receive.await {
         Ok((across, guard)) => FileGuard {
             across,
             _guard: guard,
         },
-        // The blocking task cannot fail short of a panic in the standard
-        // library; take the lock of this process again and go on with it.
+        // The thread ended without an answer, which only a panic does.
         Err(_) => FileGuard {
             across: None,
             _guard: lock.lock_owned().await,
         },
+    }
+}
+
+/// Open the lock file and wait for its lock. Read and write first; read
+/// only if the file exists and is not ours to write (a lock works on
+/// either). `None` where the file cannot be opened or locked.
+fn lock_across_processes(lock_path: &Path) -> Option<std::fs::File> {
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(lock_path)
+        .or_else(|_| std::fs::File::open(lock_path))
+        .ok()?;
+    // Something other than a file at that path is not a lock file.
+    if !file.metadata().ok()?.is_file() {
+        return None;
+    }
+    file.lock().ok()?;
+    Some(file)
+}
+
+impl FileGuard {
+    /// Whether other processes are ordered too, not only this one.
+    pub(crate) fn across_processes(&self) -> bool {
+        self.across.is_some()
     }
 }
 
@@ -138,31 +169,71 @@ mod tests {
         other.unlock().unwrap();
     }
 
-    #[tokio::test]
+    /// The in-process lock for `path`, if a caller holds or awaits it.
+    fn process_lock(path: &std::path::Path) -> Option<std::sync::Arc<super::FileLock>> {
+        table()
+            .lock()
+            .unwrap()
+            .get(path)
+            .and_then(std::sync::Weak::upgrade)
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
     async fn a_caller_that_gives_up_keeps_one_wait_and_the_next_one_follows() {
         let dir = tempfile::tempdir().unwrap();
         let model = dir.path().join("m.gguf");
         let lock_path = dir.path().join(format!("m.gguf{LOCK_SUFFIX}"));
         let other = std::fs::File::create(&lock_path).unwrap();
         other.lock().unwrap();
-        // A caller waits for the other process, then gives up.
+        // A caller waits for the other process.
         let first = tokio::spawn({
             let model = model.clone();
             async move { drop(lock_file(&model).await) }
         });
+        // Real time only bounds the wait for that caller to take the lock
+        // of this process and go on to wait for the other one.
+        let give_up = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while !process_lock(&model).is_some_and(|l| l.try_lock().is_err()) {
+            assert!(
+                std::time::Instant::now() < give_up,
+                "the caller never waited"
+            );
+            tokio::task::yield_now().await;
+        }
+        // It gives up; its wait keeps this process's lock until the other
+        // process lets go, so no second wait starts.
         first.abort();
         let _ = first.await;
-        // The next caller here queues behind that wait, and gets the lock
-        // once the other process lets go.
+        let held = process_lock(&model).expect("the wait still holds it");
+        assert!(held.try_lock().is_err(), "a second wait could start");
+        drop(held);
+        // The next caller gets the file once the other process lets go.
         let second = tokio::spawn({
             let model = model.clone();
             async move { drop(lock_file(&model).await) }
         });
         other.unlock().unwrap();
         second.await.unwrap();
-        // Nothing holds it any more.
         let check = std::fs::File::open(&lock_path).unwrap();
         check.try_lock().unwrap();
+    }
+
+    #[test]
+    fn a_runtime_can_shut_down_while_a_caller_waits_for_another_process() {
+        let dir = tempfile::tempdir().unwrap();
+        let model = dir.path().join("m.gguf");
+        let lock_path = dir.path().join(format!("m.gguf{LOCK_SUFFIX}"));
+        let other = std::fs::File::create(&lock_path).unwrap();
+        other.lock().unwrap();
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .build()
+            .unwrap();
+        runtime.spawn(async move { drop(lock_file(&model).await) });
+        // While the other process still holds the lock: shutting down does
+        // not wait for the caller's wait (this would hang otherwise).
+        drop(runtime);
+        other.unlock().unwrap();
     }
 
     #[tokio::test]
@@ -171,6 +242,6 @@ mod tests {
         // The lock file cannot be made: its path is a directory.
         std::fs::create_dir(dir.path().join(format!("m.gguf{LOCK_SUFFIX}"))).unwrap();
         let guard = lock_file(&dir.path().join("m.gguf")).await;
-        assert!(guard.across.is_none());
+        assert!(!guard.across_processes());
     }
 }

@@ -112,10 +112,13 @@ pub async fn ensure_model_with(
     tokio::fs::create_dir_all(cache_dir).await?;
     let dest = cache_dir.join(&spec.file_name);
     let canonical = tokio::fs::canonicalize(cache_dir).await?;
-    let _held = lock_file(&canonical.join(&spec.file_name)).await;
-    // Nobody else works on this file now: part files of it are left over
-    // from a download that was killed.
-    remove_stale_parts(cache_dir, &spec.file_name).await;
+    let held = lock_file(&canonical.join(&spec.file_name)).await;
+    // Nobody else works on this file now, in any process: part files of it
+    // are left over from a download that was killed. Without the lock
+    // across processes, another process may be writing one, so they stay.
+    if held.across_processes() {
+        remove_stale_parts(cache_dir, &spec.file_name).await;
+    }
 
     match tokio::fs::symlink_metadata(&dest).await {
         Ok(meta) if meta.is_file() => {
