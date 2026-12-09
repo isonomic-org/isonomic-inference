@@ -91,8 +91,11 @@ process and handles starts, stops, restarts and unloads one at a time.
   supervisor asks through `reserve` and holds what was admitted until the
   server is healthy or the launch ends, so with a `ReservingGate` two
   starts at the same time are asked about together.
-- **Health.** A port check, then a protocol probe. Every 5 s while starting
-  (bounded by the start timeout, 120 s), every 30 s after.
+- **Health.** A port check, then a protocol probe. While starting, the
+  first probe runs at once and each failed one is followed by a wait of
+  100 ms, doubling to 5 s (`first_probe_interval`, `probe_interval`); the
+  start timeout, 120 s, ends a start that is not healthy by then. Every
+  30 s after.
 - **Hung worker.** Two failed steady-state probes with the process alive:
   kill it and let the crash path restart it.
 - **Crash recovery.** Backoff from 1 s doubling to 60 s. More than five
