@@ -40,6 +40,11 @@ Types every other crate agrees on. No process, network or file-system code.
   commercial use is rejected when the manifest is loaded.
 - An entry is a draft until its hash has been confirmed against a real
   download. The hash is enforced either way.
+- Every source URL is pinned to a commit of the model's repository
+  (`…/resolve/<40-hex commit>/<file>`), never a branch, so the file behind
+  it cannot change; a test enforces it. `cargo xtask check-catalogue` asks
+  the host, by hand and without a download, whether each address still
+  serves the recorded size and SHA-256.
 - Download with streaming hash verification. Bytes go to a `.part` file of
   their own that is renamed only after the hash matches, and that is removed
   on every other outcome. A cached file is hashed again before it is

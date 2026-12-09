@@ -4,6 +4,7 @@
 //! Repository tasks. Run with `cargo xtask <task>`.
 
 mod args;
+mod catalogue;
 mod models;
 mod smoke;
 
@@ -66,6 +67,11 @@ tasks:
   fetch <model-id> [--dir <dir>]
       Download a model from the manifest and verify its hash.
 
+  check-catalogue [<model-id>...]
+      Ask the model host, with one HEAD request per entry and no download,
+      whether each address still serves the entry's size and sha256.
+      Needs the network; run by hand, not in CI.
+
   help
       Print this message.
 ";
@@ -82,6 +88,7 @@ fn main() -> ExitCode {
         Some("smoke") => smoke::run(&rest),
         Some("models") => models::list(),
         Some("fetch") => models::fetch(&rest),
+        Some("check-catalogue") => catalogue::check(&rest),
         Some(other) => Err(format!("unknown task: {other}\n\n{USAGE}")),
     };
     match outcome {
