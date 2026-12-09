@@ -4,6 +4,18 @@ What is actually built, newest first, with every deviation and deferral.
 The spec is [spec.md](spec.md). Entries up to and including 4 December
 2026 are in [status-archive.md](status-archive.md).
 
+## 2026-12-09 · The start-interval test waits for the right sleep
+
+Fixes #101.
+
+- `ManualClock::sleeping_for(duration)` counts the waiting sleeps that end
+  exactly that long from now, so a test can tell a retry interval from a
+  probe timeout that is running at the same time.
+- `a_worker_is_probed_at_the_start_interval_until_its_probe_passes` waits
+  for the 5 s wait between start probes before it moves the clock; before,
+  it could move the clock while only the probe's timeout was waiting, and
+  then hang. 200 runs in a row passed with all cores busy.
+
 ## 2026-12-09 · Catalogue addresses pinned to a commit
 
 Fixes #57.

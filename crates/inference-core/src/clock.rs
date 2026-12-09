@@ -107,6 +107,20 @@ impl ManualClock {
         state.sleepers.retain(|(_, wake)| !wake.is_closed());
         state.sleepers.len()
     }
+
+    /// How many waiting sleeps end exactly `duration` from now. Tests use
+    /// this to tell one wait from another, such as a retry interval from a
+    /// timeout running at the same time.
+    pub fn sleeping_for(&self, duration: Duration) -> usize {
+        let mut state = self.state.lock().expect("manual clock lock");
+        state.sleepers.retain(|(_, wake)| !wake.is_closed());
+        let due = state.elapsed + duration;
+        state
+            .sleepers
+            .iter()
+            .filter(|(deadline, _)| *deadline == due)
+            .count()
+    }
 }
 
 impl Default for ManualClock {
