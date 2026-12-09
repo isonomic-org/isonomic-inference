@@ -68,8 +68,10 @@ impl PartFile {
     }
 
     /// Atomically move the finished file to `dest`, replacing what is there.
-    pub(crate) async fn persist(mut self, dest: &Path) -> std::io::Result<()> {
-        tokio::fs::rename(&self.path, dest).await?;
+    /// The rename is one quick call made right here, so it cannot outlive a
+    /// caller that gives up and the lock it holds.
+    pub(crate) fn persist(mut self, dest: &Path) -> std::io::Result<()> {
+        std::fs::rename(&self.path, dest)?;
         self.armed = false;
         Ok(())
     }
@@ -227,7 +229,7 @@ mod tests {
         assert!(c_path.exists());
         std::fs::remove_file(&c_path).unwrap();
         let dest = dir.path().join("m.gguf");
-        b.persist(&dest).await.unwrap();
+        b.persist(&dest).unwrap();
         assert!(dest.exists());
         assert_eq!(names(dir.path()), ["m.gguf"]);
     }

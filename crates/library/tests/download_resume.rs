@@ -7,7 +7,7 @@
 
 mod support;
 
-use isonomic_model_library::{DownloadProgress, ModelError};
+use isonomic_model_library::{DownloadProgress, ModelError, ModelSpec};
 use support::range::{RangeServer, Ranges};
 use support::{dead_url, ensure, names_in, patterned, spec_for};
 
@@ -45,7 +45,7 @@ async fn a_part_file_is_resumed_with_a_range_request() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn wrong_bytes_in_a_resumed_part_file_fail_the_whole_file_hash() {
+async fn wrong_bytes_in_a_resumed_part_file_fail_the_hash_and_the_file_is_fetched_from_zero() {
     let dir = tempfile::tempdir().unwrap();
     let body = patterned(64 * 1024);
     let mut wrong = body.clone();
@@ -54,18 +54,32 @@ async fn wrong_bytes_in_a_resumed_part_file_fail_the_whole_file_hash() {
     let server = RangeServer::start(body.clone(), Ranges::Honor).await;
     let spec = spec_for("m.gguf", server.url.clone(), &body);
 
+    let path = ensure(&spec, dir.path(), |_| {}).await.unwrap();
+    assert_eq!(std::fs::read(path).unwrap(), body);
+    assert_eq!(
+        server.asked(),
+        [Some(format!("bytes={}-", 32 * 1024)), None]
+    );
+    assert_eq!(names_in(dir.path()), ["m.gguf"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fresh_download_with_the_wrong_hash_is_not_fetched_twice() {
+    let dir = tempfile::tempdir().unwrap();
+    let body = patterned(64 * 1024);
+    let server = RangeServer::start(body.clone(), Ranges::Honor).await;
+    let spec = ModelSpec {
+        sha256_hex: "0".repeat(64),
+        ..spec_for("m.gguf", server.url.clone(), &body)
+    };
     let err = ensure(&spec, dir.path(), |_| {}).await.unwrap_err();
     assert!(matches!(err, ModelError::ChecksumMismatch { .. }), "{err}");
+    assert_eq!(server.asked(), [None]);
     assert!(
         names_in(dir.path()).is_empty(),
         "{:?}",
         names_in(dir.path())
     );
-
-    // The wrong part file is gone, so the next call starts from zero.
-    let path = ensure(&spec, dir.path(), |_| {}).await.unwrap();
-    assert_eq!(std::fs::read(path).unwrap(), body);
-    assert_eq!(server.asked()[1], None);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -142,4 +156,29 @@ async fn a_valid_cached_file_wins_and_its_part_files_are_removed() {
 
     ensure(&spec, dir.path(), |_| {}).await.unwrap();
     assert_eq!(names_in(dir.path()), ["m.gguf"]);
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn the_kept_bytes_are_hashed_before_the_range_request_goes_out() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let body = patterned(64 * 1024);
+    leave_part(dir.path(), &body, 16 * 1024);
+    // A part file that cannot be read fails while its bytes are hashed.
+    let part = dir.path().join("m.gguf.4242-0.part");
+    std::fs::set_permissions(&part, std::fs::Permissions::from_mode(0o200)).unwrap();
+    if std::fs::File::open(&part).is_ok() {
+        return; // Permissions do not bind this user; nothing to show.
+    }
+    let server = RangeServer::start(body.clone(), Ranges::Honor).await;
+    let spec = spec_for("m.gguf", server.url.clone(), &body);
+
+    let err = ensure(&spec, dir.path(), |_| {}).await.unwrap_err();
+    assert!(matches!(err, ModelError::Io(_)), "{err}");
+    assert!(
+        server.asked().is_empty(),
+        "asked before hashing: {:?}",
+        server.asked()
+    );
 }

@@ -4,7 +4,8 @@
 //! Writing and hashing a download on a blocking thread, off the async
 //! runtime's threads.
 //!
-//! The writer hashes the bytes a resumed part file already has, then
+//! The writer hashes the bytes a resumed part file already has (before the
+//! range request goes out, so the connection never waits for it), then
 //! appends and hashes what the network delivers, and syncs the file when
 //! the stream ends. It holds the file's lock until its last write is on
 //! disk: a caller that drops the download future halfway lets go of the
@@ -16,7 +17,7 @@ use std::path::{Path, PathBuf};
 
 use bytes::Bytes;
 use sha2::{Digest, Sha256};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 
 use crate::lock::FileGuard;
 
@@ -26,9 +27,17 @@ const QUEUE: usize = 16;
 /// Bytes read at a time when hashing a file.
 const READ_BUFFER: usize = 1024 * 1024;
 
+/// What the writer is sent.
+enum Message {
+    Chunk(Bytes),
+    /// Drop every byte written so far and start the hash again.
+    Restart,
+}
+
 /// The blocking side of a download into one part file.
 pub(crate) struct Writer {
-    chunks: mpsc::Sender<Bytes>,
+    messages: mpsc::Sender<Message>,
+    ready: Option<oneshot::Receiver<()>>,
     done: tokio::task::JoinHandle<std::io::Result<(String, FileGuard)>>,
 }
 
@@ -37,7 +46,8 @@ impl Writer {
     /// first `keep` bytes and dropping any after them. `guard` is held until
     /// the writer ends.
     pub(crate) fn start(path: PathBuf, keep: u64, guard: FileGuard) -> Self {
-        let (chunks, mut queue) = mpsc::channel::<Bytes>(QUEUE);
+        let (messages, mut queue) = mpsc::channel::<Message>(QUEUE);
+        let (prefix_hashed, ready) = oneshot::channel();
         let done = tokio::task::spawn_blocking(move || {
             // Moved in, so that it is let go only after the last write.
             let guard = guard;
@@ -49,30 +59,67 @@ impl Writer {
             hash_prefix(&mut file, keep, &mut hasher)?;
             file.set_len(keep)?;
             file.seek(SeekFrom::Start(keep))?;
-            while let Some(chunk) = queue.blocking_recv() {
-                file.write_all(&chunk)?;
-                hasher.update(&chunk);
+            let _ = prefix_hashed.send(());
+            while let Some(message) = queue.blocking_recv() {
+                match message {
+                    Message::Chunk(chunk) => {
+                        file.write_all(&chunk)?;
+                        hasher.update(&chunk);
+                    }
+                    Message::Restart => {
+                        file.set_len(0)?;
+                        file.seek(SeekFrom::Start(0))?;
+                        hasher = Sha256::new();
+                    }
+                }
             }
             file.flush()?;
             file.sync_all()?;
             Ok((hex::encode(hasher.finalize()), guard))
         });
-        Self { chunks, done }
+        Self {
+            messages,
+            ready: Some(ready),
+            done,
+        }
+    }
+
+    /// Wait until the bytes kept from the part file are hashed. `false` when
+    /// the writer stopped on an error, which [`Writer::finish`] returns.
+    pub(crate) async fn ready(&mut self) -> bool {
+        match self.ready.take() {
+            Some(ready) => ready.await.is_ok(),
+            None => true,
+        }
+    }
+
+    /// Drop every byte written so far: the server sends the file from its
+    /// start. `false` when the writer has stopped on an error.
+    pub(crate) async fn restart(&self) -> bool {
+        self.messages.send(Message::Restart).await.is_ok()
     }
 
     /// Queue `chunk` for writing. `false` when the writer has stopped on an
     /// error, which [`Writer::finish`] returns.
     pub(crate) async fn write(&self, chunk: Bytes) -> bool {
-        self.chunks.send(chunk).await.is_ok()
+        self.messages.send(Message::Chunk(chunk)).await.is_ok()
     }
 
     /// End the stream, wait until everything is written and synced, and
     /// return the SHA-256 of the whole file and the lock.
     pub(crate) async fn finish(self) -> std::io::Result<(String, FileGuard)> {
-        drop(self.chunks);
+        drop(self.messages);
         match self.done.await {
             Ok(result) => result,
             Err(_) => Err(std::io::Error::other("the download writer stopped")),
+        }
+    }
+
+    /// The error a writer stopped on.
+    pub(crate) async fn failure(self) -> std::io::Error {
+        match self.finish().await {
+            Err(e) => e,
+            Ok(_) => std::io::Error::other("the download writer stopped"),
         }
     }
 }

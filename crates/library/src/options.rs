@@ -62,8 +62,8 @@ pub struct DownloadOptions {
     pub clock: Arc<dyn Clock>,
     /// Asked once per download, before the first byte is written.
     pub free_space: Arc<dyn FreeSpace>,
-    /// How long to wait for the server's answer or next byte. Must be above
-    /// zero.
+    /// How long to wait for the server's answer or next byte. Zero waits
+    /// for good.
     pub stall_limit: Duration,
     /// The least time between two `Received` progress events.
     pub progress_interval: Duration,

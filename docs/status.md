@@ -14,9 +14,11 @@ Fixes #130.
   server stalls, the caller drops the future, the process is killed) keeps
   its part file when the models directory has the lock across processes.
   The next call takes the longest part file of that model under the lock,
-  removes the others, and asks for the rest with `Range: bytes=<n>-`. The
-  bytes already there are hashed again with the new ones, so the whole
-  file's SHA-256 is checked before the rename, as before. A 206 is used
+  removes the others, hashes the bytes already there, and only then asks
+  for the rest with `Range: bytes=<n>-`; the new bytes join the same hash,
+  so the whole file's SHA-256 is checked before the rename, as before. If
+  that hash does not match, the part file is removed and the file is
+  fetched once more from zero within the same call. A 206 is used
   only when its `Content-Range` starts at `n` and runs to the end of the
   file; a server that ignores the range (200) is read from zero, the part
   file truncated; one that refuses it (416) or names another range is asked
@@ -36,7 +38,7 @@ Fixes #130.
   goes through the `Clock`; nothing for the limit (60 s by default) is
   `ModelError::Stalled`, and what arrived is kept for a resume. Time spent
   waiting for the disk does not count. One sleep per stall period, not one
-  per chunk.
+  per chunk. A zero limit waits for good.
 - **Off the async threads.** Writing, hashing and the final sync run on a
   blocking thread (`writer.rs`); the cached-file hash too. That thread holds
   the file's lock until its last write is on disk, so a caller that drops
@@ -48,16 +50,18 @@ Fixes #130.
   use `DownloadOptions::default()`. The new `ensure_model_using` takes
   `DownloadOptions` (clock, free-space probe, stall limit, progress
   interval). `ModelError` gains `NotEnoughSpace` and `Stalled`.
-- Not done: no retry within one call; the caller calls again and the
-  download resumes. No validator (`If-Range`) is sent: the pinned hash
-  catches a file that changed behind the address, and that part file is
-  removed. That the hashing runs off the async threads is by construction;
-  no test measures it.
+- Not done: no retry of an interrupted transfer within one call; the
+  caller calls again and the download resumes. No validator (`If-Range`) is
+  sent: the pinned hash catches a file that changed behind the address. A
+  206 that stops before the end of the file is not used (the whole file is
+  asked for). That the hashing runs off the async threads is by
+  construction; no test measures it.
 - Tests: `crates/library/tests/download_resume.rs`,
   `download_clock.rs` (stall, progress, free space on `ManualClock`),
   `download_failures.rs` (a cut-off and a dropped download are resumed;
   without the lock nothing is left), and unit tests in `part_file.rs` and
   `options.rs`.
+
 ## 2026-12-09 · Error lines in every format; errors without a message
 
 Fixes #124.

@@ -61,9 +61,10 @@ Types every other crate agrees on. No process, network or file-system code.
   file matches. A part file with wrong bytes or too many is removed. An
   interrupted download (lost connection, stalled server, a caller that gave
   up) keeps its part file where the models directory has the lock across
-  processes, and the next call resumes it with a range request, hashing its
-  bytes again; a server that ignores or refuses the range is read from
-  zero. Without that lock a part file is removed on every outcome but the
+  processes, and the next call hashes its bytes again and then resumes it
+  with a range request; a server that ignores or refuses the range is read
+  from zero, and resumed bytes that fail the hash are fetched once more
+  from zero. Without that lock a part file is removed on every outcome but the
   rename. A cached file is hashed again before it is reused; a corrupt one
   is discarded and fetched again. Writing and hashing run off the async
   threads.

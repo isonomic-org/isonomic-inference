@@ -72,7 +72,6 @@ pub async fn until(mut ready: impl FnMut() -> bool) {
     while !ready() {
         assert!(std::time::Instant::now() < deadline, "gave up waiting");
         tokio::task::yield_now().await;
-        std::thread::sleep(std::time::Duration::from_millis(1));
     }
 }
 
@@ -169,6 +168,30 @@ pub async fn endless_server(max_bytes: usize) -> (String, tokio::task::JoinHandl
         written
     });
     (format!("http://{addr}/model.gguf"), task)
+}
+
+/// Serve one response with the length of all `pieces`: the first piece at
+/// once, each next one when the step sent through the returned sender
+/// reaches its index.
+pub async fn stepped_server(pieces: Vec<Vec<u8>>) -> (String, watch::Sender<usize>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let (step, mut stepped) = watch::channel(0usize);
+    tokio::spawn(async move {
+        let (mut sock, _) = listener.accept().await.unwrap();
+        read_request(&mut sock).await;
+        let len: usize = pieces.iter().map(Vec::len).sum();
+        let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {len}\r\nConnection: close\r\n\r\n");
+        let _ = sock.write_all(head.as_bytes()).await;
+        for (i, piece) in pieces.iter().enumerate() {
+            if stepped.wait_for(|s| *s >= i).await.is_err() {
+                return;
+            }
+            let _ = sock.write_all(piece).await;
+        }
+        let _ = sock.shutdown().await;
+    });
+    (format!("http://{addr}/model.gguf"), step)
 }
 
 /// A server that answers every request with `body`, sends the first half,

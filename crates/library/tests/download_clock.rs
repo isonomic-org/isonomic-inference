@@ -11,11 +11,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use isonomic_inference_core::ManualClock;
-use isonomic_model_library::{DownloadOptions, DownloadProgress, ModelError};
+use isonomic_model_library::{
+    DownloadOptions, DownloadProgress, ModelError, DEFAULT_PROGRESS_INTERVAL,
+};
 use support::range::{RangeServer, Ranges};
 use support::{
-    ensure_using, names_in, parts_in, patterned, serve_body_once, spec_for, until, FixedSpace,
-    HeldServer,
+    ensure_using, names_in, parts_in, patterned, serve_body_once, spec_for, stepped_server, until,
+    FixedSpace, HeldServer,
 };
 use tokio::io::AsyncReadExt;
 use tokio::sync::Notify;
@@ -81,6 +83,78 @@ async fn a_server_that_stops_sending_is_given_up_on_after_the_stall_limit() {
         .unwrap();
     assert_eq!(std::fs::read(path).unwrap(), body);
     assert!(resumed.asked()[0].is_some(), "{:?}", resumed.asked());
+}
+
+/// Three pieces: one byte, one byte, then the rest. One byte cannot arrive
+/// in two chunks, so the test knows exactly when each is in.
+fn three_pieces() -> (Vec<Vec<u8>>, Vec<u8>) {
+    let body = patterned(64 * 1024);
+    let pieces = vec![body[..1].to_vec(), body[1..2].to_vec(), body[2..].to_vec()];
+    (pieces, body)
+}
+
+/// Start a download of `pieces` that signals each `Received` byte count.
+async fn start_stepped(
+    dir: &std::path::Path,
+    clock: &Arc<ManualClock>,
+    pieces: Vec<Vec<u8>>,
+    body: &[u8],
+) -> (
+    tokio::sync::watch::Sender<usize>,
+    tokio::sync::watch::Receiver<Vec<u64>>,
+    tokio::task::JoinHandle<Result<std::path::PathBuf, ModelError>>,
+) {
+    let (url, step) = stepped_server(pieces).await;
+    let spec = spec_for("m.gguf", url, body);
+    let (seen, events) = tokio::sync::watch::channel(Vec::new());
+    let (dir, options) = (dir.to_path_buf(), options(clock));
+    let task = tokio::spawn(async move {
+        ensure_using(&spec, &dir, &options, |p| {
+            if let DownloadProgress::Received { bytes, .. } = p {
+                seen.send_modify(|events| events.push(bytes));
+            }
+        })
+        .await
+    });
+    (step, events, task)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_stall_limit_counts_from_the_last_byte_not_from_the_start() {
+    let dir = tempfile::tempdir().unwrap();
+    let clock = Arc::new(ManualClock::new());
+    let (pieces, body) = three_pieces();
+    let (step, mut events, task) = start_stepped(dir.path(), &clock, pieces, &body).await;
+    events.wait_for(|e| e.contains(&1)).await.unwrap();
+    until(|| clock.sleeping_for(STALL) == 1).await;
+
+    // A byte arrives 20 s in; 20 s later the first wait ends and finds the
+    // server silent for only 20 s, so it waits 10 s more.
+    clock.advance(Duration::from_secs(20));
+    step.send_replace(1);
+    events.wait_for(|e| e.contains(&2)).await.unwrap();
+    clock.advance(Duration::from_secs(20));
+    until(|| clock.sleeping_for(Duration::from_secs(10)) == 1).await;
+    assert!(!task.is_finished(), "stalled 20 s after the last byte");
+    clock.advance(Duration::from_secs(10));
+    let err = task.await.unwrap().unwrap_err();
+    assert!(matches!(err, ModelError::Stalled { .. }), "{err}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn progress_is_reported_again_once_the_interval_has_passed() {
+    let dir = tempfile::tempdir().unwrap();
+    let clock = Arc::new(ManualClock::new());
+    let (pieces, body) = three_pieces();
+    let (step, mut events, task) = start_stepped(dir.path(), &clock, pieces, &body).await;
+    events.wait_for(|e| e.contains(&1)).await.unwrap();
+    clock.advance(DEFAULT_PROGRESS_INTERVAL);
+    step.send_replace(1);
+    events.wait_for(|e| e.contains(&2)).await.unwrap();
+    // The rest arrives without the clock moving: only its last byte counts.
+    step.send_replace(2);
+    task.await.unwrap().unwrap();
+    assert_eq!(*events.borrow(), [1, 2, body.len() as u64]);
 }
 
 #[tokio::test(flavor = "multi_thread")]

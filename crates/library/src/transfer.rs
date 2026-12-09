@@ -7,10 +7,10 @@
 
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
-use isonomic_inference_core::timeout;
+use isonomic_inference_core::{timeout, Clock, Sleep};
 use reqwest::header::{CONTENT_RANGE, RANGE};
 use reqwest::StatusCode;
 
@@ -59,55 +59,94 @@ struct Reply {
 /// Fetch the file, resuming `stale` when there is one, verify the whole
 /// file and rename it to `dest`. Bytes that are wrong or too many are
 /// removed; an interrupted transfer keeps its part file when the job is
-/// resumable.
+/// resumable. A resumed file whose hash does not match is fetched once
+/// more from zero.
 pub(crate) async fn download(
     job: &Job<'_>,
     stale: Option<PartFile>,
     guard: FileGuard,
     progress: &mut impl FnMut(DownloadProgress),
 ) -> Result<(), ModelError> {
-    let mut guard = guard;
     let mut stale = stale;
-    if let Some(part) = stale.take() {
-        let have = part.len().await?;
-        if have > 0 && have == job.spec.size_bytes {
-            // Interrupted after its last byte: perhaps complete already.
-            progress(DownloadProgress::Verifying);
-            let (actual, held) = Writer::start(part.path().to_path_buf(), have, guard)
-                .finish()
-                .await?;
-            guard = held;
-            if actual == job.spec.sha256_hex {
-                part.persist(job.dest).await?;
-                return Ok(());
-            }
-            part.discard();
-        } else {
-            stale = Some(part);
+    let mut guard = guard;
+    loop {
+        match attempt(job, stale.take(), guard, progress).await? {
+            Attempt::Done => return Ok(()),
+            // The part file is gone, so this cannot happen twice.
+            Attempt::FromZero(held) => guard = held,
         }
     }
-    let offset = match &stale {
-        Some(part) => part.len().await?,
-        None => 0,
+}
+
+enum Attempt {
+    Done,
+    /// The resumed bytes were wrong and are removed: start again.
+    FromZero(FileGuard),
+}
+
+/// Where an attempt starts: a part file whose bytes are hashed, or nothing.
+enum Start {
+    Resume(PartFile, Writer, u64),
+    Fresh(FileGuard),
+}
+
+async fn attempt(
+    job: &Job<'_>,
+    stale: Option<PartFile>,
+    guard: FileGuard,
+    progress: &mut impl FnMut(DownloadProgress),
+) -> Result<Attempt, ModelError> {
+    let start = match stale {
+        Some(part) => {
+            let have = part.len().await?;
+            // Hash what is there before asking for the rest, so the
+            // connection never waits for it.
+            let mut writer = Writer::start(part.path().to_path_buf(), have, guard);
+            if !writer.ready().await {
+                return Err(writer.failure().await.into());
+            }
+            if have == job.spec.size_bytes {
+                // Interrupted after its last byte: perhaps complete already.
+                progress(DownloadProgress::Verifying);
+                let (actual, held) = writer.finish().await?;
+                return finish(job, part, actual, held, have);
+            }
+            Start::Resume(part, writer, have)
+        }
+        None => Start::Fresh(guard),
+    };
+    let have = match &start {
+        Start::Resume(_, _, have) => *have,
+        Start::Fresh(_) => 0,
     };
 
-    let reply = request(job, offset).await?;
+    let reply = request(job, have).await?;
     if reply.total > job.limit_bytes {
-        if let Some(part) = stale {
+        if let Start::Resume(part, _, _) = start {
             part.discard();
         }
         return Err(job.too_large());
     }
-    check_space(job, reply.total.saturating_sub(reply.start)).await?;
+    // Resumed or read from zero, the part file grows to the whole file.
+    check_space(job, reply.total.saturating_sub(have)).await?;
+    let (part, writer) = match start {
+        Start::Resume(part, writer, _) => {
+            if reply.start == 0 && !writer.restart().await {
+                return Err(writer.failure().await.into());
+            }
+            (part, writer)
+        }
+        Start::Fresh(guard) => {
+            let part = PartFile::create(job.dir, &job.spec.file_name, job.resumable).await?;
+            let writer = Writer::start(part.path().to_path_buf(), 0, guard);
+            (part, writer)
+        }
+    };
     progress(DownloadProgress::Started {
         total_bytes: reply.total,
     });
 
-    let part = match stale {
-        Some(part) => part,
-        None => PartFile::create(job.dir, &job.spec.file_name, job.resumable).await?,
-    };
-    let writer = Writer::start(part.path().to_path_buf(), reply.start, guard);
+    let resumed = reply.start;
     if let Err(e) = receive(job, reply, &writer, progress).await {
         if matches!(e, ModelError::TooLarge { .. }) {
             part.discard();
@@ -116,19 +155,36 @@ pub(crate) async fn download(
         // the lock once that is on disk.
         return Err(e);
     }
-    let (actual, _guard) = writer.finish().await?;
-
+    let (actual, guard) = writer.finish().await?;
     progress(DownloadProgress::Verifying);
-    if actual != job.spec.sha256_hex {
-        part.discard();
-        return Err(ModelError::ChecksumMismatch {
-            name: job.spec.file_name.clone(),
-            expected: job.spec.sha256_hex.clone(),
-            actual,
-        });
+    finish(job, part, actual, guard, resumed)
+}
+
+/// Rename the part file into place if `actual` is the expected hash. If not,
+/// remove it; when it held resumed bytes (`resumed` above zero), ask for
+/// another attempt from zero.
+fn finish(
+    job: &Job<'_>,
+    part: PartFile,
+    actual: String,
+    guard: FileGuard,
+    resumed: u64,
+) -> Result<Attempt, ModelError> {
+    if actual == job.spec.sha256_hex {
+        part.persist(job.dest)?;
+        // The lock is let go only after the rename.
+        drop(guard);
+        return Ok(Attempt::Done);
     }
-    part.persist(job.dest).await?;
-    Ok(())
+    part.discard();
+    if resumed > 0 {
+        return Ok(Attempt::FromZero(guard));
+    }
+    Err(ModelError::ChecksumMismatch {
+        name: job.spec.file_name.clone(),
+        expected: job.spec.sha256_hex.clone(),
+        actual,
+    })
 }
 
 /// Ask for the file from `offset` on. A server that ignores the range sends
@@ -183,6 +239,9 @@ async fn send(job: &Job<'_>, from: Option<u64>) -> Result<reqwest::Response, Mod
         request = request.header(RANGE, format!("bytes={from}-"));
     }
     let clock = &*job.options.clock;
+    if job.options.stall_limit.is_zero() {
+        return Ok(request.send().await?);
+    }
     match timeout(clock, job.options.stall_limit, request.send()).await {
         Some(response) => Ok(response?),
         None => Err(job.stalled()),
@@ -226,7 +285,7 @@ async fn receive(
     let mut reported: Option<(Instant, u64)> = None;
     let mut stream = reply.response.bytes_stream();
     let mut last_byte = clock.now();
-    let mut timer = clock.sleep(stall);
+    let mut timer = stall_timer(clock, stall);
     loop {
         let next = tokio::select! {
             next = stream.next() => next,
@@ -247,8 +306,9 @@ async fn receive(
             return Err(job.too_large());
         }
         if !writer.write(chunk).await {
-            // The writer stopped on an error; finishing it returns that.
-            break;
+            // The writer stopped on an error; finishing it returns that,
+            // and the bytes it did not write are not reported.
+            return Ok(());
         }
         // Waiting for the disk is not the server stalling.
         let now = clock.now();
@@ -270,4 +330,12 @@ async fn receive(
         });
     }
     Ok(())
+}
+
+/// A sleep for the stall limit; a zero limit never ends.
+fn stall_timer(clock: &dyn Clock, stall: Duration) -> Sleep {
+    if stall.is_zero() {
+        return Box::pin(std::future::pending());
+    }
+    clock.sleep(stall)
 }
