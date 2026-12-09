@@ -116,7 +116,9 @@ pub struct LlamaConfig {
     /// Path to the model server binary. Supplied by the caller; this crate
     /// knows nothing about where binaries are bundled.
     pub binary_path: PathBuf,
-    /// Path to the GGUF model to serve.
+    /// Path to the GGUF model to serve. For a model split into several
+    /// files, the first one; the server finds the others next to it by
+    /// their names (see [`LlamaConfig::for_model_files`]).
     pub model_path: PathBuf,
     /// What this instance is for.
     pub mode: ServerMode,
@@ -193,6 +195,14 @@ impl LlamaConfig {
             minimum_build: None,
             version_timeout: DEFAULT_VERSION_TIMEOUT,
         }
+    }
+
+    /// [`LlamaConfig::new`] for a model given as all of its files in order,
+    /// as the model library returns them: the server is pointed at the
+    /// first. `None` when there is no file.
+    pub fn for_model_files(binary_path: PathBuf, files: &[PathBuf]) -> Option<Self> {
+        let first = files.first()?;
+        Some(Self::new(binary_path, first.clone()))
     }
 
     /// The server command line for a launch on `addr`.
@@ -359,6 +369,19 @@ mod tests {
             &args[6..],
             ["--embeddings", "-c", "8192", "-np", "1", "--threads", "4"]
         );
+    }
+
+    #[test]
+    fn a_split_model_is_served_from_its_first_file() {
+        let addr: SocketAddr = "127.0.0.1:1".parse().unwrap();
+        let files = ["m-00001-of-00002.gguf", "m-00002-of-00002.gguf"]
+            .map(|name| PathBuf::from("/models").join(name));
+        let cfg = LlamaConfig::for_model_files(PathBuf::from("/bin/server"), &files).unwrap();
+        let args = strings(cfg.server_args(addr));
+        let at = args.iter().position(|a| a == "-m").unwrap();
+        assert_eq!(args[at + 1], "/models/m-00001-of-00002.gguf");
+        assert!(!args.iter().any(|a| a.contains("00002-of")));
+        assert!(LlamaConfig::for_model_files(PathBuf::from("/bin/server"), &[]).is_none());
     }
 
     #[test]

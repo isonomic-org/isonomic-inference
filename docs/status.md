@@ -44,6 +44,45 @@ Fixes #121.
   fails). The last two fail without their fixes. 100 runs in a row passed
   with all cores busy.
 
+## 2026-12-09 · Models split into several files (F18)
+
+Fixes #134.
+
+- **Catalogue.** An entry may list `files`, each with `file_name`,
+  `source_url`, `sha256` and `size_bytes` (`ModelFile`). With files, the
+  entry's own file name, address and hash are those of the first file (the
+  one the server loads) and its `size_bytes` is the sum of all. Loading
+  refuses a list of one file, a first file that is not the entry's own,
+  names out of the server's split naming `<name>-0000k-of-0000n.gguf` or
+  out of order, a file without a plain name, an https address, a hash or a
+  size, and sizes that do not add up. An entry without `files` reads and
+  serializes as before; no built-in entry has files yet.
+- `ModelEntry::specs()` gives every file in order (one for a single-file
+  entry); `spec()` is unchanged for a single file and gives the first file
+  of a split one.
+- **Download.** `ensure_model_files(client, specs, dir, options, progress)`
+  refuses an empty list, a bad name, a name listed twice (in any case) and
+  a size over the limit before anything is touched, then ensures
+  each file in turn with every guarantee of `ensure_model_using` (verified,
+  resumable, locked per file). It returns all paths, the first being the
+  one to load, only once every file verified. Progress covers the set: one
+  `Started` with the size of all files, `Received` counted from the first
+  byte of the first file (a file that starts over from zero is announced
+  with `Started` again), one `Done` (or `Cached` when nothing was fetched)
+  at the end.
+- **Launch.** `LlamaConfig::for_model_files(binary, &paths)` points the
+  server at the first file; the server finds the others next to it by
+  name.
+- Not done: the memory gate is asked about the size of the file the server
+  is pointed at, so for a split model it sees the first file only; that
+  belongs with asking the gate about the whole load (F7). Free space is
+  checked per file, not for the whole set up front. `cargo xtask fetch`
+  fetches only the first file of a split entry, and `cargo xtask
+  check-catalogue` would report a size mismatch for one (it compares the
+  first file with the size of all); both wait until split entries exist.
+- Tests: `crates/library/tests/model_files.rs`, unit tests in
+  `model_files.rs` and `crates/llama/src/config.rs`.
+
 ## 2026-12-09 · Downloads resume, check free space and give up on a stalled server (F13)
 
 Fixes #130.
@@ -245,43 +284,3 @@ Fixes #111.
 - Test: a unit test of the platform check, both ways. The non-Unix build
   was checked to compile (`cargo check --target x86_64-pc-windows-gnu`);
   no test runs there, since nothing targets it.
-
-## 2026-12-09 · The local chat stream is decoded by the protocol crate (F4)
-
-Fixes #116.
-
-- `LocalLlama::chat` feeds the response bytes to the protocol crate's event
-  framing (`SseParser`) and chat decoder (`Chat::parse_event`,
-  `ChatDecoder`) under the default `Limits`, and maps each event's deltas
-  to one `ChatChunk` (`ChatStreamDecoder` in `crates/provider/src/sse.rs`).
-  The provider's own line parser (`LineBuffer`, `parse_stream_line`) is
-  gone: one line and one event are held at a time, each under a limit, and
-  at most 512 tool-call ids are remembered. Nothing after `[DONE]` is
-  read, so a bad line after it does not fail a complete reply.
-- A line over `max_line_bytes` (1 MiB) or an event over `max_event_bytes`
-  (4 MiB) ends the stream with `GatewayError::Protocol`; the chunks before
-  it are still delivered (`a_line_over_the_limit_is_a_protocol_error` in
-  `tests/stress.rs`, unit tests with small limits).
-- Kept, with their tests: an error event or an `error:` line ends the
-  stream with `GatewayError::Protocol` and the server's message; a stream
-  without `[DONE]` is an error; a line ends at LF, CRLF or a bare CR; a
-  last line without an ending still counts (the end of the bytes ends it);
-  tool calls without an index are placed by their id (`ToolIndexer`, which
-  reads such an event again with the places filled in). The provider's
-  integration tests pass unchanged.
-- Protocol crate, internal only: the event framing reads a line
-  `error: <value>` (not a standard field) as an event named `error`, and
-  the chat decoder reads an event named `error` as an error (an error
-  object, wrapped or not, a JSON string or plain text). Remote chat
-  streams get the same; the messages and responses formats now also get
-  an event for such a line and read its data as usual. No public API changed
-  (`crates/protocol/tests/wire_tolerance.rs`).
-- Differences from the old parser: a line that is not UTF-8 is a protocol
-  error rather than decoded lossily; at most 512 tool calls per stream
-  (`max_stream_tool_calls`); a call's id and name come only on its first
-  fragment, and a fragment with no new text gives no `ToolCallDelta`;
-  several `data:` lines of one event are joined, as event streams define;
-  a line with leading spaces is not read (event streams define that too);
-  an `error` field that is `true` is no longer an error. An error without
-  a message names its code or type. A refusal is still not carried by
-  `ChatChunk`.

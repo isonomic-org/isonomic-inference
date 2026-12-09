@@ -61,6 +61,10 @@ criteria, Files in scope and Out of scope.
 - Model download (9 Dec): one download per file across processes that
   share a models directory (`<file>.lock`); part files of a killed
   download are removed.
+- F18 (9 Dec, #134): a catalogue entry may list split `files`;
+  `ensure_model_files` verifies all before the model is present;
+  `LlamaConfig::for_model_files` loads the first. The gate still sees the
+  first file only (with F7).
 - F13 (9 Dec, #130): an interrupted download keeps its part file and the
   next call resumes it with a range request (whole file hashed again);
   free space is checked through `FreeSpace` before the first byte; a

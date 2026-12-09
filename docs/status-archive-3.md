@@ -4,6 +4,46 @@ Entries moved out of [status.md](status.md) to keep it small, newest first.
 Older ones are in [status-archive-2.md](status-archive-2.md) and
 [status-archive.md](status-archive.md).
 
+## 2026-12-09 · The local chat stream is decoded by the protocol crate (F4)
+
+Fixes #116.
+
+- `LocalLlama::chat` feeds the response bytes to the protocol crate's event
+  framing (`SseParser`) and chat decoder (`Chat::parse_event`,
+  `ChatDecoder`) under the default `Limits`, and maps each event's deltas
+  to one `ChatChunk` (`ChatStreamDecoder` in `crates/provider/src/sse.rs`).
+  The provider's own line parser (`LineBuffer`, `parse_stream_line`) is
+  gone: one line and one event are held at a time, each under a limit, and
+  at most 512 tool-call ids are remembered. Nothing after `[DONE]` is
+  read, so a bad line after it does not fail a complete reply.
+- A line over `max_line_bytes` (1 MiB) or an event over `max_event_bytes`
+  (4 MiB) ends the stream with `GatewayError::Protocol`; the chunks before
+  it are still delivered (`a_line_over_the_limit_is_a_protocol_error` in
+  `tests/stress.rs`, unit tests with small limits).
+- Kept, with their tests: an error event or an `error:` line ends the
+  stream with `GatewayError::Protocol` and the server's message; a stream
+  without `[DONE]` is an error; a line ends at LF, CRLF or a bare CR; a
+  last line without an ending still counts (the end of the bytes ends it);
+  tool calls without an index are placed by their id (`ToolIndexer`, which
+  reads such an event again with the places filled in). The provider's
+  integration tests pass unchanged.
+- Protocol crate, internal only: the event framing reads a line
+  `error: <value>` (not a standard field) as an event named `error`, and
+  the chat decoder reads an event named `error` as an error (an error
+  object, wrapped or not, a JSON string or plain text). Remote chat
+  streams get the same; the messages and responses formats now also get
+  an event for such a line and read its data as usual. No public API changed
+  (`crates/protocol/tests/wire_tolerance.rs`).
+- Differences from the old parser: a line that is not UTF-8 is a protocol
+  error rather than decoded lossily; at most 512 tool calls per stream
+  (`max_stream_tool_calls`); a call's id and name come only on its first
+  fragment, and a fragment with no new text gives no `ToolCallDelta`;
+  several `data:` lines of one event are joined, as event streams define;
+  a line with leading spaces is not read (event streams define that too);
+  an `error` field that is `true` is no longer an error. An error without
+  a message names its code or type. A refusal is still not carried by
+  `ChatChunk`.
+
 ## 2026-12-09 · Launch tuning owned by the config; fetch arguments reserved (F8)
 
 Fixes #113.

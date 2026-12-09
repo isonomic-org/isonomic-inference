@@ -12,6 +12,8 @@ pub mod download;
 pub mod file_name;
 mod lock;
 pub mod manifest;
+pub mod model_files;
+mod model_set;
 pub mod options;
 mod part_file;
 mod transfer;
@@ -23,6 +25,8 @@ pub use download::{
 };
 pub use file_name::{file_name_problem, MAX_FILE_NAME_BYTES};
 pub use manifest::{Manifest, ManifestError, ModelEntry};
+pub use model_files::ModelFile;
+pub use model_set::ensure_model_files;
 pub use options::{
     DownloadOptions, FreeSpace, SystemFreeSpace, DEFAULT_PROGRESS_INTERVAL, DEFAULT_STALL_LIMIT,
 };

@@ -56,6 +56,11 @@ Types every other crate agrees on. No process, network or file-system code.
   every answer and its template ignores the switch that turns reasoning
   off. The local provider refuses a request with reasoning off for it (see
   provider), and a list can say so.
+- An entry may list several files (`files`: name, URL, SHA-256, size
+  each) for a model whose weights are split; the first is the entry's own
+  file and the one the server loads, the names follow the server's split
+  naming, and the sizes add up to the entry's size. All files are verified
+  before the model is present, and progress covers the set.
 - Download with streaming hash verification. Bytes go to a `.part` file of
   their own that is synced and renamed only after the hash of the whole
   file matches. A part file with wrong bytes or too many is removed. An
