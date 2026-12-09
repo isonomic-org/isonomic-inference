@@ -30,7 +30,11 @@ Fixes #121.
   is answered when that start ends. The state's reason is the new
   `StateReason::Unload`.
 - `unload` and `stop` drop pending extensions, so the next start gets the
-  plain idle timeout. Nothing changes on `ChatRequest`: the engine calls
+  plain idle timeout.
+- A failed start, and a worker that turns degraded, now publish the new
+  state and its reason before the waiting callers get their error, so a
+  caller that sees the error also sees why in `metrics()` (a race in the
+  metrics test showed the old reason once). Nothing changes on `ChatRequest`: the engine calls
   these on the supervisor.
 - Tests: `crates/worker/tests/keep_alive.rs` on `ManualClock` (an
   extension holds the worker past the idle timeout until it ends and a

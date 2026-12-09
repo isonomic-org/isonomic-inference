@@ -417,21 +417,23 @@ impl Actor {
         }
     }
 
+    /// The state is published before the callers are answered, so a caller
+    /// that sees the error also sees the state and its reason.
     fn fail_start(&mut self, err: WorkerError) {
-        self.fail_waiters(&err);
         let reason = match err {
             WorkerError::RamDenied(_) => StateReason::Gate,
             WorkerError::Stopped => StateReason::Stop,
             _ => StateReason::StartFailed,
         };
         self.go_idle(reason);
+        self.fail_waiters(&err);
     }
 
     fn degrade(&mut self, err: WorkerError, reason: StateReason) {
-        self.fail_waiters(&err);
         self.clear_schedule();
         self.phase = Phase::Degraded;
         self.publish(ServiceState::Degraded, reason);
+        self.fail_waiters(&err);
     }
 
     fn go_idle(&mut self, reason: StateReason) {
