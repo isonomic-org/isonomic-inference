@@ -72,6 +72,9 @@ criteria, Files in scope and Out of scope.
   directory, a size limit from the spec, one download per file in a
   process, and no `.part` left after a failure (#71 fixed).
 
+- Protocol defects #72 to #79 are fixed; their tests run by default
+  (`crates/protocol/tests/wire_tolerance*.rs`).
+
 - Status docs: `docs/status.md` holds the entries from 6 Dec on; older
   ones are in `docs/status-archive.md` (moved on 8 Dec to stay under the
   size limit). The ignored repros wait on the test clock only
