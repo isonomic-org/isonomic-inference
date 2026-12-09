@@ -372,6 +372,8 @@ fn a_fragment_with_neither_index_nor_id_is_refused() {
 
 #[test]
 fn a_bad_tool_call_index_is_a_protocol_error() {
+    // The last is over the limit on tool calls in a stream (512) before it
+    // is over the range of an index.
     for index in ["-1", "\"0\"", "4294967296"] {
         let line =
             format!(r#"data: {{"choices":[{{"delta":{{"tool_calls":[{{"index":{index}}}]}}}}]}}"#);
@@ -391,6 +393,85 @@ fn ignores_keepalives_and_rejects_bad_json() {
     assert_eq!(parse_sse_line(": keep-alive").unwrap(), SseEvent::Ignore);
     assert_eq!(parse_sse_line("event: message").unwrap(), SseEvent::Ignore);
     assert!(parse_sse_line("data: {not json").is_err());
+}
+
+#[test]
+fn a_bad_line_after_the_end_marker_is_not_read() {
+    let limits = Limits {
+        max_line_bytes: 128,
+        ..Limits::default()
+    };
+    let over = format!("data: {}\n", "x".repeat(200));
+    for after in [&b"\xff\xfe\n"[..], over.as_bytes()] {
+        let mut d = ChatStreamDecoder::new(limits);
+        let mut stream = format!("{}\n\ndata: [DONE]\n\n", content("a")).into_bytes();
+        stream.extend_from_slice(after);
+        assert_eq!(texts(d.push(&stream)), ["a"]);
+        assert!(d.finish().is_empty());
+    }
+}
+
+#[test]
+fn with_bare_cr_endings_the_events_before_a_refused_line_are_delivered() {
+    let limits = Limits {
+        max_line_bytes: 128,
+        ..Limits::default()
+    };
+    let mut d = ChatStreamDecoder::new(limits);
+    let stream = format!("{}\r\rdata: {}\r", content("ok"), "x".repeat(200));
+    let items = d.push(stream.as_bytes());
+    assert_eq!(items[0].as_ref().unwrap().delta, "ok");
+    assert!(matches!(&items[1], Err(GatewayError::Protocol(m)) if m.contains("stream line bytes")));
+}
+
+#[test]
+fn an_error_without_a_message_says_what_it_carries() {
+    match parse_sse_line(r#"data: {"error":{"code":500}}"#) {
+        Err(GatewayError::Protocol(m)) => assert!(m.ends_with(": code 500"), "{m}"),
+        other => panic!("expected an error, got {other:?}"),
+    }
+}
+
+fn indexes_of(item: Result<SseEvent, GatewayError>) -> Vec<u32> {
+    match item.unwrap() {
+        SseEvent::Chunk(c) => c.tool_calls.iter().map(|t| t.index).collect(),
+        other => panic!("expected chunk, got {other:?}"),
+    }
+}
+
+#[test]
+fn explicit_and_missing_indexes_mix_in_one_event() {
+    let mut d = ChatStreamDecoder::new(Limits::default());
+    let line = r#"data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"a","function":{"name":"f"}},{"id":"b","function":{"name":"g"}}]}},{"index":1,"delta":{"tool_calls":[{"id":"z","function":{"name":"h"}}]}}]}"#;
+    assert_eq!(indexes_of(parse_stream_line(line, &mut d)), [0, 1]);
+    // The call in the second choice took no place: the next new id gets 2.
+    let line =
+        r#"data: {"choices":[{"delta":{"tool_calls":[{"id":"c","function":{"name":"k"}}]}}]}"#;
+    assert_eq!(indexes_of(parse_stream_line(line, &mut d)), [2]);
+}
+
+#[test]
+fn an_id_first_sent_on_a_later_fragment_is_remembered() {
+    let mut d = ChatStreamDecoder::new(Limits::default());
+    for line in [
+        r#"data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"f"}}]}}]}"#,
+        r#"data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"late","function":{"arguments":"{"}}]}}]}"#,
+    ] {
+        parse_stream_line(line, &mut d).unwrap();
+    }
+    let line = r#"data: {"choices":[{"delta":{"tool_calls":[{"id":"late","function":{"arguments":"}"}}]}}]}"#;
+    assert_eq!(indexes_of(parse_stream_line(line, &mut d)), [0]);
+}
+
+#[test]
+fn remembered_ids_are_bounded() {
+    let mut indexer = ToolIndexer::default();
+    for n in 0..MAX_REMEMBERED_IDS as u32 + 10 {
+        assert_eq!(indexer.place(None, Some(&format!("id{n}"))).unwrap(), n);
+    }
+    assert_eq!(indexer.by_id.len(), MAX_REMEMBERED_IDS);
+    // A remembered id keeps its place.
+    assert_eq!(indexer.place(None, Some("id3")).unwrap(), 3);
 }
 
 impl ChatStreamDecoder {

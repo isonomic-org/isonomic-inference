@@ -12,8 +12,9 @@ deviation and deferral. The spec is the protocol section of
   the failure that way.
 - The chat decoder reads an event named `error` as an in-stream error: an
   error object (on its own or under `error`), a JSON string, or plain
-  text, each with its message. Other formats read the event's data as
-  before. No public API changed. Tests: `sse.rs` unit tests and
+  text, each with its message. The messages and responses formats now
+  also get an event for such a line (before, none) and read its data as
+  usual. No public API changed. Tests: `sse.rs` unit tests and
   `tests/wire_tolerance.rs`.
 
 ## Client trait and parse; the server direction behind a feature (#36)

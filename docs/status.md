@@ -15,7 +15,9 @@ Fixes #116.
   `ChatDecoder`) under the default `Limits`, and maps each event's deltas
   to one `ChatChunk` (`ChatStreamDecoder` in `crates/provider/src/sse.rs`).
   The provider's own line parser (`LineBuffer`, `parse_stream_line`) is
-  gone: one line and one event are held at a time, each under a limit.
+  gone: one line and one event are held at a time, each under a limit, and
+  at most 512 tool-call ids are remembered. Nothing after `[DONE]` is
+  read, so a bad line after it does not fail a complete reply.
 - A line over `max_line_bytes` (1 MiB) or an event over `max_event_bytes`
   (4 MiB) ends the stream with `GatewayError::Protocol`; the chunks before
   it are still delivered (`a_line_over_the_limit_is_a_protocol_error` in
@@ -31,14 +33,18 @@ Fixes #116.
   `error: <value>` (not a standard field) as an event named `error`, and
   the chat decoder reads an event named `error` as an error (an error
   object, wrapped or not, a JSON string or plain text). Remote chat
-  streams get the same. No public API changed
+  streams get the same; the messages and responses formats now also get
+  an event for such a line and read its data as usual. No public API changed
   (`crates/protocol/tests/wire_tolerance.rs`).
 - Differences from the old parser: a line that is not UTF-8 is a protocol
   error rather than decoded lossily; at most 512 tool calls per stream
   (`max_stream_tool_calls`); a call's id and name come only on its first
   fragment, and a fragment with no new text gives no `ToolCallDelta`;
-  several `data:` lines of one event are joined, as event streams define.
-  A refusal is still not carried by `ChatChunk`.
+  several `data:` lines of one event are joined, as event streams define;
+  a line with leading spaces is not read (event streams define that too);
+  an `error` field that is `true` is no longer an error. An error without
+  a message names its code or type. A refusal is still not carried by
+  `ChatChunk`.
 
 ## 2026-12-09 · Embeddings in batches, read as numbers (F10)
 

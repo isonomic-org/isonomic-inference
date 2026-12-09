@@ -38,9 +38,13 @@ impl ChatStreamDecoder {
     /// order, ending at the first error. Nothing after the end marker.
     pub(crate) fn push(&mut self, bytes: &[u8]) -> Vec<Result<ChatChunk, GatewayError>> {
         let mut out = Vec::new();
-        // A line at a time, so the events before a line the framing refuses
-        // are still delivered.
-        for piece in bytes.split_inclusive(|&b| b == b'\n') {
+        // A line at a time (at LF or CR), so the events before a line the
+        // framing refuses are still delivered, and nothing after the end
+        // marker is read.
+        for piece in bytes.split_inclusive(|&b| b == b'\n' || b == b'\r') {
+            if self.decoder.is_done() {
+                return out;
+            }
             let frames = match self.parser.push(piece) {
                 Ok(frames) => frames,
                 Err(error) => {
@@ -98,17 +102,34 @@ impl ChatStreamDecoder {
             }
             Err(error) => return Err(protocol(error)),
         };
-        let (is_chunk, finish_reason) = match &event {
-            Event::Chunk(chunk) => (
-                true,
-                chunk
-                    .choices
-                    .iter()
-                    .find(|c| c.index == 0)
-                    .and_then(|c| c.finish_reason.clone()),
-            ),
-            _ => (false, None),
-        };
+        let mut is_chunk = false;
+        let mut finish_reason = None;
+        let mut error_detail = None;
+        match &event {
+            Event::Chunk(chunk) => {
+                is_chunk = true;
+                if let Some(first) = chunk.choices.iter().find(|c| c.index == 0) {
+                    finish_reason = first.finish_reason.clone();
+                    // Learn every id a fragment with an index carries, so a
+                    // later fragment with only that id goes to the same call.
+                    for call in &first.delta.tool_calls {
+                        let id = call.id.as_deref().filter(|s| !s.is_empty());
+                        if let (Some(id), Ok(index)) = (id, u32::try_from(call.index)) {
+                            self.indexer.place(Some(index), Some(id))?;
+                        }
+                    }
+                }
+            }
+            // An error without a message: say what it does carry.
+            Event::Error(body) if body.message.is_empty() => {
+                error_detail = Some(match (&body.code, &body.kind) {
+                    (Some(code), _) => format!("code {code}"),
+                    (None, Some(kind)) => kind.clone(),
+                    (None, None) => "no message".to_string(),
+                });
+            }
+            _ => {}
+        }
         let mut chunk = ChatChunk {
             finish_reason,
             ..ChatChunk::default()
@@ -145,10 +166,9 @@ impl ChatStreamDecoder {
                     }
                 }
                 Delta::Error { error } => {
-                    let message = if error.message.is_empty() {
-                        error.raw_type.unwrap_or_else(|| "no message".to_string())
-                    } else {
-                        error.message
+                    let message = match error_detail {
+                        Some(detail) if error.message.is_empty() => detail,
+                        _ => error.message,
                     };
                     return Err(GatewayError::Protocol(format!(
                         "the server reported an error in the stream: {message}"
@@ -234,6 +254,10 @@ fn tool_index(index: usize) -> Result<u32, GatewayError> {
         .map_err(|_| GatewayError::Protocol(format!("tool call index {index} too large")))
 }
 
+/// The most tool-call ids one stream's `ToolIndexer` remembers: the
+/// protocol crate's default limit on tool calls in a stream.
+const MAX_REMEMBERED_IDS: usize = 512;
+
 /// Where the tool calls of one stream go. A fragment with an index goes
 /// there. A fragment without one but with an id goes where that id went
 /// before, or else to the next index not yet used, so a server that sends
@@ -263,7 +287,11 @@ impl ToolIndexer {
             }
         };
         if let Some(id) = id {
-            self.by_id.entry(id.to_string()).or_insert(index);
+            // Bounded like the calls themselves: past the limit a new id
+            // is placed but not remembered.
+            if self.by_id.len() < MAX_REMEMBERED_IDS || self.by_id.contains_key(id) {
+                self.by_id.entry(id.to_string()).or_insert(index);
+            }
         }
         self.next = self.next.max(u64::from(index) + 1);
         Ok(index)
