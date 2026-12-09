@@ -81,6 +81,7 @@ pub(crate) fn spawn(shared: Arc<Shared>) -> mpsc::UnboundedSender<Command> {
         start_error: None,
         deadline: None,
         attempt: 0,
+        healthy_since: None,
         steady_failures: 0,
         port_retries: 0,
         start_probe: None,
@@ -105,6 +106,8 @@ struct Actor {
     start_error: Option<WorkerError>,
     deadline: Option<Instant>,
     attempt: u32,
+    /// When the current launch became healthy.
+    healthy_since: Option<Instant>,
     /// Steady probe failures of the current launch.
     steady_failures: u32,
     /// Launches of the current start retried because their port was taken.
@@ -266,6 +269,7 @@ impl Actor {
             launch.reservation = None;
             let endpoint = launch.endpoint.clone();
             self.phase = Phase::Healthy;
+            self.healthy_since = Some(self.shared.clock.now());
             self.publish(ServiceState::Healthy);
             touch(&self.shared);
             if self.steady_sleep.is_none() {
