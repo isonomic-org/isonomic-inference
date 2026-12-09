@@ -202,7 +202,7 @@ are in the backlog files.
 | F7 | P1 | Memory gate is asked about the whole load, not the file | S | Shared contract |
 | F8 | P1 | Launch tuning owned by the config; network-fetch arguments reserved | M | — |
 | F9 | P1 | Faster readiness: start probe backs off from 100 ms | S | — |
-| F10 | P1 | Embeddings: batching, typed parsing, pooling and dimensions | M | — |
+| F10 | P1 | Embeddings: batching, typed parsing, pooling and dimensions | M | done (9 Dec): batches by count |
 | F11 | P1 | Server build check at launch | S | — |
 | F12 | P1 | Restart backoff resets after a stable period | S | — |
 | F13 | P1 | Downloads: resume, free-space check, cancel, single flight | L | — |
