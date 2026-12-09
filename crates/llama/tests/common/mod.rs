@@ -24,6 +24,9 @@ pub fn test_config(binary: PathBuf, model: PathBuf, port: u16) -> LlamaConfig {
     let mut config = LlamaConfig::new(binary, model);
     config.port = Some(port);
     config.idle_unload = None;
+    // The stand-ins do not serve; the fake server owns the port and answers
+    // for them, so there is no listening line to wait for.
+    config.wait_for_listening_line = false;
     config
 }
 

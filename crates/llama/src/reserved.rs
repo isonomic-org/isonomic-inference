@@ -95,3 +95,8 @@ pub const RESERVED_ARGS: &[&str] = &[
     "--media-allow-private-urls",
     "--pooling",
 ];
+
+/// Arguments that keep the server from logging, refused while a start waits
+/// for its listening line (`LlamaConfig::wait_for_listening_line`): with
+/// them, every start would run into its timeout.
+pub const LOG_SILENCING_ARGS: &[&str] = &["--log-disable", "-lv", "--verbosity", "--log-verbosity"];

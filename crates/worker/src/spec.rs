@@ -84,6 +84,9 @@ pub enum SecretMode {
 
 type ArgsFn = dyn Fn(SocketAddr) -> Vec<OsString> + Send + Sync;
 
+/// Whether a log line of the worker says it listens on the given address.
+pub type ReadyLine = Arc<dyn Fn(&str, SocketAddr) -> bool + Send + Sync>;
+
 /// Everything the supervisor needs to run one kind of worker. All timings
 /// are injectable so the state machine is testable; [`WorkerSpec::new`] sets
 /// the production values.
@@ -112,6 +115,11 @@ pub struct WorkerSpec {
     /// A check of the binary before every start and restart asks the
     /// memory gate, such as its build. `None`: no check.
     pub preflight: Option<Preflight>,
+    /// When set, a start probe's healthy answer counts only once the worker
+    /// has logged a line this accepts for its address: whatever answers on
+    /// the port before that may be another process. A probe that sends the
+    /// secret (`HttpProbe::get_with_secret`) still sends it before the line.
+    pub ready_line: Option<ReadyLine>,
     /// Environment for the worker. Every name must be on `env_allow_list`.
     /// Nothing is inherited from this process.
     pub env: Vec<(String, String)>,
@@ -157,6 +165,7 @@ impl WorkerSpec {
             probe: Arc::new(probe),
             secret: SecretMode::Disabled,
             preflight: None,
+            ready_line: None,
             env: Vec::new(),
             env_allow_list: Vec::new(),
             port: None,
@@ -230,6 +239,7 @@ impl fmt::Debug for WorkerSpec {
             .field("extra_args", &self.extra_args)
             .field("secret", &self.secret)
             .field("preflight", &self.preflight.is_some())
+            .field("ready_line", &self.ready_line.is_some())
             .field("port", &self.port)
             .field("idle_unload", &self.idle_unload)
             .finish_non_exhaustive()

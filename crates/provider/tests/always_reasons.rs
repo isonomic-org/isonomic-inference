@@ -31,6 +31,8 @@ async fn server() -> FakeModelServer {
 fn provider(dir: &tempfile::TempDir, server: &FakeModelServer) -> LocalLlama {
     let bin = write_script(dir.path(), "stand-in", SLEEPER);
     let mut config = LlamaConfig::new(bin, write_model(dir.path()));
+    // The fake server answers for the stand-in, which logs nothing.
+    config.wait_for_listening_line = false;
     config.port = Some(server.port());
     config.idle_unload = None;
     config.steady_probe_interval = NEVER;

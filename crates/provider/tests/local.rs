@@ -44,6 +44,8 @@ impl Rig {
     fn config(&self) -> LlamaConfig {
         let bin = write_script(self.dir.path(), "stand-in", SLEEPER);
         let mut config = LlamaConfig::new(bin, write_model(self.dir.path()));
+        // The fake server answers for the stand-in, which logs nothing.
+        config.wait_for_listening_line = false;
         config.port = Some(self.server.port());
         config.idle_unload = None;
         config.steady_probe_interval = NEVER;

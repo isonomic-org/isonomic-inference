@@ -6,6 +6,28 @@ The spec is [spec.md](spec.md). Older entries of 9 December 2026 are in
 [status-archive-2.md](status-archive-2.md), and earlier ones in
 [status-archive.md](status-archive.md).
 
+## 2026-12-09 · A start counts only after the server says it listens
+
+- A healthy answer during a start counts only once the worker has logged
+  that it listens on its own address; until then the probe is asked
+  again, and the start still ends at its timeout.
+- `WorkerSpec::ready_line` holds that check for any worker; the log pump
+  marks the launch as ready when a line passes it. For the model server,
+  `LlamaConfig::wait_for_listening_line` (on by default) accepts a line
+  containing `listening on http://<address>`, the form the tested build
+  logs, and not a longer port with the same leading digits. While it is
+  on, `extra_args` may not silence the log (`--log-disable`, `-lv`,
+  `--verbosity`, `--log-verbosity`). Tests whose stand-ins answer through
+  the fake server turn it off. The unit tests of the configuration moved
+  to `crates/llama/src/config_tests.rs`.
+- Tests: `crates/llama/tests/listening.rs` (an answer before the line is
+  not a start; a server that never says it listens times out; the default,
+  the line it accepts, and the refused arguments). The first fails without
+  the change; 200 runs under full load passed.
+- A server build that logs its address in another form would never be
+  taken as started: the opt-in build check (`minimum_build`) and
+  `TESTED_BUILD` say which build this was checked against.
+
 ## 2026-12-09 · The memory gate is asked about every file of a split model
 
 - `WorkerSpec::model_parts` and `LlamaConfig::model_parts` list the other

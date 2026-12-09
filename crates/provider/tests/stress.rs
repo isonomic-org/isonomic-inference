@@ -33,6 +33,8 @@ fn hello() -> ChatRequest {
 fn config(dir: &std::path::Path, port: u16) -> LlamaConfig {
     let bin = write_script(dir, "stand-in", COUNTING_STANDIN);
     let mut config = LlamaConfig::new(bin, write_model(dir));
+    // The fake server answers for the stand-in, which logs nothing.
+    config.wait_for_listening_line = false;
     config.port = Some(port);
     config.idle_unload = None;
     config.steady_probe_interval = NEVER;
