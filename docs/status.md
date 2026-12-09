@@ -58,6 +58,32 @@ Fixes #130.
   `download_failures.rs` (a cut-off and a dropped download are resumed;
   without the lock nothing is left), and unit tests in `part_file.rs` and
   `options.rs`.
+## 2026-12-09 · Error lines in every format; errors without a message
+
+Fixes #124.
+
+- An `error: ...` line now ends a messages or responses stream with
+  `Delta::Error` carrying the server's message, as in chat: for
+  `{"error": {...}}`, the error object itself, and plain text. The
+  messages format's own `event: error` is read as before.
+- An `error:` line keeps the event name `error` even if an `event:` line
+  follows it in the same event.
+- An error whose message is empty (`{"code":500}`, `42`, `{"error":null}`)
+  carries the text the server sent instead.
+- Tests: `crates/protocol/tests/error_lines.rs`; four of its five tests
+  fail without the change.
+
+## 2026-12-09 · A crash line says how the worker ended
+
+Fixes #128.
+
+- The log line of an unexpected exit carries the process's exit status
+  again, as before the lifecycle rewrite: `<name> exited unexpectedly
+  (exit status: 1)`, or `(signal: 9 (SIGKILL))`. When the status cannot be
+  read, the line ends after `unexpectedly`.
+- Tests: the breaker test in `crates/llama/tests/lifecycle.rs` and the
+  gate test in `crates/worker/tests/gate.rs` check the exact form; both
+  fail without the change.
 
 ## 2026-12-09 · One download per file across processes
 
@@ -266,46 +292,3 @@ Fixes #110.
 - `docs/spec.md` now says precisely when the start timeout ends a start:
   it is checked after each failed start probe, so the first probe at or
   past 120 s ends it.
-
-## 2026-12-09 · Embeddings in batches, read as numbers (F10)
-
-Fixes #87.
-
-- `LocalLlama::embeddings` sends its inputs in requests of at most
-  `DEFAULT_EMBEDDING_BATCH` (32), or the count given to
-  `with_embedding_batch` (at least one), one after another, and returns
-  the vectors as one list in input order (`crates/provider/src/local/embed.rs`).
-  The activity guard is held for the whole call, so the worker is not
-  unloaded between batches, and each batch restarts the idle timer.
-- Each reply is read straight into `f32` vectors, placed by the item's
-  `index` (in order when it has none). A value that is not a number, out of
-  `f32` range, a missing or empty vector, a reply with the wrong number of
-  vectors, and vectors of different lengths (within a batch or across
-  batches) are a `GatewayError::Protocol`. Before, a non-number became
-  `0.0` and the reply was held as a JSON tree.
-- A batch the server refuses (status 413, or 400 or 500 with a reason
-  about size, such as the server's "input is too large to process") is sent
-  again one input at a time. The first input it refuses is named by its
-  index in the request, with the server's reason, as
-  `GatewayError::Unavailable`; if it accepts each one alone, their vectors
-  are the batch's. A typed variant for a refused input needs a
-  `GatewayError` change, which is a shared contract (F6). Any other 400 or
-  500 and every other failure keep their HTTP error.
-- Each batch asks the supervisor for the running endpoint, so batches after
-  a restart between two of them go to the new launch; a batch in flight
-  when the worker dies fails the call. A stop between two batches does not
-  end the call: the next batch starts the worker again.
-- An empty input list returns no vectors without starting the server.
-- `LlamaConfig::pooling` (`Pooling::Mean`, `Cls`, `Last`; unset keeps the
-  model's own) adds `--pooling` to embedding launches; `--pooling` is now
-  reserved in `extra_args`. `cargo xtask smoke` sets mean pooling through
-  it when it reuses the chat model for embeddings.
-- The fake server answers one vector per input (`fake_embedding`), last
-  input first with each index, refuses an input over
-  `FAKE_EMBED_INPUT_LIMIT` bytes, and can hold every embeddings request
-  after the next one. Tests: `crates/provider/tests/embeddings.rs`, unit tests in
-  `embed.rs` and `crates/llama/src/config.rs`; the repro
-  `a_malformed_embedding_is_an_error` in `tests/stress.rs` now runs. The
-  test of the worker staying loaded passed 100 runs with all cores busy.
-- Not done: splitting batches by estimated tokens against the context
-  window; the count is the only limit.
