@@ -65,8 +65,11 @@ Types every other crate agrees on. No process, network or file-system code.
   a regular file at that path is left alone and reported.
 - A download may not be longer than the size the spec expects, and never
   longer than a fixed upper limit; reading stops as soon as it is.
-- Within a process, one call at a time works on a given model file; the
-  others wait and then reuse the verified file.
+- One call at a time works on a given model file, within a process and
+  across processes that share the models directory (an advisory lock on
+  `<file>.lock`, which stays next to the model); the others wait and then
+  reuse the verified file. Part files of that model left by a download
+  that was killed are removed while the lock is held.
 - Progress events: started, received, verifying, cached, done.
 
 ### worker

@@ -5,6 +5,29 @@ The spec is [spec.md](spec.md). Entries from 6 December 2026 up to the
 P0 lifecycle fixes are in [status-archive-2.md](status-archive-2.md);
 older ones are in [status-archive.md](status-archive.md).
 
+## 2026-12-09 · One download per file across processes
+
+- `lock_file` (`crates/library/src/lock.rs`) now also takes an advisory
+  lock from the operating system on `<file>.lock` next to the model
+  (`std::fs::File::lock`, on a blocking thread, after the lock within the
+  process), and holds it while the file is checked, fetched and renamed
+  into place. Two processes that share a models directory now download a
+  file once: the later one waits, then finds the verified file. The
+  operating system lets go of the lock when its holder exits, even when it
+  is killed.
+- While the lock is held, part files of that model
+  (`<file>.<pid>-<n>.part`) are left over from a download that was killed,
+  and are removed (`remove_stale_parts` in `part_file.rs`).
+- The lock file stays next to the model: removing it while another process
+  waits on it would let two holders in.
+- The workspace's minimum Rust version is now 1.89 (for `File::lock`).
+- Tests: `crates/library/tests/download_processes.rs` (another opener of
+  the lock file stands in for another process, since the lock belongs to an
+  open file) and unit tests in `lock.rs` and `part_file.rs`. The lock test
+  fails without the change.
+- Still open from the earlier entry: the lock key is not case-folded on
+  case-insensitive file systems; on Windows an open part file may stay.
+
 ## 2026-12-09 · Catalogue: entries that cannot answer left out; always-reasoning models
 
 Fixes #56 and #58; part of #59.
@@ -154,10 +177,8 @@ Fixes #57.
 - Tests: `crates/library/tests/download.rs` (the former unit tests),
   `download_limits.rs`, `download_concurrent.rs`, `download_failures.rs`,
   all against local servers on loopback.
-- Deferred: the per-file lock is per process. Two processes sharing one
-  models directory still never return a partial file, but may both
-  download. A part file left by a process that was killed is not swept.
-  On Windows, a part file that is still open when a download is dropped
+- Deferred: the per-file lock is per process (done across processes on
+  9 Dec, entry above). On Windows, a part file that is still open when a download is dropped
   cannot be removed at once and may stay; the CI runs Linux and macOS.
   The lock key is not case-folded on case-insensitive file systems.
   Of F13 (`architecture-backlog-2.md`), one download per file and the sync

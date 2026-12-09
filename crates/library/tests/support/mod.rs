@@ -52,6 +52,8 @@ pub fn names_in(dir: &Path) -> Vec<String> {
     let mut names: Vec<_> = std::fs::read_dir(dir)
         .unwrap()
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        // The lock file of a model stays next to it by design.
+        .filter(|name| !name.ends_with(".lock"))
         .collect();
     names.sort();
     names
