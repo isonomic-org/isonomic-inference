@@ -18,8 +18,9 @@ Fixes #120.
   activity, and the last time to first chunk (`crates/worker/src/metrics.rs`).
 - Reasons: created, lazy start, ready, crash, hung (killed after two
   failed steady probes), idle, stop (also every caller giving up on a
-  start), gate, start failed (also a restart that timed out), breaker. `subscribe_changes()` streams each
-  state with its reason; `subscribe()` is unchanged.
+  start), gate, start failed (also a restart that timed out), breaker.
+  `subscribe_changes()` streams each state with its reason; `subscribe()`
+  is unchanged.
 - Every log line, the worker's and the supervisor's own, is cut at
   `MAX_LOG_LINE` (4096 bytes) at a character boundary. Before, only the
   worker's output was cut, and its `[stderr] ` prefix came on top.
