@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 use serde_json::{json, Value};
 
 use super::emit::parse_signature;
+use super::part::{Part, OUTPUT_TEXT, REFUSAL};
 use super::reply::{annotation, error_type, incomplete_reason, item_id, wire_usage, INTERRUPTED};
 use crate::conversation::{StopReason, Usage};
 use crate::decode::Delta;
@@ -20,7 +21,7 @@ use crate::encode::{frame, EncodeOptions, Encoder};
 
 struct Message {
     index: usize,
-    parts: Vec<Value>,
+    parts: Vec<Part>,
 }
 
 struct Reasoning {
@@ -107,18 +108,19 @@ impl ResponsesEncoder {
     fn close_part(&mut self, out: &mut String) {
         let Some(message) = &self.message else { return };
         let (index, content_index) = (message.index, message.parts.len().saturating_sub(1));
-        let Some(part) = message.parts.last().cloned() else {
+        let Some(part) = message.parts.last() else {
             return;
         };
+        let (kind, text, part) = (part.kind(), json!(part.text()), part.to_value());
         let item = item_id("msg", index);
         let base =
             json!({ "item_id": item, "output_index": index, "content_index": content_index });
         let mut done = base.clone();
-        if part["type"] == "refusal" {
-            done["refusal"] = part["refusal"].clone();
+        if kind == REFUSAL {
+            done["refusal"] = text;
             self.ev(out, "response.refusal.done", done);
         } else {
-            done["text"] = part["text"].clone();
+            done["text"] = text;
             self.ev(out, "response.output_text.done", done);
         }
         let mut part_done = base;
@@ -129,8 +131,9 @@ impl ResponsesEncoder {
     fn close_message(&mut self, out: &mut String) {
         self.close_part(out);
         if let Some(message) = self.message.take() {
+            let content: Vec<Value> = message.parts.iter().map(Part::to_value).collect();
             let item = json!({ "type": "message", "id": item_id("msg", message.index),
-                "status": "completed", "role": "assistant", "content": message.parts });
+                "status": "completed", "role": "assistant", "content": content });
             self.output.insert(message.index, item.clone());
             self.ev(
                 out,
@@ -206,22 +209,19 @@ impl ResponsesEncoder {
             .message
             .as_ref()
             .and_then(|m| m.parts.last())
-            .is_some_and(|p| p["type"] == kind);
+            .is_some_and(|p| p.kind() == kind);
         if !same {
             self.close_part(out);
-            let part = if kind == "refusal" {
-                json!({ "type": "refusal", "refusal": "" })
-            } else {
-                json!({ "type": "output_text", "text": "", "annotations": [] })
-            };
+            let part = Part::new(kind);
+            let added = part.to_value();
             let message = self.message.as_mut().expect("opened above");
-            message.parts.push(part.clone());
+            message.parts.push(part);
             let (index, content_index) = (message.index, message.parts.len() - 1);
             self.ev(
                 out,
                 "response.content_part.added",
                 json!({ "item_id": item_id("msg", index),
-                "output_index": index, "content_index": content_index, "part": part }),
+                "output_index": index, "content_index": content_index, "part": added }),
             );
         }
         let message = self.message.as_ref().expect("opened above");
@@ -266,16 +266,12 @@ impl Encoder for ResponsesEncoder {
         match delta {
             Delta::Start { .. } | Delta::Notice { .. } | Delta::ReasoningRedacted { .. } => {}
             Delta::Text { text } => {
-                let (index, content_index) = self.part(&mut out, "output_text");
-                let part = self
-                    .message
+                let (index, content_index) = self.part(&mut out, OUTPUT_TEXT);
+                self.message
                     .as_mut()
                     .and_then(|m| m.parts.last_mut())
-                    .expect("open");
-                part["text"] = json!(format!(
-                    "{}{text}",
-                    part["text"].as_str().unwrap_or_default()
-                ));
+                    .expect("open")
+                    .push(text);
                 self.ev(
                     &mut out,
                     "response.output_text.delta",
@@ -284,16 +280,12 @@ impl Encoder for ResponsesEncoder {
                 );
             }
             Delta::Refusal { text } => {
-                let (index, content_index) = self.part(&mut out, "refusal");
-                let part = self
-                    .message
+                let (index, content_index) = self.part(&mut out, REFUSAL);
+                self.message
                     .as_mut()
                     .and_then(|m| m.parts.last_mut())
-                    .expect("open");
-                part["refusal"] = json!(format!(
-                    "{}{text}",
-                    part["refusal"].as_str().unwrap_or_default()
-                ));
+                    .expect("open")
+                    .push(text);
                 self.ev(
                     &mut out,
                     "response.refusal.delta",
@@ -302,16 +294,19 @@ impl Encoder for ResponsesEncoder {
                 );
             }
             Delta::Citation { citation } => {
-                let (index, content_index) = self.part(&mut out, "output_text");
+                let (index, content_index) = self.part(&mut out, OUTPUT_TEXT);
                 let annotation = annotation(citation);
                 let part = self
                     .message
                     .as_mut()
                     .and_then(|m| m.parts.last_mut())
                     .expect("open");
-                let list = part["annotations"]
-                    .as_array_mut()
-                    .expect("text parts have annotations");
+                let Part::Text {
+                    annotations: list, ..
+                } = part
+                else {
+                    unreachable!("opened as a text part above")
+                };
                 list.push(annotation.clone());
                 let annotation_index = list.len() - 1;
                 self.ev(

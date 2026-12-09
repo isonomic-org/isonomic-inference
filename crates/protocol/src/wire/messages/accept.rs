@@ -254,7 +254,7 @@ fn hub_block(
             signature,
         } => out.push(Block::Reasoning {
             text: thinking,
-            signature: Some(signature),
+            signature: signature.filter(|s| !s.is_empty()),
             redacted: None,
         }),
         ContentBlock::RedactedThinking { data } => out.push(Block::Reasoning {

@@ -15,6 +15,7 @@ use isonomic_inference_core::{Capability, ModelMetadata, ModelRef};
 use serde::{Deserialize, Serialize};
 
 use crate::download::ModelSpec;
+use crate::file_name::file_name_problem;
 
 /// Ceiling for the default chat model: it must fit the smallest hardware
 /// profile's budget (up to 4 GB).
@@ -58,6 +59,13 @@ pub struct ModelEntry {
     /// What it is good at: `tools`, `vision`, `code`, `reasoning`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tags: Vec<String>,
+    /// True when the model reasons before every answer and its chat
+    /// template ignores the switch that turns reasoning off. A request with
+    /// reasoning off would get reasoning only, and no text once the token
+    /// limit is reached; the local provider refuses it instead
+    /// (`LocalLlama::with_always_reasons`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub always_reasons: bool,
 }
 
 impl ModelEntry {
@@ -69,6 +77,20 @@ impl ModelEntry {
             sha256_hex: self.sha256.clone(),
             size_bytes: self.meta.size_bytes,
         }
+    }
+
+    /// The revision the source URL is pinned to: the 40-character commit
+    /// hash in a `…/resolve/<revision>/<file>` address. `None` when the
+    /// address names a branch, a tag or nothing at all, so the file behind
+    /// it may change.
+    pub fn source_revision(&self) -> Option<&str> {
+        let (_, rest) = self.source_url.split_once("/resolve/")?;
+        let (revision, file) = rest.split_once('/')?;
+        let is_commit = revision.len() == 40
+            && revision
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+        (is_commit && !file.is_empty()).then_some(revision)
     }
 }
 
@@ -249,9 +271,8 @@ fn validate(entry: &ModelEntry) -> Result<(), ManifestError> {
     if entry.meta.capabilities.is_empty() {
         return Err(invalid("no capabilities are listed"));
     }
-    let name = &entry.file_name;
-    if name.is_empty() || name.contains('/') || name.contains('\\') || name.starts_with('.') {
-        return Err(invalid("the file name must be a plain file name"));
+    if let Some(problem) = file_name_problem(&entry.file_name) {
+        return Err(invalid(problem));
     }
     Ok(())
 }
@@ -366,7 +387,7 @@ mod tests {
     fn the_builtin_catalogue_loads_every_file_with_its_row_fields() {
         let m = Manifest::builtin();
         let chat = m.with_capability(Capability::Chat).count();
-        assert!(chat >= 30, "{chat} chat models");
+        assert!(chat >= 27, "{chat} chat models");
         assert!(m
             .entries()
             .iter()

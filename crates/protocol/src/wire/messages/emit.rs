@@ -162,6 +162,13 @@ pub(super) fn emit(
     Ok(Emitted { request, diags })
 }
 
+/// A citation in this format's own shape: one of its location types.
+pub(super) fn is_location(raw: &Value) -> bool {
+    raw["type"]
+        .as_str()
+        .is_some_and(|t| t.ends_with("_location"))
+}
+
 fn emit_block(
     block: &Block,
     role: Role,
@@ -176,7 +183,8 @@ fn emit_block(
             citations: Vec::new(),
         },
         Block::Citation(citation) => {
-            match (out.last_mut(), &citation.raw) {
+            let native = citation.raw.as_ref().filter(|raw| is_location(raw));
+            match (out.last_mut(), native) {
                 (Some(ContentBlock::Text { citations, .. }), Some(raw)) => {
                     citations.push(raw.clone());
                 }
@@ -201,7 +209,7 @@ fn emit_block(
                 (Some(data), _) => ContentBlock::RedactedThinking { data: data.clone() },
                 (None, Some(signature)) => ContentBlock::Thinking {
                     thinking: text.clone(),
-                    signature: signature.clone(),
+                    signature: Some(signature.clone()),
                 },
                 (None, None) => {
                     diags.push(Diag::new(

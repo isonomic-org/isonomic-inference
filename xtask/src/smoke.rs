@@ -39,8 +39,8 @@ pub fn run(argv: &[String]) -> Result<(), String> {
         server: PathBuf::from(args.require("server")?),
         model: PathBuf::from(args.require("model")?),
         embedding_model: args.get("embedding-model").map(PathBuf::from),
-        max_tokens: args.number("max-tokens", 64)? as u32,
-        start_timeout: Duration::from_secs(args.number("start-timeout", 300)?),
+        max_tokens: args.positive("max-tokens", 64, u32::MAX.into())? as u32,
+        start_timeout: Duration::from_secs(args.positive("start-timeout", 300, 86_400)?),
     };
     for path in [
         Some(&options.server),
@@ -55,7 +55,9 @@ pub fn run(argv: &[String]) -> Result<(), String> {
         }
     }
     let (report, passed) = crate::block_on(smoke(&options));
-    print!("{report}");
+    // A reader that stops early does not change the outcome: the exit
+    // status still says whether the smoke test passed.
+    let _ = crate::out(format_args!("{report}"));
     if passed {
         Ok(())
     } else {

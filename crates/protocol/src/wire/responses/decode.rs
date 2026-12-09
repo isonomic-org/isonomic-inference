@@ -16,7 +16,27 @@ use crate::limits::Limits;
 use crate::parse::Reply;
 use crate::sse::SseFrame;
 
+/// The `[DONE]` marker some servers send after the closing event.
+const DONE: &str = "[DONE]";
+
+/// Closing frames that may follow the end and are ignored there, like the
+/// `[DONE]` marker. An `error` after the end is refused, as in the other
+/// formats; a `response.failed` after an `error` repeats it.
+const CLOSING: [&str; 5] = [
+    DONE,
+    "response.completed",
+    "response.incomplete",
+    "response.failed",
+    "response.cancelled",
+];
+
 pub(super) fn parse_event(frame: &SseFrame, limits: &Limits) -> Result<Event, ProtocolError> {
+    if frame.data.trim() == DONE {
+        return Ok(Event {
+            kind: DONE.to_string(),
+            data: Value::Null,
+        });
+    }
     limits.check_text_depth(&frame.data)?;
     let data: Value = serde_json::from_str(&frame.data)?;
     let kind = data["type"]
@@ -81,7 +101,10 @@ impl Decoder for ResponsesDecoder {
     fn decode(&mut self, event: Event) -> Result<Vec<Delta>, ProtocolError> {
         let data = &event.data;
         if self.done {
-            return Err(ProtocolError::AfterEnd);
+            return match CLOSING.contains(&event.kind.as_str()) {
+                true => Ok(Vec::new()),
+                false => Err(ProtocolError::AfterEnd),
+            };
         }
         Ok(match event.kind.as_str() {
             "response.created" => vec![Delta::Start {
@@ -100,7 +123,14 @@ impl Decoder for ResponsesDecoder {
                     });
                 }
                 let index = self.tools.len();
-                let output = data["output_index"].as_u64().unwrap_or(u64::MAX) as usize;
+                let output = data["output_index"].as_u64().ok_or_else(|| {
+                    ProtocolError::Invalid("a function call without an output index".into())
+                })? as usize;
+                if self.tools.contains_key(&output) {
+                    return Err(ProtocolError::Invalid(format!(
+                        "output {output} added twice"
+                    )));
+                }
                 self.tools.insert(output, index);
                 let mut out = vec![Delta::ToolCallStart {
                     index,
@@ -146,7 +176,12 @@ impl Decoder for ResponsesDecoder {
             "response.output_text.annotation.added" => vec![Delta::Citation {
                 citation: citation_of(&data["annotation"]),
             }],
-            "response.completed" | "response.incomplete" => self.finished(&data["response"]),
+            "response.completed" | "response.incomplete" | "response.cancelled" => {
+                self.finished(&data["response"])
+            }
+            // Before the end the marker carries nothing; the closing event
+            // is still required.
+            DONE => Vec::new(),
             "response.failed" => {
                 self.done = true;
                 let error = &data["response"]["error"];
@@ -210,7 +245,9 @@ fn hub_usage(u: WireUsage) -> Usage {
     }
 }
 
-/// Why a reply stopped, from its status and what it held.
+/// Why a reply stopped, from its status and what it held. Only a
+/// completed reply (or one with no status) is a normal end; `failed`,
+/// `cancelled` and any other status keep their name.
 fn stop_of(response: &Value, called: bool, refused: bool) -> StopReason {
     match response["status"].as_str() {
         Some("incomplete") => match response["incomplete_details"]["reason"].as_str() {
@@ -218,9 +255,10 @@ fn stop_of(response: &Value, called: bool, refused: bool) -> StopReason {
             Some("content_filter") => StopReason::ContentFilter,
             other => StopReason::Other(other.unwrap_or("incomplete").to_string()),
         },
-        _ if refused => StopReason::Refusal,
-        _ if called => StopReason::ToolUse,
-        _ => StopReason::EndTurn,
+        None | Some("completed") if refused => StopReason::Refusal,
+        None | Some("completed") if called => StopReason::ToolUse,
+        None | Some("completed") => StopReason::EndTurn,
+        Some(other) => StopReason::Other(other.to_string()),
     }
 }
 
@@ -302,6 +340,15 @@ pub(super) fn decode_response(resp: Response) -> Result<Reply, ProtocolError> {
                 "output item kept out",
             )),
         }
+    }
+    if let Some(error) = resp.error.as_ref().filter(|e| !e.is_null()) {
+        let error = hub_error(&error_body(error), None);
+        let code = error.raw_type.as_deref().unwrap_or("error");
+        diags.push(Diag::new(
+            DiagKind::Unrecognized,
+            "error",
+            format!("the reply reports an error: {code}: {}", error.message),
+        ));
     }
     let value = serde_json::to_value(&resp)?;
     Ok(Reply {

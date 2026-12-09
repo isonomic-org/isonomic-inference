@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 
 use serde_json::{json, Value};
 
+use super::emit::is_location;
 use super::types::{ErrorBody, Response, WireUsage};
 use crate::conversation::{Block, Citation, StopReason, Usage};
 use crate::decode::Delta;
@@ -289,11 +290,7 @@ fn wire_usage(u: &Usage) -> WireUsage {
 /// A citation in this format's shape: its own raw form when it came from
 /// this format, otherwise a web-result location built from the hub fields.
 fn wire_citation(c: &Citation) -> Value {
-    let native = c.raw.as_ref().filter(|raw| {
-        raw["type"]
-            .as_str()
-            .is_some_and(|t| t.ends_with("_location"))
-    });
+    let native = c.raw.as_ref().filter(|raw| is_location(raw));
     match native {
         Some(raw) => raw.clone(),
         None => json!({
