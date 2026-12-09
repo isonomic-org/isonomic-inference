@@ -64,6 +64,10 @@ criteria, Files in scope and Out of scope.
   (#84), F2 (#85), F3 (#86) and F10 (#87), label `enhancement`; the
   others are opened one per feature as they come up.
 
+- Protocol: usage totals are capped instead of wrapping, and the responses
+  stream encoder runs in linear time (`tests/usage_totals.rs`,
+  `tests/stream_cost.rs`).
+
 - Model download (8 Dec): one plain file name inside the models
   directory, a size limit from the spec, one download per file in a
   process, and no `.part` left after a failure (#71 fixed).

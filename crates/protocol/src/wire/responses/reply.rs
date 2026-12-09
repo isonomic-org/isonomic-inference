@@ -46,8 +46,10 @@ pub(super) fn wire_usage(u: &Usage) -> WireUsage {
         output_tokens_details: u.reasoning_tokens.map(|n| OutputDetails {
             reasoning_tokens: Some(n),
         }),
+        // The counts come from the wire; a total that does not fit is
+        // capped rather than wrapped.
         total_tokens: match (u.input_tokens, u.output_tokens) {
-            (Some(i), Some(o)) => Some(i + o),
+            (Some(i), Some(o)) => Some(i.saturating_add(o)),
             _ => None,
         },
     }
