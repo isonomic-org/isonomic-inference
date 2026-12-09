@@ -6,6 +6,21 @@ The spec is [spec.md](spec.md). Older entries of 9 December 2026 are in
 [status-archive-2.md](status-archive-2.md), and earlier ones in
 [status-archive.md](status-archive.md).
 
+## 2026-12-09 · Error lines in every format; errors without a message
+
+Fixes #124.
+
+- An `error: ...` line now ends a messages or responses stream with
+  `Delta::Error` carrying the server's message, as in chat: for
+  `{"error": {...}}`, the error object itself, and plain text. The
+  messages format's own `event: error` is read as before.
+- An `error:` line keeps the event name `error` even if an `event:` line
+  follows it in the same event.
+- An error whose message is empty (`{"code":500}`, `42`, `{"error":null}`)
+  carries the text the server sent instead.
+- Tests: `crates/protocol/tests/error_lines.rs`; four of its five tests
+  fail without the change.
+
 ## 2026-12-09 · A crash line says how the worker ended
 
 Fixes #128.
@@ -288,36 +303,3 @@ Fixes #109.
   300 ms is reported healthy at 300 ms; the waits double to 5 s and a start
   that never becomes healthy fails with the timeout) on `ManualClock`. The
   first fails without the change.
-
-## 2026-12-09 · A start whose port was taken goes on on a new port (F22)
-
-Fixes #104.
-
-- The supervisor picks a free loopback port, releases it, and hands it to
-  the worker, so another process can take it in between. A launch that
-  exits while starting is now checked: if something still accepts a
-  connection on its port once the worker is reaped, another process listens
-  there, and the start is launched again on a new port
-  (`retry_on_taken_port` in `crates/worker/src/actor/upkeep.rs`,
-  `port_taken` in `process.rs`). Binding the port would not tell: on Linux
-  the worker's own closed probe connections can keep a bind refused for a
-  minute after it exits.
-- At most `MAX_PORT_RETRIES` (3) such relaunches per start; then the start
-  fails as before (`StartFailed`, or a crash for a restart). They are not
-  counted as crashes or restarts, and the memory admitted for the start
-  stays held for the new launch. Each relaunch gets its own start
-  timeout. A timed-out start, and a configuration with a fixed port
-  (`port: Some`), are not retried. Giving up is logged.
-- A launch that ends now gives its memory back before the stop or the
-  failure is answered, so a caller that sees the stop also sees the
-  memory free (a race the gate test showed under load).
-- Tests: `crates/worker/tests/port.rs`. A stand-in records its address;
-  the test takes that port and lets the launch exit, then checks that the
-  next launch gets a new port, that a start gives up after three, and that
-  a crash restart whose port was taken counts one restart. The first two
-  fail without the change; 100 runs in a row passed with all cores busy.
-  A unit test in `process.rs` shows that a port whose listener closed its
-  last connection first does not count as taken.
-- Still not covered: a process that takes the port and answers while the
-  worker is alive and has not yet failed to bind. Passing the listening
-  socket to the worker would close that, and stays out of scope.
