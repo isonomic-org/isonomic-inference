@@ -3,6 +3,72 @@
 Entries moved out of [status.md](status.md) to keep it small, newest first.
 Older ones are in [status-archive.md](status-archive.md).
 
+## 2026-12-08 · xtask: quiet on a closed pipe, start timeout of at least 1 s
+
+Fixes #80.
+
+- `cargo xtask` writes to stdout through `say!` and `note!`. For a listing
+  or the usage, a closed stdout (for example `cargo xtask models | head -1`)
+  ends the task with success instead of a panic. Progress lines of `fetch`
+  and the smoke report are dropped on a closed stdout and the task goes
+  on, so its exit status still says whether it worked.
+- `--start-timeout` must be from 1 to 86400 seconds and `--max-tokens`
+  from 1 to the largest 32-bit value; anything else is refused before the
+  smoke test starts.
+- `WorkerError::Degraded` and `WorkerError::StartFailed` now point at "the
+  worker's last log lines" instead of naming a function.
+
+## 2026-12-08 · Launch checks: the secret goes only to the worker
+
+- **The API key comes only from the supervisor.** `LLAMA_API_KEY` is no
+  longer on the llama worker's environment allow-list: a configuration
+  that sets it is refused before anything starts, with or without a
+  per-launch secret (`ApiKeyMode::Disabled` included). The supervisor
+  still hands each launch its own secret.
+- **Health probes go without the secret.** `HttpProbe::get` no longer
+  sends the launch secret; the llama server's `/health` is public, so the
+  secret is only sent once the worker has answered as healthy.
+  `HttpProbe::get_with_secret` is there for a worker whose health path
+  needs it.
+- **An answer counts only from a live worker.** If the worker has exited
+  by the time a start probe is answered, the answer came from something
+  else on the port: the start fails (`StartFailed`), or a restart is
+  counted as a crash, and the endpoint is not handed out.
+- **The steady probe's kill goes through the child handle**, which only
+  signals a process that has not been reaped yet, instead of a raw pid.
+- Tests: `crates/llama/tests/hardening.rs` (API key in the environment
+  with no secret), `crates/worker/tests/probe.rs` (an answer after the
+  worker exited, with a probe the test releases), `crates/worker/src/spec.rs`
+  (which probe sends the secret). The crash stand-in in the llama tests now
+  stays up until its first start is done, since an early exit is no
+  longer taken for a start.
+- Still open: the port is chosen and released before the worker binds it
+  (F22). A process that takes the port in between and answers while the
+  worker is alive is not detected.
+
+## 2026-12-08 · Memory held for a start until its server is healthy
+
+Fixes #68.
+
+- `RamGate` gains `reserve(model_bytes) -> Result<Reservation, RamDenial>`
+  with a default that only calls `admit` and holds nothing, so an existing
+  gate, the engine's included, keeps working unchanged.
+- `ReservingGate` (`crates/inference-core/src/gate/reserving.rs`) wraps a
+  gate: each admission asks the wrapped gate about its own bytes plus
+  every reservation still held, one admission at a time. A refusal says
+  how much is held for models still starting.
+- The supervisor asks through `reserve` on every start and restart and
+  keeps the `Reservation` in the launch: released once the start probe
+  says healthy (the memory is then in use, and a gate that reads the
+  machine sees it), or when the launch ends or is stopped.
+- To get the effect, the engine wraps its gate in one `ReservingGate` and
+  hands it to every supervisor. Without that, behaviour is as before.
+- Tests: unit tests for reservations (including eight threads racing for a
+  budget of three), and `crates/llama/tests/gate.rs`: two supervisors
+  sharing a gate with room for one, and a stopped start giving its memory
+  back.
+- `gate.rs` became `gate/mod.rs` plus `gate/reserving.rs`.
+
 ## 2026-12-08 · Log capture reads every line to the end
 
 Fixes #65.

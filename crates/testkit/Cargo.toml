@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 isonomic-inference-core = { path = "../inference-core" }
+serde_json = { workspace = true }
 tokio = { workspace = true, features = ["net", "io-util", "rt", "sync", "time", "macros"] }
 
 [lints]
