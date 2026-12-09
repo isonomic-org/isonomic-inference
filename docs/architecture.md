@@ -69,8 +69,10 @@ size)` → spawn → probe until 200 or the start deadline) → `POST
 fragments) → caller. Every chunk calls `touch`, which resets the idle timer.
 
 **Embeddings.** Same start path against an instance launched with
-`--embeddings`; one `POST /v1/embeddings` with the whole input list; the
-reply is read into a JSON tree and copied into `Vec<Vec<f32>>`.
+`--embeddings` (and `--pooling` when `LlamaConfig::pooling` is set); one
+`POST /v1/embeddings` per batch of inputs, in order, each reply read
+straight into `f32` vectors and checked for count and length; a refused
+batch is retried one input at a time to name the input.
 
 **Lifecycle.** Three tasks per healthy worker: the *monitor* owns the child
 (reap → breaker window → backoff → gate → relaunch → probe), the *steady
@@ -96,7 +98,7 @@ Ordered by severity. R1 to R3 are defects in merged code.
 | R4 | The gate is asked about the file size only. Context window, request slots and (later) a vision projector also reserve memory; #21 measured the difference between an 8K and a 262K context as minutes of load time. | `tasks::admit`. | F7 |
 | R5 | A crash mid-stream surfaces as a transport error, not `ServerCrashed`; an HTTP error body from the server (for example a prompt over the context window) is discarded by `error_for_status`. Requests have no time-to-first-byte limit. | `local.rs`. | F6 |
 | R6 | The local provider's stream parser has no line limit and silently reads a non-numeric embedding value as `0.0`. The protocol crate already has bounded decoding. | `sse.rs` `LineBuffer`, `local.rs` embeddings. | F4, F10 |
-| R7 | Arguments that make the server fetch a model from the network itself are not reserved, so `extra_args` can bypass the verified download. **To verify** the exact spellings on the tested build. | `RESERVED_ARGS`. | F8 |
+| R7 | Arguments that make the server fetch a model from the network itself were not reserved, so `extra_args` could bypass the verified download. Fixed (F8, 9 Dec): every such argument of b12387 is reserved, with `_` read as `-` as the server does. | `RESERVED_ARGS`. | F8 |
 | R8 | No server build was pinned or checked at launch; flags have changed meaning between builds (#49 found the template engine default). Fixed (F11, 9 Dec): a configured minimum build is checked before the gate. | status.md, #49 entry. | F11 |
 | R9 | Off Unix the guardian is a no-op and there is no process group, which the launch rules forbid. Not reachable today (CI and targets are Linux and macOS) but nothing refuses it. | `process.rs` `cfg(not(unix))`. | F20 |
 | R10 | The restart backoff does not reset while a worker stays loaded. The attempt counter lives as long as one monitor task: it starts again at 1 s after a stop, an idle unload, a refused restart or a `reset`, but a worker that is never unloaded (idle unload off, or in constant use) waits the full 60 s from its seventh crash on, however far apart the crashes are. | `run_monitor`, `attempt`. | F12 |
@@ -200,11 +202,11 @@ are in the backlog files.
 | F5 | P1 | Token usage and timings on the stream | M | Decision; F4 |
 | F6 | P1 | Typed errors: context overflow, mid-stream crash, time-out | M | Shared contract |
 | F7 | P1 | Memory gate is asked about the whole load, not the file | S | Shared contract |
-| F8 | P1 | Launch tuning owned by the config; network-fetch arguments reserved | M | — |
+| F8 | P1 | Launch tuning owned by the config; network-fetch arguments reserved | M | done (9 Dec): `LaunchTuning`, fetch arguments reserved |
 | F9 | P1 | Faster readiness: start probe backs off from 100 ms | S | done (9 Dec) |
-| F10 | P1 | Embeddings: batching, typed parsing, pooling and dimensions | M | — |
+| F10 | P1 | Embeddings: batching, typed parsing, pooling and dimensions | M | done (9 Dec): batches by count |
 | F11 | P1 | Server build check at launch | S | done (9 Dec): `minimum_build`, `TESTED_BUILD` |
-| F12 | P1 | Restart backoff resets after a stable period | S | — |
+| F12 | P1 | Restart backoff resets after a stable period | S | done (9 Dec) |
 | F13 | P1 | Downloads: resume, free-space check, cancel, single flight | L | — |
 | F14 | P2 | Verified marker for cached models | S | Approval (spec) |
 | F15 | P2 | Request controls: stop, top-p, seed, structured output | M | Decision |

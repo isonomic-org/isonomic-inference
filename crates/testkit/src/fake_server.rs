@@ -7,7 +7,11 @@
 //! request that turns reasoning on (`chat_template_kwargs.enable_thinking`)
 //! is answered with a reasoning delta first. A chat request that offers
 //! tools is answered with two tool calls, their argument fragments
-//! interleaved, ending with `finish_reason: "tool_calls"`.
+//! interleaved, ending with `finish_reason: "tool_calls"`. An embeddings
+//! request gets one vector per input (see [`fake_embedding`]), listed last
+//! input first with each item's `index`, and an input over
+//! [`FAKE_EMBED_INPUT_LIMIT`] bytes is refused as too large, like the real
+//! server refuses an input over its batch size.
 
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -16,6 +20,15 @@ use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::watch;
+
+/// The longest embeddings input, in bytes, the fake server accepts.
+pub const FAKE_EMBED_INPUT_LIMIT: usize = 256;
+
+/// The fake server's vector for an embeddings input: its length in bytes
+/// over ten, then 0.2. For `"x"` that is `[0.1, 0.2]`.
+pub fn fake_embedding(input: &str) -> Vec<f32> {
+    vec![(input.len() as f64 / 10.0) as f32, 0.2]
+}
 
 /// One request the fake server received.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,6 +44,8 @@ pub struct Recorded {
 struct State {
     hung: AtomicBool,
     hold_stream: AtomicBool,
+    hold_embeddings: AtomicBool,
+    embeddings_seen: std::sync::atomic::AtomicUsize,
     require_bearer: AtomicBool,
     release: watch::Sender<u64>,
     requests: Mutex<Vec<Recorded>>,
@@ -51,6 +66,8 @@ impl FakeModelServer {
         let state = Arc::new(State {
             hung: AtomicBool::new(false),
             hold_stream: AtomicBool::new(false),
+            hold_embeddings: AtomicBool::new(false),
+            embeddings_seen: std::sync::atomic::AtomicUsize::new(0),
             require_bearer: AtomicBool::new(false),
             release,
             requests: Mutex::new(Vec::new()),
@@ -97,6 +114,18 @@ impl FakeModelServer {
 
     pub fn release_stream(&self) {
         self.state.hold_stream.store(false, Ordering::SeqCst);
+        self.state.release.send_modify(|n| *n += 1);
+    }
+
+    /// Make every embeddings request after the next one wait, unanswered,
+    /// until [`release_embeddings`](Self::release_embeddings) is called.
+    pub fn hold_embeddings_after_first_request(&self) {
+        self.state.embeddings_seen.store(0, Ordering::SeqCst);
+        self.state.hold_embeddings.store(true, Ordering::SeqCst);
+    }
+
+    pub fn release_embeddings(&self) {
+        self.state.hold_embeddings.store(false, Ordering::SeqCst);
         self.state.release.send_modify(|n| *n += 1);
     }
 
@@ -246,9 +275,12 @@ async fn serve(mut sock: TcpStream, state: Arc<State>) {
             let _ = sock.write_all(SSE_REST.as_bytes()).await;
         }
         "POST /v1/embeddings" => {
-            let body = "{\"data\":[{\"embedding\":[0.1,0.2]}]}";
+            if state.embeddings_seen.fetch_add(1, Ordering::SeqCst) > 0 {
+                wait_clear(&state, &state.hold_embeddings).await;
+            }
+            let (status, body) = embeddings_reply(&buf[header_end..]);
             let _ = sock
-                .write_all(json_response("200 OK", body).as_bytes())
+                .write_all(json_response(status, &body).as_bytes())
                 .await;
         }
         _ => {
@@ -259,6 +291,36 @@ async fn serve(mut sock: TcpStream, state: Arc<State>) {
                 .await;
         }
     }
+}
+
+/// The status and body for an embeddings request body.
+fn embeddings_reply(body: &[u8]) -> (&'static str, String) {
+    let inputs: Vec<String> = serde_json::from_slice::<serde_json::Value>(body)
+        .ok()
+        .and_then(|v| serde_json::from_value(v["input"].clone()).ok())
+        .unwrap_or_default();
+    if inputs.iter().any(|i| i.len() > FAKE_EMBED_INPUT_LIMIT) {
+        let error = serde_json::json!({ "error": {
+            "code": 400,
+            "message": "input is too large to process. increase the physical batch size",
+            "type": "invalid_request_error",
+        }});
+        return ("400 Bad Request", error.to_string());
+    }
+    let data: Vec<serde_json::Value> = inputs
+        .iter()
+        .enumerate()
+        .rev()
+        .map(|(index, input)| {
+            serde_json::json!({
+                "object": "embedding",
+                "index": index,
+                "embedding": fake_embedding(input),
+            })
+        })
+        .collect();
+    let reply = serde_json::json!({ "object": "list", "data": data });
+    ("200 OK", reply.to_string())
 }
 
 fn json_response(status: &str, body: &str) -> String {

@@ -94,13 +94,16 @@ process and handles starts, stops, restarts and unloads one at a time.
 - **Health.** A port check, then a protocol probe. While starting, the
   first probe runs at once and each failed one is followed by a wait of
   100 ms, doubling to 5 s (`first_probe_interval`, `probe_interval`); the
-  start timeout, 120 s, ends a start that is not healthy by then. Every
-  30 s after.
+  start timeout, 120 s, is checked after each failed probe: the first
+  probe at or past it ends the start. Every 30 s after.
 - **Hung worker.** Two failed steady-state probes with the process alive:
   kill it and let the crash path restart it.
-- **Crash recovery.** Backoff from 1 s doubling to 60 s. More than five
-  restarts in ten minutes trips the breaker: the worker is `Degraded`, its
-  last 50 log lines are kept, and `reset` allows another attempt.
+- **Crash recovery.** Backoff from 1 s doubling to 60 s. A worker that has
+  stayed healthy for ten minutes (the breaker window) since its last start
+  restarts after 1 s again, whether or not it was ever unloaded. More than
+  five restarts in ten minutes trips the breaker: the worker is
+  `Degraded`, its last 50 log lines are kept, and `reset` allows another
+  attempt.
 - **Idle unload.** After the idle timeout with no activity the worker is
   stopped on purpose. This is not counted as a crash, and the next request
   starts it again. Activity (`touch`, and every streamed token) keeps the
@@ -135,7 +138,15 @@ its API key variable (`LLAMA_API_KEY`).
 the mode, the context window (`-c`, 8,192 tokens by default), the number of
 request slots (`-np 1`) and, for chat, whether the model thinks before it
 answers (`-rea`, off by default). That is the launch default; a request can
-override it (see provider).
+override it (see provider). Launch tuning, chosen by the engine's hardware
+profile: GPU layers (`-ngl`), CPU threads (`-t`), batch size (`-b`) and
+memory locking (`--load-mode`); unset, nothing is sent.
+
+**No fetching, no other machines.** The server's own arguments for
+downloading a model (from an address, a model repository or a built-in
+preset) and for reaching another machine (remote compute, tool servers,
+remote tool runtimes, private media addresses) are reserved, as are its
+built-in tools. Models come only from the verified download.
 
 **Server build.** The build this crate was checked against is one
 constant (`TESTED_BUILD`). With a minimum build configured, a start reads
