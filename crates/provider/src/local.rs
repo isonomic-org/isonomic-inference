@@ -20,7 +20,7 @@ use isonomic_llama::{
 };
 
 use crate::provider::{ChatStream, GatewayError, InferenceProvider};
-use crate::sse::{parse_sse_line, LineBuffer, SseEvent};
+use crate::sse::{parse_stream_line, LineBuffer, SseEvent, ToolIndexer};
 
 /// Whether a request may turn reasoning on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -232,6 +232,7 @@ impl InferenceProvider for LocalLlama {
             let _activity = activity;
             let mut bytes = response.bytes_stream();
             let mut lines = LineBuffer::default();
+            let mut indexer = ToolIndexer::default();
             let mut done = false;
             'outer: loop {
                 let (batch, ended) = match bytes.next().await {
@@ -239,7 +240,7 @@ impl InferenceProvider for LocalLlama {
                     None => (lines.finish().into_iter().collect(), true),
                 };
                 for line in batch {
-                    match parse_sse_line(&line)? {
+                    match parse_stream_line(&line, &mut indexer)? {
                         SseEvent::Chunk(c) => {
                             // Active streams count as activity for idle unload.
                             supervisor.touch();

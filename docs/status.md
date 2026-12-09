@@ -4,6 +4,21 @@ What is actually built, newest first, with every deviation and deferral.
 The spec is [spec.md](spec.md). Entries up to and including #29 are in
 [status-archive.md](status-archive.md).
 
+## 2026-12-09 · Tool calls without an index; a refused chunk changes nothing
+
+Fixes #70.
+
+- The local provider keeps a `ToolIndexer` per stream
+  (`crates/provider/src/sse.rs`). A fragment with an index goes there; one
+  without an index but with an id goes where that id went before, or else
+  to the next index not yet used. A server that sends each call in its own
+  event without an index now gets one call per id instead of a refused
+  stream. A fragment with neither is still refused.
+- `ToolCallAssembler::push` applies a chunk whole or not at all: a refused
+  chunk leaves the assembler as it was.
+- `ToolCallAssembler::finish` never gives a call an id (`call_<index>`)
+  that the model gave another call; it adds a suffix instead.
+
 ## 2026-12-08 · A failed or cut-off chat stream ends with an error
 
 Fixes #69.
