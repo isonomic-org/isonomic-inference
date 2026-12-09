@@ -40,6 +40,8 @@ pub(crate) enum Command {
     Stop(oneshot::Sender<()>),
     /// A caller stopped waiting for a start.
     Abandoned,
+    /// Answer once the worker is gone; stop it once no request is in flight.
+    Unload(oneshot::Sender<()>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,6 +68,8 @@ enum Event {
     SteadyTick,
     SteadyProbe(bool),
     IdleTick,
+    /// The last request in flight ended.
+    Drained,
 }
 
 /// Start the task for `shared` and return where to send it commands. The
@@ -79,6 +83,7 @@ pub(crate) fn spawn(shared: Arc<Shared>) -> mpsc::UnboundedSender<Command> {
         launch: None,
         waiters: Vec::new(),
         stop_waiters: Vec::new(),
+        unload_waiters: Vec::new(),
         stop_reason: StateReason::Stop,
         hung: false,
         start_error: None,
@@ -104,6 +109,8 @@ struct Actor {
     /// Callers waiting for the current start, or for the next one.
     waiters: Vec<Waiter>,
     stop_waiters: Vec<oneshot::Sender<()>>,
+    /// Callers of an unload that waits for the requests in flight.
+    unload_waiters: Vec<oneshot::Sender<()>>,
     /// Why the stop under way was asked.
     stop_reason: StateReason,
     /// The current launch was killed because it stopped answering.
@@ -138,6 +145,9 @@ impl Actor {
                 ok = poll_slot(&mut self.steady_probe) => Event::SteadyProbe(ok),
                 () = poll_slot(&mut self.steady_sleep) => Event::SteadyTick,
                 () = poll_slot(&mut self.idle_sleep) => Event::IdleTick,
+                () = self.shared.drained.notified(), if !self.unload_waiters.is_empty() => {
+                    Event::Drained
+                }
             };
             match event {
                 Event::Command(Some(command)) => self.command(command).await,
@@ -148,7 +158,10 @@ impl Actor {
                 Event::SteadyTick => self.on_steady_tick(),
                 Event::SteadyProbe(ok) => self.on_steady_probe(ok),
                 Event::IdleTick => self.on_idle_tick(),
+                // Looked at below.
+                Event::Drained => {}
             }
+            self.try_unload();
             // Starts asked during a stop, or left over by an ended start.
             if self.phase == Phase::Idle {
                 self.waiters.retain(|w| !w.is_closed());
@@ -180,6 +193,7 @@ impl Actor {
             },
             Command::Stop(waiter) => self.stop(Some(waiter), StateReason::Stop),
             Command::Abandoned => self.abandoned(),
+            Command::Unload(waiter) => self.unload_waiters.push(waiter),
         }
     }
 
@@ -193,6 +207,7 @@ impl Actor {
                 Ok(Command::Start(waiter)) => self.waiters.push(waiter),
                 Ok(Command::Stop(waiter)) => self.stop(Some(waiter), StateReason::Stop),
                 Ok(Command::Abandoned) => self.abandoned(),
+                Ok(Command::Unload(waiter)) => self.unload_waiters.push(waiter),
                 Err(_) => break,
             }
         }

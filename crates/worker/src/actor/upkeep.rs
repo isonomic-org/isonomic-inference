@@ -188,9 +188,16 @@ impl Actor {
             Phase::Starting { restart: true } | Phase::Backoff => return self.arm_idle(),
             _ => return,
         }
+        let now = self.shared.clock.now();
         let last_used = *self.shared.last_used.lock().expect("last_used lock");
-        let idle_for = self.shared.clock.now().saturating_duration_since(last_used);
-        if idle_for < idle || self.shared.active.load(Ordering::SeqCst) > 0 {
+        let idle_for = now.saturating_duration_since(last_used);
+        let kept = self
+            .shared
+            .keep_until
+            .lock()
+            .expect("keep_until lock")
+            .is_some_and(|until| now < until);
+        if idle_for < idle || kept || self.shared.active.load(Ordering::SeqCst) > 0 {
             return self.arm_idle();
         }
         // Say the worker is going before looking at requests a last time: a
@@ -210,6 +217,43 @@ impl Actor {
             format!("idle for {idle:?}: unloading {}", self.shared.spec.name),
         );
         self.stop(None, StateReason::Idle);
+    }
+
+    /// An unload asked for: stop the worker once no request is in flight.
+    pub(super) fn try_unload(&mut self) {
+        if self.unload_waiters.is_empty() {
+            return;
+        }
+        match self.phase {
+            Phase::Idle | Phase::Degraded => {
+                for waiter in self.unload_waiters.drain(..) {
+                    let _ = waiter.send(());
+                }
+                return;
+            }
+            // Answered with the stop under way.
+            Phase::Stopping => return self.stop_waiters.append(&mut self.unload_waiters),
+            Phase::Starting { .. } | Phase::Backoff | Phase::Healthy => {}
+        }
+        if self.shared.active.load(Ordering::SeqCst) > 0 {
+            return; // until the last request ends
+        }
+        if self.phase == Phase::Healthy {
+            // As for idle unload: a request that starts now either is seen
+            // here or sees the stop and waits for the next start.
+            self.publish(ServiceState::Stopping, StateReason::Unload);
+            fence(Ordering::SeqCst);
+            if self.shared.active.load(Ordering::SeqCst) > 0 {
+                self.publish(ServiceState::Healthy, StateReason::Ready);
+                return;
+            }
+        }
+        push_log(
+            &self.shared,
+            format!("unloading {} on request", self.shared.spec.name),
+        );
+        self.stop_waiters.append(&mut self.unload_waiters);
+        self.stop(None, StateReason::Unload);
     }
 
     pub(super) fn arm_steady(&mut self) {
