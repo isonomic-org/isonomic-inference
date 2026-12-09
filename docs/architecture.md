@@ -104,7 +104,7 @@ Ordered by severity. R1 to R3 are defects in merged code.
 | R9 | Off Unix the guardian is a no-op and there is no process group, which the launch rules forbid. Not reachable today (CI and targets are Linux and macOS) but nothing refuses it. | `process.rs` `cfg(not(unix))`. | F20 |
 | R10 | The restart backoff does not reset while a worker stays loaded. The attempt counter lives as long as one monitor task: it starts again at 1 s after a stop, an idle unload, a refused restart or a `reset`, but a worker that is never unloaded (idle unload off, or in constant use) waits the full 60 s from its seventh crash on, however far apart the crashes are. | `run_monitor`, `attempt`. | F12 |
 | R11 | Verification debt: 28 catalogue entries are still drafts, no real-model tool-call run, fuzzing has not run under a sanitizer, the benchmark numbers are lower bounds. | status.md. | F21 |
-| R12 | Port chosen then released before the worker binds it. A launch whose port was taken is retried on a new port (F22, 9 Dec); a holder that answers while the worker is still alive is not detected. | `alloc_loopback_addr`, `retry_on_taken_port`. | F22 |
+| R12 | Port chosen then released before the worker binds it. A launch whose port was taken is retried on a new port (F22, 9 Dec); a holder that answers while the worker is still alive is not taken for the worker: a healthy answer counts only after the worker logs that it listens on its address (9 Dec). | `alloc_loopback_addr`, `retry_on_taken_port`. | F22 |
 
 ## 5. Optimizations
 

@@ -292,6 +292,9 @@ impl Actor {
         if matches!(launch.child_exited(), Some(true)) {
             return self.on_exit();
         }
+        // Before the worker has said it listens, an answer on its port may
+        // come from another process: probe again.
+        let healthy = healthy && launch.ready.load(Ordering::SeqCst);
         if healthy {
             // The model is loaded: its memory is in use now, and the gate
             // sees it as such.

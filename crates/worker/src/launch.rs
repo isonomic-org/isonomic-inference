@@ -3,7 +3,8 @@
 
 //! One launch of the worker process, its health probe and its log capture.
 
-use std::sync::atomic::Ordering;
+use std::net::SocketAddr;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use isonomic_inference_core::{timeout, Reservation};
@@ -11,7 +12,7 @@ use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
 use tokio::process::Child;
 
 use crate::process::{self, Guardian};
-use crate::spec::{SecretMode, WorkerError};
+use crate::spec::{ReadyLine, SecretMode, WorkerError};
 use crate::supervisor::{push_log, Endpoint, Shared, MAX_LOG_LINE};
 
 /// One launch of the worker.
@@ -22,6 +23,9 @@ pub(crate) struct Launch {
     pub guardian: Guardian,
     /// The memory admitted for this launch, held until it is healthy or ends.
     pub reservation: Option<Reservation>,
+    /// Whether the worker has said it listens (always, when the spec asks
+    /// for no such line).
+    pub ready: Arc<AtomicBool>,
 }
 
 impl Launch {
@@ -53,11 +57,17 @@ pub(crate) fn launch(
     let mut spawned =
         process::spawn_worker(&spec.binary_path, &args, &env).map_err(WorkerError::Spawn)?;
     let pid = spawned.pid;
+    let ready = Arc::new(AtomicBool::new(spec.ready_line.is_none()));
+    let listen = Listen {
+        ready: Arc::clone(&ready),
+        line: spec.ready_line.clone(),
+        addr,
+    };
     if let Some(stdout) = spawned.child.stdout.take() {
-        spawn_log_pump(Arc::clone(shared), stdout, "stdout");
+        spawn_log_pump(Arc::clone(shared), stdout, "stdout", listen.clone());
     }
     if let Some(stderr) = spawned.child.stderr.take() {
-        spawn_log_pump(Arc::clone(shared), stderr, "stderr");
+        spawn_log_pump(Arc::clone(shared), stderr, "stderr", listen.clone());
     }
     push_log(
         shared,
@@ -75,7 +85,26 @@ pub(crate) fn launch(
         endpoint: Endpoint { addr, api_key },
         guardian: spawned.guardian,
         reservation: Some(reservation),
+        ready,
     })
+}
+
+/// What a log pump looks for: the line that says the worker listens.
+#[derive(Clone)]
+struct Listen {
+    ready: Arc<AtomicBool>,
+    line: Option<ReadyLine>,
+    addr: SocketAddr,
+}
+
+impl Listen {
+    fn see(&self, line: &str) {
+        if let Some(accepts) = &self.line {
+            if !self.ready.load(Ordering::SeqCst) && accepts(line, self.addr) {
+                self.ready.store(true, Ordering::SeqCst);
+            }
+        }
+    }
 }
 
 /// One bounded health probe against `endpoint`.
@@ -101,7 +130,7 @@ pub(crate) async fn admit(shared: &Shared) -> Result<Reservation, WorkerError> {
     })
 }
 
-fn spawn_log_pump<R>(shared: Arc<Shared>, reader: R, label: &'static str)
+fn spawn_log_pump<R>(shared: Arc<Shared>, reader: R, label: &'static str, listen: Listen)
 where
     R: AsyncRead + Unpin + Send + 'static,
 {
@@ -111,6 +140,7 @@ where
         // UTF-8 is decoded lossily, and closing the pipe early would end the
         // worker with SIGPIPE on its next write.
         while let Some(line) = read_log_line(&mut reader).await {
+            listen.see(&line);
             push_log(&shared, format!("[{label}] {line}"));
         }
     });

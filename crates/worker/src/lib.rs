@@ -30,7 +30,7 @@ pub use actor::{BREAKER_WINDOW, MAX_PORT_RETRIES};
 pub use health::probe_http;
 pub use metrics::{StateChange, StateReason, WorkerMetrics};
 pub use preflight::{run_once, Preflight, PreflightFuture, RunError, RunOutput, MAX_RUN_OUTPUT};
-pub use spec::{HealthProbe, HttpProbe, SecretMode, WorkerError, WorkerSpec};
+pub use spec::{HealthProbe, HttpProbe, ReadyLine, SecretMode, WorkerError, WorkerSpec};
 pub use state::{restart_backoff_secs, should_trip_breaker, ServiceState};
 pub use supervisor::{
     ActivityGuard, Endpoint, WorkerSupervisor, LOG_RING_CAPACITY, LONGEST_KEEP_ALIVE, MAX_LOG_LINE,

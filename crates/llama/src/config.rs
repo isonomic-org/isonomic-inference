@@ -166,6 +166,10 @@ pub struct LlamaConfig {
     /// [`TESTED_BUILD`](crate::TESTED_BUILD) is the build this crate was
     /// checked against.
     pub minimum_build: Option<u32>,
+    /// A healthy answer counts only after the server logs
+    /// `listening on http://<its address>`, so another process that took
+    /// the port first is not taken for it. On by default.
+    pub wait_for_listening_line: bool,
     /// How long the binary has to print its version for that check.
     pub version_timeout: Duration,
 }
@@ -193,6 +197,7 @@ impl LlamaConfig {
             extra_args: Vec::new(),
             env: Vec::new(),
             minimum_build: None,
+            wait_for_listening_line: true,
             version_timeout: DEFAULT_VERSION_TIMEOUT,
         }
     }
@@ -232,6 +237,11 @@ impl LlamaConfig {
             ApiKeyMode::Disabled => SecretMode::Disabled,
         };
         spec.preflight = build::preflight(self);
+        if self.wait_for_listening_line {
+            spec.ready_line = Some(std::sync::Arc::new(|line: &str, addr| {
+                line.contains(&format!("listening on http://{addr}"))
+            }));
+        }
         spec.env = self.env.clone();
         spec.env_allow_list = ENV_ALLOW_LIST.iter().map(|n| n.to_string()).collect();
         spec.port = self.port;

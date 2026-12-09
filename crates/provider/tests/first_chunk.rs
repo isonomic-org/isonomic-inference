@@ -23,6 +23,8 @@ async fn a_chat_request_records_its_time_to_first_chunk() {
     let server = FakeModelServer::start().await;
     let bin = write_script(dir.path(), "stand-in", SLEEPER);
     let mut config = LlamaConfig::new(bin, write_model(dir.path()));
+    // The fake server answers for the stand-in, which logs nothing.
+    config.wait_for_listening_line = false;
     config.port = Some(server.port());
     config.idle_unload = None;
     config.steady_probe_interval = NEVER;

@@ -1,0 +1,94 @@
+// Copyright 2026 Anud Inc.
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! A start counts only once the server has said it listens on its own
+//! address: until then, whatever answers on the port may be another process.
+#![cfg(unix)]
+
+mod common;
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use common::Rig;
+use isonomic_inference_testkit::{pump_until, wait_until};
+use isonomic_llama::{LlamaError, ServiceState};
+
+/// Prints the server's listening line for the address it was given
+/// (`--host H --port P`) once a file `go` exists, then stays up.
+const LISTENS_ON_GO: &str = "#!/bin/sh\n\
+while [ ! -e \"$(dirname \"$0\")/go\" ]; do /bin/sleep 0.01; done\n\
+echo \"main: server is listening on http://$2:$4 - starting the main loop\" >&2\n\
+exec /bin/sleep 3600\n";
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_answer_before_the_listening_line_is_not_a_start() {
+    let rig = Rig::new().await;
+    let mut config = rig.config(LISTENS_ON_GO);
+    config.wait_for_listening_line = true;
+    let step = config.probe_interval;
+    let sup = Arc::new(rig.supervisor(config));
+    let start = tokio::spawn({
+        let sup = sup.clone();
+        async move { sup.ensure_running().await }
+    });
+    // The fake server answers every probe, but the worker has not said it
+    // listens: several probes go by and the start is still under way.
+    pump_until("three probes", &rig.clock, step, || {
+        rig.server.requests_to("GET /health").len() >= 3
+    })
+    .await;
+    assert!(!start.is_finished());
+    assert_eq!(sup.state(), ServiceState::Starting);
+
+    // Now it says so: the next healthy answer counts.
+    std::fs::write(rig.dir.path().join("go"), "").unwrap();
+    wait_until("the listening line", || {
+        sup.last_logs().iter().any(|l| l.contains("listening on"))
+    })
+    .await;
+    pump_until("the start", &rig.clock, step, || start.is_finished()).await;
+    start.await.unwrap().unwrap();
+    assert_eq!(sup.state(), ServiceState::Healthy);
+    sup.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_that_never_says_it_listens_times_out() {
+    let rig = Rig::new().await;
+    let mut config = rig.config("#!/bin/sh\nexec /bin/sleep 3600\n");
+    config.wait_for_listening_line = true;
+    config.start_timeout = Duration::from_secs(10);
+    let sup = Arc::new(rig.supervisor(config));
+    let start = tokio::spawn({
+        let sup = sup.clone();
+        async move { sup.ensure_running().await }
+    });
+    pump_until(
+        "the start to end",
+        &rig.clock,
+        Duration::from_secs(1),
+        || start.is_finished(),
+    )
+    .await;
+    let err = start.await.unwrap().unwrap_err();
+    assert!(matches!(err, LlamaError::StartTimeout(_)), "{err:?}");
+}
+
+#[test]
+fn the_check_is_on_by_default() {
+    let config = isonomic_llama::LlamaConfig::new("/bin/server".into(), "/m.gguf".into());
+    assert!(config.wait_for_listening_line);
+    assert!(config.to_spec().ready_line.is_some());
+    let mut off = config.clone();
+    off.wait_for_listening_line = false;
+    assert!(off.to_spec().ready_line.is_none());
+    // The line the tested server build logs, for its own address only.
+    let accepts = config.to_spec().ready_line.unwrap();
+    let addr = "127.0.0.1:18999".parse().unwrap();
+    assert!(accepts(
+        "srv  server_on_li: listening on http://127.0.0.1:18999",
+        addr
+    ));
+    assert!(!accepts("listening on http://127.0.0.1:18998", addr));
+}

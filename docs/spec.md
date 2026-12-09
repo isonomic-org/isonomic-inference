@@ -115,7 +115,10 @@ process and handles starts, stops, restarts and unloads one at a time.
   supervisor asks through `reserve` and holds what was admitted until the
   server is healthy or the launch ends, so with a `ReservingGate` two
   starts at the same time are asked about together.
-- **Health.** A port check, then a protocol probe. While starting, the
+- **Health.** A port check, then a protocol probe. A healthy answer
+  during a start counts only once the server has logged that it listens
+  on its own address (`listening on http://<address>`, on by default,
+  `wait_for_listening_line`). While starting, the
   first probe runs at once and each failed one is followed by a wait of
   100 ms, doubling to 5 s (`first_probe_interval`, `probe_interval`); the
   start timeout, 120 s, is checked after each failed probe: the first
