@@ -335,7 +335,9 @@ impl WorkerSupervisor {
     /// A request that starts meanwhile keeps it loaded until it ends.
     /// Returns once the worker is gone, or at once if it is not running.
     /// Pending [`keep_loaded_for`](Self::keep_loaded_for) extensions are
-    /// dropped. The next request starts the worker again.
+    /// dropped. The next request starts the worker again. Cancelling the
+    /// call does not cancel the unload: it still happens once the last
+    /// request ends.
     pub async fn unload(&self) {
         *self.shared.keep_until.lock().expect("keep_until lock") = None;
         let (answer, answered) = oneshot::channel();

@@ -5,12 +5,17 @@
 
 #![allow(dead_code)]
 
+pub mod range;
+
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use isonomic_inference_testkit::DeadPort;
-use isonomic_model_library::{ensure_model_with, DownloadProgress, ModelError, ModelSpec};
+use isonomic_model_library::{
+    ensure_model_using, ensure_model_with, DownloadOptions, DownloadProgress, FreeSpace,
+    ModelError, ModelSpec,
+};
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -24,6 +29,50 @@ pub async fn ensure(
 ) -> Result<PathBuf, ModelError> {
     let client = reqwest::Client::builder().no_proxy().build().unwrap();
     ensure_model_with(&client, spec, dir, progress).await
+}
+
+/// [`ensure_model_using`] with `options` and a client that ignores proxy
+/// variables.
+pub async fn ensure_using(
+    spec: &ModelSpec,
+    dir: &Path,
+    options: &DownloadOptions,
+    progress: impl FnMut(DownloadProgress),
+) -> Result<PathBuf, ModelError> {
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    ensure_model_using(&client, spec, dir, options, progress).await
+}
+
+/// A free-space probe that always gives the same answer.
+pub struct FixedSpace(pub Option<u64>);
+
+impl FreeSpace for FixedSpace {
+    fn available_bytes(&self, _dir: &Path) -> Option<u64> {
+        self.0
+    }
+}
+
+/// Bytes that differ from position to position, so a misplaced range shows.
+pub fn patterned(len: usize) -> Vec<u8> {
+    (0..len as u32).map(|i| (i % 251) as u8).collect()
+}
+
+/// The part files in `dir`.
+pub fn parts_in(dir: &Path) -> Vec<String> {
+    names_in(dir)
+        .into_iter()
+        .filter(|name| name.ends_with(".part"))
+        .collect()
+}
+
+/// Wait until `ready` holds, yielding to the runtime; real time only as a
+/// safety limit.
+pub async fn until(mut ready: impl FnMut() -> bool) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !ready() {
+        assert!(std::time::Instant::now() < deadline, "gave up waiting");
+        tokio::task::yield_now().await;
+    }
 }
 
 pub fn sha256_hex(body: &[u8]) -> String {
@@ -119,6 +168,30 @@ pub async fn endless_server(max_bytes: usize) -> (String, tokio::task::JoinHandl
         written
     });
     (format!("http://{addr}/model.gguf"), task)
+}
+
+/// Serve one response with the length of all `pieces`: the first piece at
+/// once, each next one when the step sent through the returned sender
+/// reaches its index.
+pub async fn stepped_server(pieces: Vec<Vec<u8>>) -> (String, watch::Sender<usize>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let (step, mut stepped) = watch::channel(0usize);
+    tokio::spawn(async move {
+        let (mut sock, _) = listener.accept().await.unwrap();
+        read_request(&mut sock).await;
+        let len: usize = pieces.iter().map(Vec::len).sum();
+        let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {len}\r\nConnection: close\r\n\r\n");
+        let _ = sock.write_all(head.as_bytes()).await;
+        for (i, piece) in pieces.iter().enumerate() {
+            if stepped.wait_for(|s| *s >= i).await.is_err() {
+                return;
+            }
+            let _ = sock.write_all(piece).await;
+        }
+        let _ = sock.shutdown().await;
+    });
+    (format!("http://{addr}/model.gguf"), step)
 }
 
 /// A server that answers every request with `body`, sends the first half,
