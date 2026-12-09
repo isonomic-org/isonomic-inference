@@ -9,6 +9,8 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use crate::reserved::RESERVED_ARGS;
+use crate::tuning::LaunchTuning;
 use isonomic_worker::{restart_backoff_secs, HttpProbe, SecretMode, WorkerError, WorkerSpec};
 
 /// Name of the worker in log lines.
@@ -28,27 +30,6 @@ pub const API_KEY_ENV: &str = "LLAMA_API_KEY";
 /// only the supervisor sets it, with the secret it chose for the launch, so
 /// a configuration can never supply one, with or without a secret.
 pub const ENV_ALLOW_LIST: &[&str] = &["HOME", "TMPDIR", "LANG"];
-
-/// Arguments the supervisor owns. They may not appear in `extra_args`.
-pub const RESERVED_ARGS: &[&str] = &[
-    "--host",
-    "--port",
-    "-m",
-    "--model",
-    "--api-key",
-    "--api-key-file",
-    "--embedding",
-    "--embeddings",
-    "-c",
-    "--ctx-size",
-    "-np",
-    "--parallel",
-    "-rea",
-    "--reasoning",
-    "--jinja",
-    "--no-jinja",
-    "--pooling",
-];
 
 /// Default context window per launch, in tokens. The server's own default is
 /// the model's full trained context, which for recent models (262K for
@@ -145,6 +126,9 @@ pub struct LlamaConfig {
     pub parallel: u32,
     /// Thinking before answering, for chat launches (`-rea`).
     pub reasoning: Reasoning,
+    /// GPU layers, threads, batch size and memory locking. Unset by
+    /// default: the server's own defaults apply and nothing is sent.
+    pub tuning: LaunchTuning,
     /// Pooling for embedding launches (`--pooling`); `None` keeps the
     /// model's own. Ignored for chat launches.
     pub pooling: Option<Pooling>,
@@ -183,6 +167,7 @@ impl LlamaConfig {
             context_size: DEFAULT_CONTEXT_SIZE,
             parallel: 1,
             reasoning: Reasoning::Off,
+            tuning: LaunchTuning::default(),
             pooling: None,
             port: None,
             api_key: ApiKeyMode::PerLaunch,
@@ -251,6 +236,7 @@ struct ServerOptions {
     context_size: u32,
     parallel: u32,
     reasoning: Reasoning,
+    tuning: LaunchTuning,
     pooling: Option<Pooling>,
 }
 
@@ -261,13 +247,15 @@ impl LlamaConfig {
             context_size: self.context_size,
             parallel: self.parallel,
             reasoning: self.reasoning,
+            tuning: self.tuning,
             pooling: self.pooling,
         }
     }
 }
 
 /// The arguments the supervisor owns: where to listen, what to load, what
-/// the instance is for, and how much memory it may reserve.
+/// the instance is for, how much memory it may reserve, and how it uses the
+/// machine.
 fn owned_args(addr: SocketAddr, model: &Path, options: &ServerOptions) -> Vec<OsString> {
     let mut args: Vec<OsString> = vec![
         "--host".into(),
@@ -298,6 +286,7 @@ fn owned_args(addr: SocketAddr, model: &Path, options: &ServerOptions) -> Vec<Os
         // does not.
         args.push("--jinja".into());
     }
+    options.tuning.push_args(&mut args);
     args
 }
 

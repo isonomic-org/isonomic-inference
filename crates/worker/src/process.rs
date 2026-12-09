@@ -21,6 +21,10 @@ pub(crate) struct Spawned {
     pub guardian: Guardian,
 }
 
+/// Whether this platform has the guardian and the process groups a worker
+/// needs: Unix (Linux and macOS) only. Elsewhere no worker is started.
+pub(crate) const GUARDIAN_SUPPORTED: bool = cfg!(unix);
+
 /// Start `binary` with exactly `env` as its environment. Nothing is inherited
 /// from this process. The worker leads its own process group so teardown can
 /// signal the whole tree.
@@ -103,9 +107,14 @@ impl Guardian {
         })
     }
 
+    /// There is no guardian here; [`GUARDIAN_SUPPORTED`] keeps a worker
+    /// from being started, and this refuses one that got this far.
     #[cfg(not(unix))]
     fn watch(_pgid: u32) -> std::io::Result<Self> {
-        Ok(Self {})
+        Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "no guardian on this platform",
+        ))
     }
 
     /// Whether the guardian is still running, which also means the worker's
