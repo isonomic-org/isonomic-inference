@@ -95,6 +95,14 @@ async fn a_crash_restart_asks_the_gate_and_a_refusal_stops_the_worker() {
     assert!(killed.success());
 
     wait_for_state(&sup, ServiceState::Starting).await;
+    // The crash line says how the worker ended.
+    assert!(
+        sup.last_logs()
+            .iter()
+            .any(|l| l.contains("exited unexpectedly (signal: 9")),
+        "{:?}",
+        sup.last_logs()
+    );
     wait_for_sleepers(&clock, 2).await; // steady probe + backoff
     clock.advance(Duration::from_secs(1));
 
