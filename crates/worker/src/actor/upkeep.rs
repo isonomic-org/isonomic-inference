@@ -71,12 +71,15 @@ impl Actor {
         if !self.drain_while(Phase::Backoff) {
             return;
         }
-        if let Err(reason) = admitted {
-            push_log(&self.shared, format!("restart refused: {reason}"));
-            return self.fail_start(reason);
-        }
+        let reservation = match admitted {
+            Ok(reservation) => reservation,
+            Err(reason) => {
+                push_log(&self.shared, format!("restart refused: {reason}"));
+                return self.fail_start(reason);
+            }
+        };
         self.shared.restart_total.fetch_add(1, Ordering::SeqCst);
-        match launch(&self.shared) {
+        match launch(&self.shared, reservation) {
             Ok(launch) => self.started(launch, true),
             Err(err) => {
                 push_log(&self.shared, format!("respawn failed: {err}"));
@@ -111,8 +114,10 @@ impl Actor {
                 &self.shared,
                 "health probe failed twice while process alive: killing for restart".to_string(),
             );
-            if let Some(launch) = &self.launch {
-                process::kill_pid(launch.pid);
+            // Through the child handle: it signals only a process that has
+            // not been reaped, so the pid is still this worker's.
+            if let Some(launch) = self.launch.as_mut() {
+                let _ = launch.child.start_kill();
             }
             self.steady_failures = 0;
         }

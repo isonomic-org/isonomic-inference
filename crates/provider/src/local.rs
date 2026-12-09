@@ -58,6 +58,7 @@ pub struct LocalLlama {
     model_name: String,
     context_length: Option<u32>,
     reasoning_policy: ReasoningPolicy,
+    always_reasons: bool,
     client: reqwest::Client,
 }
 
@@ -68,6 +69,7 @@ impl LocalLlama {
             model_name: model_name.into(),
             context_length: None,
             reasoning_policy: ReasoningPolicy::for_this_machine(),
+            always_reasons: false,
             // Requests go to loopback only. Proxy settings in the environment
             // must never be able to route them anywhere else.
             client: reqwest::Client::builder()
@@ -100,6 +102,21 @@ impl LocalLlama {
     /// that knows the hardware better.
     pub fn with_reasoning_policy(mut self, policy: ReasoningPolicy) -> Self {
         self.reasoning_policy = policy;
+        self
+    }
+
+    /// Whether the model reasons before every answer whatever it is asked
+    /// (the catalogue's `always_reasons`).
+    pub fn always_reasons(&self) -> bool {
+        self.always_reasons
+    }
+
+    /// Mark the model as one that always reasons. A chat request that would
+    /// go out with reasoning off is then refused before the server starts,
+    /// with a reason a person can read: the model would reason anyway, and
+    /// a reply cut off by the token limit would come back with no text.
+    pub fn with_always_reasons(mut self, always_reasons: bool) -> Self {
+        self.always_reasons = always_reasons;
         self
     }
 
@@ -211,9 +228,17 @@ impl InferenceProvider for LocalLlama {
 
     async fn chat(&self, req: ChatRequest) -> Result<ChatStream, GatewayError> {
         self.require(Capability::Chat)?;
+        let reasoning = self.reasoning_policy.resolve(req.reasoning);
+        if self.always_reasons && reasoning == Some(ReasoningChoice::Off) {
+            return Err(GatewayError::Unavailable(format!(
+                "model {} always reasons before it answers and cannot answer with \
+                 reasoning off; ask with reasoning on, or choose another model",
+                self.model_name
+            )));
+        }
         let (endpoint, activity) = self.ensure_endpoint().await?;
         let mut body = self.request_body(serde_json::to_value(&req), &req.model, true)?;
-        if let Some(choice) = self.reasoning_policy.resolve(req.reasoning) {
+        if let Some(choice) = reasoning {
             // The server's chat template reads this per request, over the
             // launch default set by `--reasoning`.
             body["chat_template_kwargs"] =

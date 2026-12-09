@@ -1,8 +1,45 @@
 # Isonomic Inference: status
 
 What is actually built, newest first, with every deviation and deferral.
-The spec is [spec.md](spec.md). Entries up to and including 4 December
-2026 are in [status-archive.md](status-archive.md).
+The spec is [spec.md](spec.md). Entries from 6 December 2026 up to the
+P0 lifecycle fixes are in [status-archive-2.md](status-archive-2.md);
+older ones are in [status-archive.md](status-archive.md).
+
+## 2026-12-09 · Catalogue: entries that cannot answer left out; always-reasoning models
+
+Fixes #56 and #58; part of #59.
+
+- **Left out until a chat template override exists:**
+  `olmo-3-7b-instruct-q4-k-m` and `olmo-3.1-32b-instruct-q4-k-m` (their
+  built-in template fails to parse with `--jinja` when a request has no
+  tools: the 7B never loads, the 32B answers every chat request 400), and
+  `magistral-small-2509-q4-k-m` (its file's template is only the name
+  `mistral-v7-tekken`, so the prompt is that text and the replies are
+  unrelated to the conversation). The catalogue now has 27 chat models and
+  6 embedding models. A test keeps the three out.
+- **Catalogue rule** (`docs/spec.md`): an entry joins once its file has
+  loaded on the bundled server and answered.
+- **`always_reasons`** (optional row field, default false) on `ModelEntry`:
+  the model reasons before every answer and ignores the switch that turns
+  reasoning off. Set on `deepseek-r1-0528-qwen3-8b-q4-k-m`, whose `about`
+  now says so.
+- **`LocalLlama::with_always_reasons`**: for such a model, a chat request
+  that would go out with reasoning off (asked by the request, or forced by
+  `ReasoningPolicy::AlwaysOff`) is refused before the server starts, with
+  `GatewayError::Unavailable` naming the model and saying to ask with
+  reasoning on. Before, it reasoned until the token limit and the reply had
+  no text. Requests with reasoning on or unset are served as before (unset
+  still sends nothing and keeps the launch default); the model reasons
+  either way, so a small token limit can still be used up before the
+  answer. Tests
+  in `crates/provider/tests/always_reasons.rs`. Neither frozen file
+  changes.
+- **Still open in #59:** the engine has to pass the catalogue's
+  `always_reasons` to `with_always_reasons` when it builds the provider,
+  and decide how its own reasoning-off requests use such a model (on an
+  Intel Mac, where reasoning is always off, the model is refused every
+  time). A way to stop this model's reasoning that it honours is not found.
+- `cargo xtask models` notes an always-reasoning entry.
 
 ## 2026-12-09 · Catalogue addresses pinned to a commit
 
@@ -152,6 +189,56 @@ Fixes #80.
 - `WorkerError::Degraded` and `WorkerError::StartFailed` now point at "the
   worker's last log lines" instead of naming a function.
 
+## 2026-12-08 · Launch checks: the secret goes only to the worker
+
+- **The API key comes only from the supervisor.** `LLAMA_API_KEY` is no
+  longer on the llama worker's environment allow-list: a configuration
+  that sets it is refused before anything starts, with or without a
+  per-launch secret (`ApiKeyMode::Disabled` included). The supervisor
+  still hands each launch its own secret.
+- **Health probes go without the secret.** `HttpProbe::get` no longer
+  sends the launch secret; the llama server's `/health` is public, so the
+  secret is only sent once the worker has answered as healthy.
+  `HttpProbe::get_with_secret` is there for a worker whose health path
+  needs it.
+- **An answer counts only from a live worker.** If the worker has exited
+  by the time a start probe is answered, the answer came from something
+  else on the port: the start fails (`StartFailed`), or a restart is
+  counted as a crash, and the endpoint is not handed out.
+- **The steady probe's kill goes through the child handle**, which only
+  signals a process that has not been reaped yet, instead of a raw pid.
+- Tests: `crates/llama/tests/hardening.rs` (API key in the environment
+  with no secret), `crates/worker/tests/probe.rs` (an answer after the
+  worker exited, with a probe the test releases), `crates/worker/src/spec.rs`
+  (which probe sends the secret). The crash stand-in in the llama tests now
+  stays up until its first start is done, since an early exit is no
+  longer taken for a start.
+- Still open: the port is chosen and released before the worker binds it
+  (F22). A process that takes the port in between and answers while the
+  worker is alive is not detected.
+
+## 2026-12-08 · Memory held for a start until its server is healthy
+
+Fixes #68.
+
+- `RamGate` gains `reserve(model_bytes) -> Result<Reservation, RamDenial>`
+  with a default that only calls `admit` and holds nothing, so an existing
+  gate, the engine's included, keeps working unchanged.
+- `ReservingGate` (`crates/inference-core/src/gate/reserving.rs`) wraps a
+  gate: each admission asks the wrapped gate about its own bytes plus
+  every reservation still held, one admission at a time. A refusal says
+  how much is held for models still starting.
+- The supervisor asks through `reserve` on every start and restart and
+  keeps the `Reservation` in the launch: released once the start probe
+  says healthy (the memory is then in use, and a gate that reads the
+  machine sees it), or when the launch ends or is stopped.
+- To get the effect, the engine wraps its gate in one `ReservingGate` and
+  hands it to every supervisor. Without that, behaviour is as before.
+- Tests: unit tests for reservations (including eight threads racing for a
+  budget of three), and `crates/llama/tests/gate.rs`: two supervisors
+  sharing a gate with room for one, and a stopped start giving its memory
+  back.
+- `gate.rs` became `gate/mod.rs` plus `gate/reserving.rs`.
 ## 2026-12-08 · Log capture reads every line to the end
 
 Fixes #65.
@@ -222,78 +309,3 @@ Fixes #84 (F1), #86 (F3), #85 (F2), #61, #62, #63, #64, #66, #67 and #83.
   later start with `Stopped`. No shared contract changed:
   `ServiceState` and `WorkerError` are this repo's own; the frozen
   provider trait and chat types are untouched.
-
-## 2026-12-08 · Docs wording
-
-- The docs, `CLAUDE.md` and the README describe the product and the
-  contribution rules only; the protocol crate's two scopes are named the
-  client direction and the server direction throughout. No behavior, API
-  or test changed.
-
-## 2026-12-08 · Stress tests, cross-crate tests and known-defect repros
-
-- **Stress tests that pass** (`crates/llama/tests/stress.rs`,
-  `crates/provider/tests/stress.rs`): concurrent cold starts (one worker,
-  one gate check), start/stop churn, mixed requests and stops, kill -9 and
-  crash-on-start loops through the breaker and `reset`, idle unload churn
-  and steady load, 48 concurrent chat streams on one worker and one secret,
-  streams dropped halfway. Each counts launches with the stand-in; the
-  supervisor tests that stop their worker check none is left alive. The whole set passed ten consecutive runs,
-  and the mixed test in its current form passed 80 runs in a row on a
-  busy machine. It runs ten rounds of one `stop` against seven requests
-  on a running worker, so it never enters a stop that overlaps a start
-  or another stop; those are defects below, and its first form, with stops from several
-  callers at once, failed on them from time to time.
-- **New defect, found by that test (#83):** a `stop` that arrives
-  while another `stop` is waiting for the worker to exit returns at once
-  and reports `Stopped`. The next request then starts a second worker next
-  to the first, and the first `stop` returns without ending its worker,
-  which stays running. Ignored test
-  `overlapping_stops_never_leave_two_workers` in
-  `crates/llama/tests/stress.rs`; it failed the same way on every run.
-  Fixed since by the lifecycle entry above.
-- **No test outcome rests on real time.** The repros that wait for a
-  `stop` move the clock only while a task waits on it
-  (`advance_while_waiting` in the testkit), so a slow machine cannot use
-  up the time they allow. The stop-during-start repro (#62) runs on one
-  thread, with the stop begun by the memory gate itself, and checks
-  whether a restart is waiting on the clock. The idle-unload repro (F2)
-  follows each idle check on the clock. The scripted server reads a
-  request up to its Content-Length before it answers.
-- **Known defects, one `#[ignore]`d test each, with the issue in the
-  reason:** supervisor #61, #62, #64, #65; local provider #69; download #71;
-  protocol #72 to #79 (since fixed); overlapping stops #83; F1 #84, F2
-  #85, F3 #86 and
-  F10 #87 of `architecture-backlog.md`. Run them with `cargo test -- --ignored` (protocol server-side
-  ones need `--features server`). Found by reading, no test yet: #63, #66,
-  #67, #68, #70; the xtask CLI items are #80.
-- No production code changed; no shared contract, wire format or the
-  frozen trait changed, so nothing needs `needs-master`. Deviation: the
-  defects are reported and not fixed here, because each fix changes the
-  behavior of a ported module and needs its own branch.
-
-## 2026-12-06 · Architecture review, feature backlog, a test for the restart defect
-
-- **[architecture.md](architecture.md):** architecture, components, data
-  flow, twelve risks, optimizations (loading, memory, performance, batching,
-  API) and 23 prioritized remaining features. Issue-ready descriptions are in
-  [architecture-backlog.md](architecture-backlog.md) and
-  [architecture-backlog-2.md](architecture-backlog-2.md).
-- **Defect found, not fixed here (P0, F1):** a request that arrives while
-  the monitor waits out a crash backoff launches a second worker. The test
-  `a_request_during_a_crash_backoff_joins_the_restart` in
-  `crates/llama/tests/lifecycle.rs` reproduces it and is `#[ignore]`d until
-  the fix, so `cargo test` skips it; run it with
-  `cargo test -p isonomic-llama --test lifecycle -- --ignored` (today: three
-  launches, two workers alive). Two more P0 defects by reading, with no test
-  yet: idle unload can stop a model mid-request (F2) and `stop` cannot
-  interrupt a first start (F3). These three come before any other work.
-- **Testkit:** `COUNTING_STANDIN` records each launch itself and `Launches`
-  reads the count and the live workers; dropping it kills every recorded
-  worker still running, so a failing test leaves no process behind.
-- No production code changed. Deviations: the defects are documented and
-  not fixed, because the fix changes the behavior of a ported module and
-  each needs its own branch and test; the issues for F1 to F23 are not
-  opened yet (one per feature, label `feature`; F5, F6, F7, F15 and F17
-  wait for a decision on a shared contract); nothing was run against a real server,
-  so statements about server flags are marked "to verify".
