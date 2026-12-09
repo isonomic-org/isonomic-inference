@@ -104,7 +104,8 @@ fn stream_error(message: &str) -> GatewayError {
 #[derive(Debug, Default)]
 pub(crate) struct ToolIndexer {
     by_id: std::collections::HashMap<String, u32>,
-    next: u32,
+    /// One past the highest index used so far.
+    next: u64,
 }
 
 impl ToolIndexer {
@@ -113,7 +114,9 @@ impl ToolIndexer {
             (Some(index), _) => index,
             (None, Some(id)) => match self.by_id.get(id) {
                 Some(&index) => index,
-                None => self.next,
+                None => u32::try_from(self.next).map_err(|_| {
+                    GatewayError::Protocol("no tool call index is left for a new call".into())
+                })?,
             },
             // A later fragment without an index could belong to any call.
             (None, None) => {
@@ -125,7 +128,7 @@ impl ToolIndexer {
         if let Some(id) = id {
             self.by_id.entry(id.to_string()).or_insert(index);
         }
-        self.next = self.next.max(index.saturating_add(1));
+        self.next = self.next.max(u64::from(index) + 1);
         Ok(index)
     }
 }
@@ -425,6 +428,20 @@ mod tests {
             [0, 1, 0],
             "a new id takes the next index, a known one its own"
         );
+    }
+
+    #[test]
+    fn explicit_and_missing_indexes_mix() {
+        let mut indexer = ToolIndexer::default();
+        assert_eq!(indexer.place(Some(0), Some("a")).unwrap(), 0);
+        assert_eq!(indexer.place(None, Some("b")).unwrap(), 1);
+        assert_eq!(indexer.place(None, Some("a")).unwrap(), 0);
+        assert_eq!(indexer.place(Some(5), None).unwrap(), 5);
+        assert_eq!(indexer.place(None, Some("c")).unwrap(), 6);
+        // Past the highest index there is no room for a new call.
+        assert_eq!(indexer.place(Some(u32::MAX), Some("d")).unwrap(), u32::MAX);
+        assert!(indexer.place(None, Some("e")).is_err());
+        assert_eq!(indexer.place(None, Some("d")).unwrap(), u32::MAX);
     }
 
     #[test]
