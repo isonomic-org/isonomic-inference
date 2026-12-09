@@ -23,7 +23,8 @@ The spec is [spec.md](spec.md). Entries up to and including #29 are in
 - **The steady probe's kill goes through the child handle**, which only
   signals a process that has not been reaped yet, instead of a raw pid.
 - Tests: `crates/llama/tests/hardening.rs` (API key in the environment
-  with no secret; an answer after the worker exited), `crates/worker/src/spec.rs`
+  with no secret), `crates/worker/tests/probe.rs` (an answer after the
+  worker exited, with a probe the test releases), `crates/worker/src/spec.rs`
   (which probe sends the secret). The crash stand-in in the llama tests now
   stays up until its first start is done, since an early exit is no
   longer taken for a start.

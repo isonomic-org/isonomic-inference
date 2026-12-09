@@ -246,8 +246,10 @@ impl Actor {
         };
         // An answer only counts while this launch's process is alive: if it
         // exited, whatever answered on its port is not the worker, and it
-        // must not be handed the endpoint and its secret.
-        if healthy && matches!(launch.child_exited(), Some(true)) {
+        // must not be handed the endpoint and its secret. A failed answer
+        // from an exited worker is its exit. If the exit cannot be told
+        // (`None`), the worker is taken to be alive.
+        if matches!(launch.child_exited(), Some(true)) {
             return self.on_exit();
         }
         if healthy {
@@ -265,9 +267,6 @@ impl Actor {
                 let _ = waiter.send(Ok(endpoint.clone()));
             }
             return;
-        }
-        if matches!(launch.child_exited(), Some(true)) {
-            return self.on_exit();
         }
         let timed_out = self
             .deadline

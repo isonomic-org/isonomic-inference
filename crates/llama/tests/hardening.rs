@@ -12,9 +12,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use common::{Rig, SLEEPER};
-use isonomic_inference_testkit::{
-    process_gone, pump_until, read_lines, wait_until, RECORDING_STANDIN,
-};
+use isonomic_inference_testkit::{process_gone, read_lines, wait_until, RECORDING_STANDIN};
 use isonomic_llama::{ApiKeyMode, LlamaError, ServiceState, API_KEY_ENV, ENV_ALLOW_LIST};
 
 /// Variables a POSIX shell adds to its own environment. The stand-in is a
@@ -204,50 +202,4 @@ async fn the_worker_dies_with_its_parent() {
     parent.wait().unwrap();
 
     wait_until("the orphaned worker to be killed", || process_gone(worker)).await;
-}
-
-/// Whether `pid` has exited and waits to be reaped.
-fn is_zombie(pid: u32) -> bool {
-    let out = std::process::Command::new("ps")
-        .args(["-o", "stat=", "-p", &pid.to_string()])
-        .output()
-        .unwrap();
-    String::from_utf8_lossy(&out.stdout)
-        .trim_start()
-        .starts_with('Z')
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn an_answer_on_the_port_after_the_worker_exited_is_not_a_start() {
-    let rig = Rig::new().await;
-    // The worker runs until told to go, then exits without being asked.
-    let script = "#!/bin/sh\nwhile [ ! -e \"$(dirname \"$0\")/go\" ]; do sleep 0.01; done\n";
-    let config = rig.config(script);
-    let interval = config.probe_interval;
-    let sup = std::sync::Arc::new(rig.supervisor(config));
-    // The first probe goes unanswered while the worker is alive.
-    rig.server.set_hung(true);
-    let start = tokio::spawn({
-        let sup = sup.clone();
-        async move { sup.ensure_running().await }
-    });
-    wait_until("the first probe", || {
-        !rig.server.requests_to("GET /health").is_empty()
-    })
-    .await;
-    let pid = sup.pid().await.expect("a worker is running");
-    rig.server.set_hung(false);
-
-    // The worker exits between two probes.
-    std::fs::write(rig.dir.path().join("go"), "").unwrap();
-    wait_until("the worker to exit", || is_zombie(pid)).await;
-
-    // The next probe is answered on the port: that is not the worker.
-    pump_until("the next probe", &rig.clock, interval, || {
-        rig.server.requests_to("GET /health").len() >= 2
-    })
-    .await;
-    let err = start.await.unwrap().unwrap_err();
-    assert!(matches!(err, LlamaError::StartFailed), "{err:?}");
-    assert_eq!(sup.state(), ServiceState::Stopped);
 }
