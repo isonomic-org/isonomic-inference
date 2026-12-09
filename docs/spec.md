@@ -100,9 +100,10 @@ process and handles starts, stops, restarts and unloads one at a time.
   kill it and let the crash path restart it.
 - **Crash recovery.** Backoff from 1 s doubling to 60 s. A worker that has
   stayed healthy for ten minutes (the breaker window) since its last start
-  restarts after 1 s again, whether or not it was ever unloaded. More than five
-  restarts in ten minutes trips the breaker: the worker is `Degraded`, its
-  last 50 log lines are kept, and `reset` allows another attempt.
+  restarts after 1 s again, whether or not it was ever unloaded. More than
+  five restarts in ten minutes trips the breaker: the worker is
+  `Degraded`, its last 50 log lines are kept, and `reset` allows another
+  attempt.
 - **Idle unload.** After the idle timeout with no activity the worker is
   stopped on purpose. This is not counted as a crash, and the next request
   starts it again. Activity (`touch`, and every streamed token) keeps the
