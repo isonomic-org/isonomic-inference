@@ -1,8 +1,9 @@
 # Isonomic Inference: status
 
 What is actually built, newest first, with every deviation and deferral.
-The spec is [spec.md](spec.md). Older entries, from 6 to 8 December 2026, are
-in [status-archive-2.md](status-archive-2.md); earlier ones are in
+The spec is [spec.md](spec.md). Older entries of 9 December 2026 are in
+[status-archive-3.md](status-archive-3.md), those from 6 to 8 December in
+[status-archive-2.md](status-archive-2.md), and earlier ones in
 [status-archive.md](status-archive.md).
 
 ## 2026-12-09 · Server build checked before a start (F11)
@@ -19,7 +20,8 @@ Fixes #115.
   `WorkerError::BuildUnreadable`. Nothing is admitted or launched then. A
   passed check is not repeated for the same supervisor; a failed one is,
   at the next start. Restarts go through the same check.
-- The version run is started like a worker: the allow-listed environment
+- The version run is started like a worker (and refused like one where
+  there is no guardian): the allow-listed environment
   only (no secret), no input, its own process group with a guardian; its
   group is killed after a time-out, and what it leaves behind after it
   exits. `isonomic_worker::run_once` does this, called from a new
@@ -36,6 +38,62 @@ Fixes #115.
 - Tests: `crates/llama/tests/build_check.rs` with stand-ins (new enough,
   too old, an older format, garbage, no output, a hang killed on the
   clock, checked once), stressed 100 times under full CPU load.
+
+## 2026-12-09 · No worker starts where there is no guardian (F20)
+
+Fixes #111.
+
+- Off Unix the guardian was a no-op and there is no process group, so a
+  worker could have outlived this process. Now `WorkerSpec::validate`
+  refuses every start there with `WorkerError::UnsupportedPlatform`
+  (naming the operating system) before the memory gate is asked or
+  anything is spawned, and the guardian itself fails to start there
+  instead of doing nothing (`crates/worker/src/process.rs`, `spec.rs`).
+  The local provider reports it as `GatewayError::Unavailable`.
+- `docs/spec.md` names the supported platforms: macOS and Linux.
+- Test: a unit test of the platform check, both ways. The non-Unix build
+  was checked to compile (`cargo check --target x86_64-pc-windows-gnu`);
+  no test runs there, since nothing targets it.
+
+## 2026-12-09 · The local chat stream is decoded by the protocol crate (F4)
+
+Fixes #116.
+
+- `LocalLlama::chat` feeds the response bytes to the protocol crate's event
+  framing (`SseParser`) and chat decoder (`Chat::parse_event`,
+  `ChatDecoder`) under the default `Limits`, and maps each event's deltas
+  to one `ChatChunk` (`ChatStreamDecoder` in `crates/provider/src/sse.rs`).
+  The provider's own line parser (`LineBuffer`, `parse_stream_line`) is
+  gone: one line and one event are held at a time, each under a limit, and
+  at most 512 tool-call ids are remembered. Nothing after `[DONE]` is
+  read, so a bad line after it does not fail a complete reply.
+- A line over `max_line_bytes` (1 MiB) or an event over `max_event_bytes`
+  (4 MiB) ends the stream with `GatewayError::Protocol`; the chunks before
+  it are still delivered (`a_line_over_the_limit_is_a_protocol_error` in
+  `tests/stress.rs`, unit tests with small limits).
+- Kept, with their tests: an error event or an `error:` line ends the
+  stream with `GatewayError::Protocol` and the server's message; a stream
+  without `[DONE]` is an error; a line ends at LF, CRLF or a bare CR; a
+  last line without an ending still counts (the end of the bytes ends it);
+  tool calls without an index are placed by their id (`ToolIndexer`, which
+  reads such an event again with the places filled in). The provider's
+  integration tests pass unchanged.
+- Protocol crate, internal only: the event framing reads a line
+  `error: <value>` (not a standard field) as an event named `error`, and
+  the chat decoder reads an event named `error` as an error (an error
+  object, wrapped or not, a JSON string or plain text). Remote chat
+  streams get the same; the messages and responses formats now also get
+  an event for such a line and read its data as usual. No public API changed
+  (`crates/protocol/tests/wire_tolerance.rs`).
+- Differences from the old parser: a line that is not UTF-8 is a protocol
+  error rather than decoded lossily; at most 512 tool calls per stream
+  (`max_stream_tool_calls`); a call's id and name come only on its first
+  fragment, and a fragment with no new text gives no `ToolCallDelta`;
+  several `data:` lines of one event are joined, as event streams define;
+  a line with leading spaces is not read (event streams define that too);
+  an `error` field that is `true` is no longer an error. An error without
+  a message names its code or type. A refusal is still not carried by
+  `ChatChunk`.
 
 ## 2026-12-09 · Launch tuning owned by the config; fetch arguments reserved (F8)
 
@@ -210,91 +268,3 @@ Fixes #104.
 - Still not covered: a process that takes the port and answers while the
   worker is alive and has not yet failed to bind. Passing the listening
   socket to the worker would close that, and stays out of scope.
-
-## 2026-12-09 · Catalogue: entries that cannot answer left out; always-reasoning models
-
-Fixes #56 and #58; part of #59.
-
-- **Left out until a chat template override exists:**
-  `olmo-3-7b-instruct-q4-k-m` and `olmo-3.1-32b-instruct-q4-k-m` (their
-  built-in template fails to parse with `--jinja` when a request has no
-  tools: the 7B never loads, the 32B answers every chat request 400), and
-  `magistral-small-2509-q4-k-m` (its file's template is only the name
-  `mistral-v7-tekken`, so the prompt is that text and the replies are
-  unrelated to the conversation). The catalogue now has 27 chat models and
-  6 embedding models. A test keeps the three out.
-- **Catalogue rule** (`docs/spec.md`): an entry joins once its file has
-  loaded on the bundled server and answered.
-- **`always_reasons`** (optional row field, default false) on `ModelEntry`:
-  the model reasons before every answer and ignores the switch that turns
-  reasoning off. Set on `deepseek-r1-0528-qwen3-8b-q4-k-m`, whose `about`
-  now says so.
-- **`LocalLlama::with_always_reasons`**: for such a model, a chat request
-  that would go out with reasoning off (asked by the request, or forced by
-  `ReasoningPolicy::AlwaysOff`) is refused before the server starts, with
-  `GatewayError::Unavailable` naming the model and saying to ask with
-  reasoning on. Before, it reasoned until the token limit and the reply had
-  no text. Requests with reasoning on or unset are served as before (unset
-  still sends nothing and keeps the launch default); the model reasons
-  either way, so a small token limit can still be used up before the
-  answer. Tests
-  in `crates/provider/tests/always_reasons.rs`. Neither frozen file
-  changes.
-- **Still open in #59:** the engine has to pass the catalogue's
-  `always_reasons` to `with_always_reasons` when it builds the provider,
-  and decide how its own reasoning-off requests use such a model (on an
-  Intel Mac, where reasoning is always off, the model is refused every
-  time). A way to stop this model's reasoning that it honours is not found.
-- `cargo xtask models` notes an always-reasoning entry.
-
-## 2026-12-09 · The start-interval test waits for the right sleep
-
-Fixes #101.
-
-- `ManualClock::sleeping_for(duration)` counts the waiting sleeps that end
-  exactly that long from now, so a test can tell a retry interval from a
-  probe timeout that is running at the same time.
-- `a_worker_is_probed_at_the_start_interval_until_its_probe_passes` waits
-  for the 5 s wait between start probes before it moves the clock; before,
-  it could move the clock while only the probe's timeout was waiting, and
-  then hang. 200 runs in a row passed with all cores busy.
-
-## 2026-12-09 · Catalogue addresses pinned to a commit
-
-Fixes #57.
-
-- Every `source_url` in `crates/library/models.json` and `models/*.json`
-  names a commit of the model's repository in place of `main`. Each commit
-  is one at which the host serves the file with exactly the entry's
-  `size_bytes` and `sha256`; for 35 entries that is the newest commit.
-- `qwen3.8-27b-q4-k-m`: its file on `main` changed (now 19403678976
-  bytes). The entry is pinned to `a316ea5`, the newest commit that still
-  serves the recorded file (18973870528 bytes, `c600de03…`), so it installs
-  again unchanged. The newer file is not adopted until it has been run.
-- `ModelEntry::source_revision()` returns the pinned commit, or `None` for
-  a branch, a tag or a malformed address. `crates/library/tests/catalogue.rs`
-  fails on any entry without one, and on an address that does not end in
-  the entry's file name.
-- `cargo xtask check-catalogue [<id>...]` sends one HEAD request per entry
-  (redirects not followed, 30 s limit each) and compares the host's
-  `x-linked-size` and `x-linked-etag` with the entry, and `x-repo-commit`
-  with the pin; a missing header is a failure. It needs the network and is
-  run by hand, not in CI; its comparison is unit-tested offline. On
-  9 December all 36 entries matched.
-- Not done here: the engine could compare a download's `content-length`
-  with `size_bytes` before writing anything.
-
-## 2026-12-09 · Tool calls without an index; a refused chunk changes nothing
-
-Fixes #70.
-
-- The local provider keeps a `ToolIndexer` per stream
-  (`crates/provider/src/sse.rs`). A fragment with an index goes there; one
-  without an index but with an id goes where that id went before, or else
-  to the next index not yet used. A server that sends each call in its own
-  event without an index now gets one call per id instead of a refused
-  stream. A fragment with neither is still refused.
-- `ToolCallAssembler::push` applies a chunk whole or not at all: a refused
-  chunk leaves the assembler as it was.
-- `ToolCallAssembler::finish` never gives a call an id (`call_<index>`)
-  that the model gave another call; it adds a suffix instead.

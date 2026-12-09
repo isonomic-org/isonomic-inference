@@ -18,12 +18,13 @@ use isonomic_inference_core::{
 use isonomic_llama::{
     ActivityGuard, Endpoint, LlamaError, LlamaSupervisor, ServerMode, ServiceState,
 };
+use isonomic_model_protocol::Limits;
 
 use crate::provider::{ChatStream, GatewayError, InferenceProvider};
+use crate::sse::ChatStreamDecoder;
 
 mod embed;
 
-use crate::sse::{parse_stream_line, LineBuffer, SseEvent, ToolIndexer};
 pub use embed::DEFAULT_EMBEDDING_BATCH;
 
 /// Whether a request may turn reasoning on.
@@ -274,40 +275,23 @@ impl InferenceProvider for LocalLlama {
             // In flight until the stream ends or is dropped.
             let _activity = activity;
             let mut bytes = response.bytes_stream();
-            let mut lines = LineBuffer::default();
-            let mut indexer = ToolIndexer::default();
-            let mut done = false;
-            'outer: loop {
-                let (batch, ended) = match bytes.next().await {
-                    Some(chunk) => (lines.push(&chunk?), false),
-                    None => (lines.finish().into_iter().collect(), true),
+            // Bounded: one line and one event at a time, under the
+            // protocol crate's default limits.
+            let mut decoder = ChatStreamDecoder::new(Limits::default());
+            loop {
+                let (items, ended) = match bytes.next().await {
+                    Some(read) => (decoder.push(&read?), false),
+                    None => (decoder.finish(), true),
                 };
-                for line in batch {
-                    match parse_stream_line(&line, &mut indexer)? {
-                        SseEvent::Chunk(c) => {
-                            // Active streams count as activity for idle unload.
-                            supervisor.touch();
-                            yield c;
-                        }
-                        SseEvent::Done => {
-                            done = true;
-                            break 'outer;
-                        }
-                        SseEvent::Ignore => {}
-                    }
+                for item in items {
+                    let chunk = item?;
+                    // Active streams count as activity for idle unload.
+                    supervisor.touch();
+                    yield chunk;
                 }
-                if ended {
+                if ended || decoder.is_done() {
                     break;
                 }
-            }
-            // The model server always ends a stream with `[DONE]`. Without
-            // it the reply may be cut short: say so rather than end as if it
-            // were complete. A server that leaves the marker out is not
-            // supported.
-            if !done {
-                Err(GatewayError::Protocol(
-                    "the stream ended before the server marked it complete".to_string(),
-                ))?;
             }
         };
         Ok(Box::pin(stream) as ChatStream)

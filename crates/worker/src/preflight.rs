@@ -64,6 +64,13 @@ pub async fn run_once(
     clock: &dyn Clock,
     limit: Duration,
 ) -> Result<RunOutput, RunError> {
+    if !process::GUARDIAN_SUPPORTED {
+        let why = format!("no guardian on {}", std::env::consts::OS);
+        return Err(RunError::Spawn(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            why,
+        )));
+    }
     let mut run = Group(process::spawn_worker(binary, args, env).map_err(RunError::Spawn)?);
     let stdout = run.0.child.stdout.take();
     let stderr = run.0.child.stderr.take();

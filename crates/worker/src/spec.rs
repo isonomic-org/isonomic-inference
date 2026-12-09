@@ -17,6 +17,7 @@ use isonomic_inference_core::RamDenial;
 
 use crate::health::probe_http;
 use crate::preflight::Preflight;
+use crate::process;
 use crate::state::restart_backoff_secs;
 use crate::supervisor::Endpoint;
 
@@ -174,7 +175,12 @@ impl WorkerSpec {
 
     /// Refuse a spec that would widen the worker's environment or take over
     /// an argument the supervisor owns.
+    ///
+    /// Also refuses to run any worker on a platform without a guardian
+    /// (anything but Unix): there the worker would have no process group
+    /// and could outlive this process.
     pub fn validate(&self) -> Result<(), WorkerError> {
+        platform_check(process::GUARDIAN_SUPPORTED)?;
         let secret_var = match &self.secret {
             SecretMode::PerLaunch { env_var } => Some(env_var.as_str()),
             SecretMode::Disabled => None,
@@ -225,6 +231,15 @@ impl fmt::Debug for WorkerSpec {
     }
 }
 
+/// Refuse to start a worker where there is no guardian.
+fn platform_check(has_guardian: bool) -> Result<(), WorkerError> {
+    if has_guardian {
+        Ok(())
+    } else {
+        Err(WorkerError::UnsupportedPlatform(std::env::consts::OS))
+    }
+}
+
 fn default_backoff(attempt: u32) -> Duration {
     Duration::from_secs(restart_backoff_secs(attempt))
 }
@@ -253,6 +268,8 @@ pub enum WorkerError {
     BuildTooOld { found: u32, minimum: u32 },
     #[error("could not read the worker binary's build: {0}")]
     BuildUnreadable(String),
+    #[error("workers cannot be started on {0}: it has no guardian to end them with this process")]
+    UnsupportedPlatform(&'static str),
 }
 
 impl WorkerError {
@@ -275,6 +292,7 @@ impl WorkerError {
                 minimum: *minimum,
             },
             WorkerError::BuildUnreadable(why) => WorkerError::BuildUnreadable(why.clone()),
+            WorkerError::UnsupportedPlatform(os) => WorkerError::UnsupportedPlatform(os),
         }
     }
 }
@@ -373,6 +391,23 @@ mod tests {
                 other => panic!("expected EnvNotAllowed for {name}, got {other:?}"),
             }
         }
+    }
+
+    #[test]
+    fn a_platform_without_a_guardian_is_refused() {
+        assert!(platform_check(true).is_ok());
+        match platform_check(false) {
+            Err(WorkerError::UnsupportedPlatform(os)) => assert_eq!(os, std::env::consts::OS),
+            other => panic!("expected UnsupportedPlatform, got {other:?}"),
+        }
+        let err = WorkerError::UnsupportedPlatform("plan9");
+        assert!(err.to_string().contains("plan9"));
+        assert!(matches!(
+            err.duplicate(),
+            WorkerError::UnsupportedPlatform("plan9")
+        ));
+        // Linux and macOS have one.
+        assert_eq!(process::GUARDIAN_SUPPORTED, cfg!(unix));
     }
 
     #[test]
