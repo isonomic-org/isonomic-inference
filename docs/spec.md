@@ -136,7 +136,15 @@ its API key variable (`LLAMA_API_KEY`).
 the mode, the context window (`-c`, 8,192 tokens by default), the number of
 request slots (`-np 1`) and, for chat, whether the model thinks before it
 answers (`-rea`, off by default). That is the launch default; a request can
-override it (see provider).
+override it (see provider). Launch tuning, chosen by the engine's hardware
+profile: GPU layers (`-ngl`), CPU threads (`-t`), batch size (`-b`) and
+memory locking (`--load-mode`); unset, nothing is sent.
+
+**No fetching, no other machines.** The server's own arguments for
+downloading a model (from an address, a model repository or a built-in
+preset) and for reaching another machine (remote compute, tool servers,
+remote tool runtimes, private media addresses) are reserved, as are its
+built-in tools. Models come only from the verified download.
 
 **One server, one job.** The llama.cpp server restricts an instance to
 embeddings when started with `--embeddings` and refuses embeddings otherwise.
