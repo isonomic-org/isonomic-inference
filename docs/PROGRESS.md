@@ -65,6 +65,24 @@ alone.
 | F22 · A start whose port was taken goes on on a new port | #104 | done |
 | F23 · Speech and image workers | none | open: needs a spec per worker |
 
+## Models on the person's other devices
+
+This repository's part of the first release, whole models between two
+computers. Spec: [spec-compute.md](spec-compute.md).
+
+| Step | Task | State |
+| --- | --- | --- |
+| Loopback only | The spec says the model server is reached by other devices only through the engine | done |
+| Probe | Fixed and live halves of the capacity record, Linux and macOS | done, with the unknowns in status.md |
+| Device list | Accelerator memory from the model server itself | done |
+| Estimate | Memory need from the model file, budget, fit | done; not yet checked against measured loads |
+| Weight sources | One downloader for the published address and another device; holder side by hash | done |
+| Store limit | Keep-free default, eviction choice, removal under the lock | done; files are not yet named by hash |
+| Server builds | CUDA and Vulkan | open: packaged with the engine |
+| Rates | Benchmark table and self-calibration | open: needs the reference devices |
+| Per-chunk check | A bad chunk refused before it is written | open: second release |
+| Split models | Stage server | open: not offered; the flag stays reserved |
+
 ## State on 13 December 2026
 
 - Every issue is closed except #54, which the pull request

@@ -7,6 +7,57 @@ The spec is [spec.md](spec.md). Older entries of 9 December 2026 are in
 [status-archive-2.md](status-archive-2.md), and earlier ones in
 [status-archive.md](status-archive.md).
 
+## 2026-12-13 · Models on the person's other devices: probe, estimate, transfer
+
+Spec: [spec-compute.md](spec-compute.md). This repository's part of the
+first release, whole models between two computers.
+
+- `crates/probe` (new): the fixed and live halves of the capacity record.
+  Linux reads `/proc`, `/sys` and `/etc/os-release` under a root; macOS
+  reads `sysctl`. `Sampler` keeps the last live sample.
+- `crates/estimate` (new): the memory a load needs from the GGUF metadata
+  (weights, context cache, working buffers), the label rule when the
+  metadata is short, a device's budget by kind of memory, and the fit.
+- `crates/llama`: `server_devices` and `parse_devices` read the model
+  server's `--list-devices`, run like the build check.
+- `crates/library`: a download reads from any `WeightSource`. The HTTP
+  code moved unchanged into `PublishedSource`; `StoreSource` reads another
+  store. `ensure_model_from_any` and `ensure_model_files_from` try sources
+  in order and resume across them. `WeightStore` serves catalogue files by
+  hash; `plan_eviction` and `default_keep_free` are the store's limit.
+  New error `ModelError::Source`, and `ModelError::is_source_failure`.
+- The model server is still reached on loopback only; the spec says so.
+- Tests: `crates/probe/tests/linux.rs`, `crates/estimate/tests/estimate.rs`,
+  `crates/llama/tests/devices.rs`, `crates/library/tests/peer.rs` (two
+  stores, catalogue-only serving, a link refused, a corrupt copy dropped
+  and the next source used, a lost device resumed by the next source, a
+  reply from the wrong offset refused, a silent device given up on at the
+  stall limit on the manual clock), `crates/library/tests/store_limit.rs`.
+  Every earlier download test passes unchanged.
+
+Deviations and deferrals, stated plainly:
+
+- The stall limit now covers the whole request to a source. For the
+  published address, a refused range and the request for the whole file
+  that follows share one limit instead of one each.
+- Not read yet, so reported unknown: the thermal state on Linux and macOS;
+  power and processor use on macOS; NVIDIA memory on Linux and the
+  accelerator's share of unified memory on macOS until the model server's
+  device list fills them in.
+- Performance and efficiency cores are counted as logical processors. A
+  processor whose kinds Linux does not list is unknown, not "all
+  performance".
+- The estimate has not been checked against measured loads. Its working
+  buffer figure is a rough rule. Sliding-window caches are counted as full,
+  so they are overestimated. The state of recurrent layers is not counted.
+- Not done here: builds of the model server for CUDA and Vulkan (packaged
+  with the engine), the benchmark table and self-calibration, files named
+  by hash with an index, a check per chunk before it is written, and
+  splitting a model across devices (the server's flag stays reserved).
+- The `weights` stream's framing belongs to the SDK and the role check and
+  priority to the engine. Neither exists yet. The interfaces they must match
+  are in the spec.
+
 ## 2026-12-13 · Architecture documents moved out; the state of the work
 
 Fixes #54.
