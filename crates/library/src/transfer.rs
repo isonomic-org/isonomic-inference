@@ -1,9 +1,9 @@
 // Copyright 2026 Anud Inc.
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! One transfer of a model file: the request (a range request when a part
-//! file is resumed), the free-space check, the stall limit, coalesced
-//! progress, and the verified rename.
+//! One transfer of a model file from one source: the request (from the
+//! part file's length when one is resumed), the free-space check, the stall
+//! limit, coalesced progress, and the verified rename.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -11,18 +11,17 @@ use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
 use isonomic_inference_core::{timeout, Clock, Sleep};
-use reqwest::header::{CONTENT_RANGE, RANGE};
-use reqwest::StatusCode;
 
 use crate::download::{DownloadProgress, ModelError, ModelSpec};
 use crate::lock::FileGuard;
 use crate::options::DownloadOptions;
 use crate::part_file::PartFile;
+use crate::source::{SourceReply, WeightSource};
 use crate::writer::Writer;
 
 /// What one download works with.
 pub(crate) struct Job<'a> {
-    pub(crate) client: &'a reqwest::Client,
+    pub(crate) source: &'a dyn WeightSource,
     pub(crate) spec: &'a ModelSpec,
     pub(crate) options: &'a DownloadOptions,
     pub(crate) dir: &'a Path,
@@ -46,14 +45,6 @@ impl Job<'_> {
             limit: self.options.stall_limit,
         }
     }
-}
-
-/// The server's answer and where its body starts in the file.
-struct Reply {
-    response: reqwest::Response,
-    start: u64,
-    /// The size of the whole file, or 0 when unknown.
-    total: u64,
 }
 
 /// Fetch the file, resuming `stale` when there is one, verify the whole
@@ -191,65 +182,25 @@ fn finish(
     })
 }
 
-/// Ask for the file from `offset` on. A server that ignores the range sends
-/// the whole file; one that refuses it, or answers with another range, is
-/// asked again for the whole file.
-async fn request(job: &Job<'_>, offset: u64) -> Result<Reply, ModelError> {
-    if offset > 0 {
-        let response = send(job, Some(offset)).await?;
-        let status = response.status();
-        if status != StatusCode::RANGE_NOT_SATISFIABLE {
-            let response = response.error_for_status()?;
-            if status == StatusCode::PARTIAL_CONTENT {
-                if let Some(total) = resumed_total(&response, offset) {
-                    return Ok(Reply {
-                        response,
-                        start: offset,
-                        total,
-                    });
-                }
-            } else if status == StatusCode::OK {
-                return Ok(whole(job, response));
-            }
+/// Ask the source for the file from `offset` on, within the stall limit.
+/// A reply that starts anywhere but there or at zero is refused.
+async fn request(job: &Job<'_>, offset: u64) -> Result<SourceReply, ModelError> {
+    let open = job.source.open(job.spec, offset);
+    let reply = if job.options.stall_limit.is_zero() {
+        open.await?
+    } else {
+        match timeout(&*job.options.clock, job.options.stall_limit, open).await {
+            Some(reply) => reply?,
+            None => return Err(job.stalled()),
         }
+    };
+    if reply.start != 0 && reply.start != offset {
+        return Err(ModelError::Source {
+            name: job.spec.file_name.clone(),
+            reason: format!("asked from byte {offset}, sent from byte {}", reply.start),
+        });
     }
-    let response = send(job, None).await?.error_for_status()?;
-    Ok(whole(job, response))
-}
-
-fn whole(job: &Job<'_>, response: reqwest::Response) -> Reply {
-    let total = response.content_length().unwrap_or(job.spec.size_bytes);
-    Reply {
-        response,
-        start: 0,
-        total,
-    }
-}
-
-/// The file's size from a `Content-Range: bytes <offset>-<last>/<size>`
-/// that runs from `offset` to the end of the file; `None` for any other.
-fn resumed_total(response: &reqwest::Response, offset: u64) -> Option<u64> {
-    let value = response.headers().get(CONTENT_RANGE)?.to_str().ok()?;
-    let (range, size) = value.trim().strip_prefix("bytes ")?.split_once('/')?;
-    let (first, last) = range.split_once('-')?;
-    let (first, last, size): (u64, u64, u64) =
-        (first.parse().ok()?, last.parse().ok()?, size.parse().ok()?);
-    (first == offset && last.checked_add(1) == Some(size)).then_some(size)
-}
-
-async fn send(job: &Job<'_>, from: Option<u64>) -> Result<reqwest::Response, ModelError> {
-    let mut request = job.client.get(&job.spec.url);
-    if let Some(from) = from {
-        request = request.header(RANGE, format!("bytes={from}-"));
-    }
-    let clock = &*job.options.clock;
-    if job.options.stall_limit.is_zero() {
-        return Ok(request.send().await?);
-    }
-    match timeout(clock, job.options.stall_limit, request.send()).await {
-        Some(response) => Ok(response?),
-        None => Err(job.stalled()),
-    }
+    Ok(reply)
 }
 
 /// Refuse to start when the probe knows there is less room than `required`.
@@ -278,7 +229,7 @@ async fn check_space(job: &Job<'_>, required: u64) -> Result<(), ModelError> {
 /// more for the last byte).
 async fn receive(
     job: &Job<'_>,
-    reply: Reply,
+    reply: SourceReply,
     writer: &Writer,
     progress: &mut impl FnMut(DownloadProgress),
 ) -> Result<(), ModelError> {
@@ -287,7 +238,7 @@ async fn receive(
     let total_bytes = reply.total;
     let mut received = reply.start;
     let mut reported: Option<(Instant, u64)> = None;
-    let mut stream = reply.response.bytes_stream();
+    let mut stream = reply.body;
     let mut last_byte = clock.now();
     let mut timer = stall_timer(clock, stall);
     loop {

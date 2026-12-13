@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Model download: checksum-verified fetch with progress reporting, cached
-//! under a models directory chosen by the caller.
+//! under a models directory chosen by the caller, from the published
+//! address or any other [`WeightSource`].
 //!
 //! The file a caller receives has always been hashed in full: a download is
 //! written to its own `.part` file and renamed into place only after the
@@ -28,6 +29,7 @@ use crate::file_name::file_name_problem;
 use crate::lock::lock_file;
 use crate::options::DownloadOptions;
 use crate::part_file::take_stale_part;
+use crate::source::{PublishedSource, WeightSource};
 use crate::transfer::{download, Job};
 use crate::writer::file_sha256;
 
@@ -103,6 +105,26 @@ pub enum ModelError {
     /// for the next call to resume, where the models directory allows it.
     #[error("download of {name} stalled: nothing arrived for {limit:?}")]
     Stalled { name: String, limit: Duration },
+    /// The source could not send the file, or sent something other than
+    /// what was asked for. Another source may still have it.
+    #[error("the source of {name} failed: {reason}")]
+    Source { name: String, reason: String },
+}
+
+impl ModelError {
+    /// Whether another source might succeed where this one failed: true
+    /// for what a source sent or did not send, false for what is wrong
+    /// here (the name, the path, the disk, the space).
+    pub fn is_source_failure(&self) -> bool {
+        matches!(
+            self,
+            ModelError::Http(_)
+                | ModelError::ChecksumMismatch { .. }
+                | ModelError::TooLarge { .. }
+                | ModelError::Stalled { .. }
+                | ModelError::Source { .. }
+        )
+    }
 }
 
 /// Ensure `spec` is present and checksum-verified under `cache_dir`, downloading if absent.
@@ -137,6 +159,45 @@ pub async fn ensure_model_with(
 /// progress interval set by the caller.
 pub async fn ensure_model_using(
     client: &reqwest::Client,
+    spec: &ModelSpec,
+    cache_dir: &Path,
+    options: &DownloadOptions,
+    progress: impl FnMut(DownloadProgress),
+) -> Result<PathBuf, ModelError> {
+    let source = PublishedSource { client };
+    ensure_model_from(&source, spec, cache_dir, options, progress).await
+}
+
+/// [`ensure_model_using`] reading from the sources in order: the first
+/// that delivers a file with the right hash wins. A source that fails
+/// (see [`ModelError::is_source_failure`]) hands over to the next, which
+/// resumes what the failed one left where the file may be resumed; bytes
+/// with a wrong hash are never kept. The last failure is returned when all
+/// fail. No source is an error.
+pub async fn ensure_model_from_any(
+    sources: &[&dyn WeightSource],
+    spec: &ModelSpec,
+    cache_dir: &Path,
+    options: &DownloadOptions,
+    mut progress: impl FnMut(DownloadProgress),
+) -> Result<PathBuf, ModelError> {
+    let mut last = ModelError::Source {
+        name: spec.file_name.clone(),
+        reason: "no source was given".into(),
+    };
+    for source in sources {
+        match ensure_model_from(*source, spec, cache_dir, options, &mut progress).await {
+            Ok(path) => return Ok(path),
+            Err(e) if e.is_source_failure() => last = e,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(last)
+}
+
+/// [`ensure_model_using`] reading from `source`.
+pub async fn ensure_model_from(
+    source: &dyn WeightSource,
     spec: &ModelSpec,
     cache_dir: &Path,
     options: &DownloadOptions,
@@ -185,7 +246,7 @@ pub async fn ensure_model_using(
     }
 
     let job = Job {
-        client,
+        source,
         spec,
         options,
         dir: cache_dir,

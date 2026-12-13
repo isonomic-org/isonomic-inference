@@ -35,17 +35,7 @@ impl FreeSpace for SystemFreeSpace {
     #[cfg(unix)]
     #[allow(clippy::unnecessary_cast)] // The field types differ by platform.
     fn available_bytes(&self, dir: &Path) -> Option<u64> {
-        use std::os::unix::ffi::OsStrExt;
-        let path = std::ffi::CString::new(dir.as_os_str().as_bytes()).ok()?;
-        let mut stat = std::mem::MaybeUninit::<libc::statvfs>::uninit();
-        // SAFETY: `path` is a NUL-terminated string that outlives the call,
-        // and `stat` points to writable memory of the right type.
-        let rc = unsafe { libc::statvfs(path.as_ptr(), stat.as_mut_ptr()) };
-        if rc != 0 {
-            return None;
-        }
-        // SAFETY: the call succeeded, so it filled in `stat`.
-        let stat = unsafe { stat.assume_init() };
+        let stat = statvfs(dir)?;
         Some((stat.f_bavail as u64).saturating_mul(stat.f_frsize as u64))
     }
 
@@ -53,6 +43,36 @@ impl FreeSpace for SystemFreeSpace {
     fn available_bytes(&self, _dir: &Path) -> Option<u64> {
         None
     }
+}
+
+/// The size of the file system `dir` is on, in bytes (on Unix,
+/// `statvfs`); `None` where that is not known.
+#[cfg(unix)]
+#[allow(clippy::unnecessary_cast)] // The field types differ by platform.
+pub fn disk_total_bytes(dir: &Path) -> Option<u64> {
+    let stat = statvfs(dir)?;
+    Some((stat.f_blocks as u64).saturating_mul(stat.f_frsize as u64))
+}
+
+/// The size of the file system `dir` is on; not known on this platform.
+#[cfg(not(unix))]
+pub fn disk_total_bytes(_dir: &Path) -> Option<u64> {
+    None
+}
+
+#[cfg(unix)]
+fn statvfs(dir: &Path) -> Option<libc::statvfs> {
+    use std::os::unix::ffi::OsStrExt;
+    let path = std::ffi::CString::new(dir.as_os_str().as_bytes()).ok()?;
+    let mut stat = std::mem::MaybeUninit::<libc::statvfs>::uninit();
+    // SAFETY: `path` is a NUL-terminated string that outlives the call,
+    // and `stat` points to writable memory of the right type.
+    let rc = unsafe { libc::statvfs(path.as_ptr(), stat.as_mut_ptr()) };
+    if rc != 0 {
+        return None;
+    }
+    // SAFETY: the call succeeded, so it filled in `stat`.
+    Some(unsafe { stat.assume_init() })
 }
 
 /// Settings for [`crate::ensure_model_using`].

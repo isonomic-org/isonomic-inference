@@ -15,10 +15,11 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use crate::download::{
-    download_limit, ensure_model_using, DownloadProgress, ModelError, ModelSpec,
+    download_limit, ensure_model_from_any, DownloadProgress, ModelError, ModelSpec,
 };
 use crate::file_name::file_name_problem;
 use crate::options::DownloadOptions;
+use crate::source::{PublishedSource, WeightSource};
 
 /// Ensure every file in `specs` is present and verified under `cache_dir`,
 /// downloading what is missing. Returns their paths in the same order; the
@@ -27,6 +28,19 @@ use crate::options::DownloadOptions;
 /// listed twice (in any case), is refused.
 pub async fn ensure_model_files(
     client: &reqwest::Client,
+    specs: &[ModelSpec],
+    cache_dir: &Path,
+    options: &DownloadOptions,
+    progress: impl FnMut(DownloadProgress),
+) -> Result<Vec<PathBuf>, ModelError> {
+    let source = PublishedSource { client };
+    ensure_model_files_from(&[&source], specs, cache_dir, options, progress).await
+}
+
+/// [`ensure_model_files`] reading each file from the sources in order, as
+/// [`crate::ensure_model_from_any`] does.
+pub async fn ensure_model_files_from(
+    sources: &[&dyn WeightSource],
     specs: &[ModelSpec],
     cache_dir: &Path,
     options: &DownloadOptions,
@@ -63,7 +77,7 @@ pub async fn ensure_model_files(
     let mut started: Option<usize> = None;
     let mut fetched = false;
     for (index, spec) in specs.iter().enumerate() {
-        let path = ensure_model_using(client, spec, cache_dir, options, |event| match event {
+        let path = ensure_model_from_any(sources, spec, cache_dir, options, |event| match event {
             DownloadProgress::Started { .. } => {
                 fetched = true;
                 // The set starts once; a file that starts again from zero

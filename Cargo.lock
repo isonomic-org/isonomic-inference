@@ -567,6 +567,7 @@ dependencies = [
 name = "isonomic-model-library"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "bytes",
  "futures-util",
  "hex",
