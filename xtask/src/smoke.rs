@@ -1,8 +1,10 @@
 // Copyright 2026 Anud Inc.
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! `cargo xtask smoke`: one chat completion and one embedding against a real
-//! model server and a real model, with a report meant to be pasted back.
+//! `cargo xtask smoke`: one chat completion, one tool call round trip, one
+//! embedding and, with a reranking model, one rerank against a real model
+//! server and real models, with a report meant to be pasted back. Every
+//! launch takes its tuning from the probe, as the engine's would.
 //!
 //! This is the one test in the repo that is not hermetic, and it is opt-in.
 
@@ -14,7 +16,7 @@ use std::time::{Duration, Instant};
 use futures_util::StreamExt;
 use isonomic_inference_core::{ChatMessage, ChatRequest, EmbedRequest, FixedGate, SystemClock};
 use isonomic_llama::{
-    server_build, LlamaConfig, LlamaSupervisor, Pooling, ServerMode, TESTED_BUILD,
+    server_build, LaunchTuning, LlamaConfig, LlamaSupervisor, Pooling, ServerMode, TESTED_BUILD,
 };
 use isonomic_provider::{InferenceProvider, LocalLlama};
 
@@ -24,6 +26,7 @@ struct Options {
     server: PathBuf,
     model: PathBuf,
     embedding_model: Option<PathBuf>,
+    rerank_model: Option<PathBuf>,
     max_tokens: u32,
     start_timeout: Duration,
 }
@@ -33,6 +36,7 @@ pub fn run(argv: &[String]) -> Result<(), String> {
         "server",
         "model",
         "embedding-model",
+        "rerank-model",
         "max-tokens",
         "start-timeout",
     ];
@@ -41,6 +45,7 @@ pub fn run(argv: &[String]) -> Result<(), String> {
         server: PathBuf::from(args.require("server")?),
         model: PathBuf::from(args.require("model")?),
         embedding_model: args.get("embedding-model").map(PathBuf::from),
+        rerank_model: args.get("rerank-model").map(PathBuf::from),
         max_tokens: args.positive("max-tokens", 64, u32::MAX.into())? as u32,
         start_timeout: Duration::from_secs(args.positive("start-timeout", 300, 86_400)?),
     };
@@ -48,6 +53,7 @@ pub fn run(argv: &[String]) -> Result<(), String> {
         Some(&options.server),
         Some(&options.model),
         options.embedding_model.as_ref(),
+        options.rerank_model.as_ref(),
     ]
     .into_iter()
     .flatten()
@@ -82,8 +88,17 @@ async fn smoke(options: &Options) -> (String, bool) {
     );
     row(&mut out, "model", &describe(&options.model));
 
+    let _ = writeln!(out, "\nmachine");
+    let (record, tuning) = crate::smoke_steps::machine(&mut out);
+    crate::smoke_steps::estimate(
+        &mut out,
+        &record,
+        &options.model,
+        isonomic_llama::DEFAULT_CONTEXT_SIZE,
+    );
+
     let _ = writeln!(out, "\nchat");
-    let chat_ok = match chat_phase(options, &mut out).await {
+    let chat_ok = match chat_phase(options, tuning, &mut out).await {
         Ok(()) => true,
         Err(failure) => {
             fail(&mut out, &failure);
@@ -92,7 +107,7 @@ async fn smoke(options: &Options) -> (String, bool) {
     };
 
     let _ = writeln!(out, "\nembedding");
-    let embed_ok = match embed_phase(options, &mut out).await {
+    let embed_ok = match embed_phase(options, tuning, &mut out).await {
         Ok(()) => true,
         Err(failure) => {
             fail(&mut out, &failure);
@@ -100,7 +115,22 @@ async fn smoke(options: &Options) -> (String, bool) {
         }
     };
 
-    let passed = chat_ok && embed_ok;
+    let rerank_ok = match &options.rerank_model {
+        None => true,
+        Some(model) => {
+            let _ = writeln!(out, "\nrerank");
+            row(&mut out, "model", &describe(model));
+            match rerank_phase(options, model, tuning, &mut out).await {
+                Ok(()) => true,
+                Err(failure) => {
+                    fail(&mut out, &failure);
+                    false
+                }
+            }
+        }
+    };
+
+    let passed = chat_ok && embed_ok && rerank_ok;
     let _ = writeln!(out, "\nresult: {}", if passed { "PASS" } else { "FAIL" });
     let _ = writeln!(out, "===== end =====");
     (out, passed)
@@ -111,7 +141,7 @@ struct Failure {
     logs: Vec<String>,
 }
 
-fn row(out: &mut String, label: &str, value: &str) {
+pub(crate) fn row(out: &mut String, label: &str, value: &str) {
     let _ = writeln!(out, "  {label:<18} {value}");
 }
 
@@ -169,9 +199,11 @@ fn supervisor(
     model: &Path,
     mode: ServerMode,
     pooling: Option<Pooling>,
+    tuning: LaunchTuning,
 ) -> LlamaSupervisor {
     let mut config = LlamaConfig::new(options.server.clone(), model.to_path_buf());
     config.mode = mode;
+    config.tuning = tuning;
     config.idle_unload = None;
     config.start_timeout = options.start_timeout;
     // Start probes back off from 100 ms; a 250 ms ceiling keeps the
@@ -188,10 +220,19 @@ fn failure(supervisor: &LlamaSupervisor, error: impl ToString) -> Failure {
     }
 }
 
-async fn chat_phase(options: &Options, out: &mut String) -> Result<(), Failure> {
-    let supervisor = Arc::new(supervisor(options, &options.model, ServerMode::Chat, None));
+async fn chat_phase(
+    options: &Options,
+    tuning: LaunchTuning,
+    out: &mut String,
+) -> Result<(), Failure> {
+    let config = supervisor(options, &options.model, ServerMode::Chat, None, tuning);
+    let supervisor = Arc::new(config);
     let provider = LocalLlama::new(Arc::clone(&supervisor), "smoke");
-    let result = chat(options, &supervisor, &provider, out).await;
+    let mut result = chat(options, &supervisor, &provider, out).await;
+    if result.is_ok() {
+        let _ = writeln!(out, "\ntool call");
+        result = crate::smoke_steps::tool_call(&provider, out).await;
+    }
     supervisor.stop().await;
     result.map_err(|error| failure(&supervisor, error))
 }
@@ -293,7 +334,11 @@ async fn chat(
     Ok(())
 }
 
-async fn embed_phase(options: &Options, out: &mut String) -> Result<(), Failure> {
+async fn embed_phase(
+    options: &Options,
+    tuning: LaunchTuning,
+    out: &mut String,
+) -> Result<(), Failure> {
     // A server instance does one job, so embeddings get their own launch.
     // Without a dedicated embedding model, the chat model is reused with
     // mean pooling.
@@ -306,9 +351,24 @@ async fn embed_phase(options: &Options, out: &mut String) -> Result<(), Failure>
         ),
     };
     row(out, "model", &label);
-    let supervisor = Arc::new(supervisor(options, model, ServerMode::Embedding, pooling));
+    let config = supervisor(options, model, ServerMode::Embedding, pooling, tuning);
+    let supervisor = Arc::new(config);
     let provider = LocalLlama::new(Arc::clone(&supervisor), "smoke-embed");
     let result = embed(&supervisor, &provider, out).await;
+    supervisor.stop().await;
+    result.map_err(|error| failure(&supervisor, error))
+}
+
+async fn rerank_phase(
+    options: &Options,
+    model: &Path,
+    tuning: LaunchTuning,
+    out: &mut String,
+) -> Result<(), Failure> {
+    let config = supervisor(options, model, ServerMode::Rerank, None, tuning);
+    let supervisor = Arc::new(config);
+    let provider = LocalLlama::new(Arc::clone(&supervisor), "smoke-rerank");
+    let result = crate::smoke_steps::rerank(&supervisor, &provider, out).await;
     supervisor.stop().await;
     result.map_err(|error| failure(&supervisor, error))
 }

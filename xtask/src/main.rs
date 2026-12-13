@@ -7,6 +7,7 @@ mod args;
 mod catalogue;
 mod models;
 mod smoke;
+mod smoke_steps;
 
 use std::io::Write;
 use std::process::ExitCode;
@@ -57,9 +58,10 @@ usage: cargo xtask <task>
 
 tasks:
   smoke --server <path> --model <gguf> [--embedding-model <gguf>]
-        [--max-tokens <n>] [--start-timeout <secs>]
-      Run one chat completion and one embedding against a real model server
-      and print a report to paste back.
+        [--rerank-model <gguf>] [--max-tokens <n>] [--start-timeout <secs>]
+      Run one chat completion, one tool call, one embedding and, with a
+      reranking model, one rerank against a real model server, and print a
+      report to paste back.
 
   models
       List the models in the library manifest.

@@ -11,9 +11,10 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use isonomic_inference_core::{Capability, ModelMetadata, ModelRef};
+use isonomic_inference_core::{Capability, EmbedPrefixes, ModelMetadata, ModelRef};
 use serde::{Deserialize, Serialize};
 
+use crate::describe::{description_problem, ModelFormat};
 use crate::download::ModelSpec;
 use crate::file_name::file_name_problem;
 use crate::model_files::{files_problem, is_sha256_hex, ModelFile};
@@ -73,6 +74,18 @@ pub struct ModelEntry {
     /// the size is that of all of them (see [`crate::model_files`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<ModelFile>,
+    /// The model these weights are one quantisation of, so a list can group
+    /// them (`qwen3.5-4b`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub family: Option<String>,
+    #[serde(default)]
+    pub format: ModelFormat,
+    /// How the weights are quantised, as the file name spells it (`Q4_K_M`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quantisation: Option<String>,
+    /// For an embedding model, text put before queries and documents.
+    #[serde(default, skip_serializing_if = "EmbedPrefixes::is_empty")]
+    pub embed_prefixes: EmbedPrefixes,
 }
 
 impl ModelEntry {
@@ -121,6 +134,8 @@ struct ManifestFile {
     default_chat: ModelRef,
     #[serde(default)]
     default_embeddings: Option<ModelRef>,
+    #[serde(default)]
+    default_rerank: Option<ModelRef>,
     /// The default chat model by the machine's memory in GB, as text keys.
     #[serde(default)]
     default_chat_by_ram: BTreeMap<String, ModelRef>,
@@ -139,6 +154,7 @@ pub struct Manifest {
     entries: Vec<ModelEntry>,
     default_chat: ModelRef,
     default_embeddings: Option<ModelRef>,
+    default_rerank: Option<ModelRef>,
     /// (memory in GB, model), smallest memory first.
     default_chat_by_ram: Vec<(u32, ModelRef)>,
 }
@@ -200,6 +216,7 @@ impl Manifest {
             entries: file.models,
             default_chat: file.default_chat,
             default_embeddings: file.default_embeddings,
+            default_rerank: file.default_rerank,
             default_chat_by_ram: by_ram,
         };
         manifest.check_default(&manifest.default_chat, Capability::Chat)?;
@@ -208,6 +225,9 @@ impl Manifest {
         }
         if let Some(id) = &manifest.default_embeddings {
             manifest.check_default(id, Capability::Embeddings)?;
+        }
+        if let Some(id) = &manifest.default_rerank {
+            manifest.check_default(id, Capability::Rerank)?;
         }
         Ok(manifest)
     }
@@ -262,6 +282,11 @@ impl Manifest {
     pub fn default_embeddings(&self) -> Option<&ModelEntry> {
         self.default_embeddings.as_ref().and_then(|id| self.get(id))
     }
+
+    /// The default reranking model, if the manifest names one.
+    pub fn default_rerank(&self) -> Option<&ModelEntry> {
+        self.default_rerank.as_ref().and_then(|id| self.get(id))
+    }
 }
 
 fn validate(entry: &ModelEntry) -> Result<(), ManifestError> {
@@ -293,6 +318,9 @@ fn validate(entry: &ModelEntry) -> Result<(), ManifestError> {
     }
     if let Some(problem) = files_problem(entry) {
         return Err(invalid(&problem));
+    }
+    if let Some(problem) = description_problem(entry) {
+        return Err(invalid(problem));
     }
     Ok(())
 }

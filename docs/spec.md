@@ -17,11 +17,15 @@ the real memory gate, and the directory models are stored in.
 
 ## Crates
 
+The probe, the memory estimate, reranking and the catalogue's descriptive
+fields are specified in [spec-local.md](spec-local.md).
+
 ### inference-core
 
 Types every other crate agrees on. No process, network or file-system code.
 
-- `ModelRef`, `ModelMetadata`, `License`, `Capability` (chat or embeddings).
+- `ModelRef`, `ModelMetadata`, `License`, `Capability` (chat, embeddings
+  or rerank), `EmbedKind` and `EmbedPrefixes`.
 - The chat and embedding wire types: `ChatRequest`, `ChatMessage`,
   `ChatChunk`, `EmbedRequest`, `Embeddings`, `ModelInfo`, `ProviderHealth`,
   `ProviderId`, `CostEstimate`. Their shape is frozen.
@@ -198,8 +202,9 @@ the mode, the context window (`-c`, 8,192 tokens by default), the number of
 request slots (`-np 1`) and, for chat, whether the model thinks before it
 answers (`-rea`, off by default). That is the launch default; a request can
 override it (see provider). Launch tuning, chosen by the engine's hardware
-profile: GPU layers (`-ngl`), CPU threads (`-t`), batch size (`-b`) and
-memory locking (`--load-mode`); unset, nothing is sent.
+profile or taken from the probe (spec-local.md): GPU layers (`-ngl`),
+CPU threads (`-t`), batch size (`-b`) and memory locking (`--load-mode`);
+unset, nothing is sent.
 
 **No fetching, no other machines.** The server's own arguments for
 downloading a model (from an address, a model repository or a built-in
@@ -215,8 +220,8 @@ unreadable build with a typed error.
 
 **One server, one job.** The llama.cpp server restricts an instance to
 embeddings when started with `--embeddings` and refuses embeddings otherwise.
-So an instance is started for chat or for embeddings (`ServerMode`), and
-serving both takes two instances.
+So an instance is started for chat, for embeddings or for reranking
+(`ServerMode`), and serving two of them takes two instances.
 
 ### provider
 
@@ -237,7 +242,8 @@ serving both takes two instances.
     with no text. An unset choice still keeps the launch default and is
     served; the model reasons either way, so the token limit has to leave
     room for the answer after the reasoning;
-  - embeddings;
+  - embeddings; reranking and embeddings of one kind with their identity
+    (spec-local.md);
   - model listing with the capability of the server instance;
   - health from the worker's state;
   - a cost of zero for local inference;
@@ -305,9 +311,11 @@ outside the workspace.
   server, an injected clock. No test may depend on the machine's free
   memory, real timers, a GPU or the network.
 - **One real smoke test, opt-in.** `cargo xtask smoke` takes a path to a real
-  model server binary and a small model, runs one chat completion and one
-  embedding, and prints a block to paste back: versions, load time, tokens
-  per second, and the last log lines on failure.
+  model server binary and a small model, runs one chat completion, one tool
+  call round trip, one embedding and, given a reranking model, one rerank,
+  with launch tuning from the probe, and prints a block to paste back: the
+  machine, the memory estimate, versions, load time, tokens per second, and
+  the last log lines on failure.
 - Before pushing: `cargo fmt --all`,
   `cargo clippy --all-targets --all-features -- -D warnings`, `cargo test`.
 
@@ -334,5 +342,6 @@ Which test proves which item is listed in the worker entry of
 
 The router, remote providers, API keys for remote services, the HTTP
 endpoint (the protocol crate translates; the engine serves and calls), the
-hardware profile, the real memory gate, binary bundling, speech, image and
+hardware profile (the engine derives it; the probe it reads is here), the
+real memory gate, binary bundling, speech, image and
 video models, and anything with a UI.

@@ -7,6 +7,75 @@ The spec is [spec.md](spec.md). Older entries of 9 December 2026 are in
 [status-archive-2.md](status-archive-2.md), and earlier ones in
 [status-archive.md](status-archive.md).
 
+## 2026-12-13 · Probe, memory estimate, reranking, embedding kinds, catalogue fields
+
+Spec: [spec-local.md](spec-local.md).
+
+- New crate `isonomic-probe`: the machine's record (processor, memory,
+  accelerators with their memory kind) and a live sample (memory
+  available, load, power, free NVIDIA memory). Linux reads `/proc`, `/sys`
+  and the NVIDIA tool; macOS runs `sysctl`, `vm_stat` and `pmset`.
+- New crate `isonomic-estimate`: reads a GGUF header (bounded, nothing
+  after the tensor table) and prices a launch: weights, cache per token or
+  state per slot, scratch, and the accelerator's part; a budget from the
+  probe and a plan with the most layers that fit.
+- `ServerMode::Rerank` (`--reranking`, now reserved), `Capability::Rerank`,
+  `LocalLlama::rerank`; the fake server answers `/v1/rerank`.
+- `LaunchTuning::from_probe` and `LaunchTuning::from_plan`.
+- Catalogue: `family`, `format`, `quantisation` on every entry,
+  `weights_hash()`, `embed_prefixes` for the Nomic and Qwen3 embedding
+  models, `default_rerank`, and one reranking entry
+  (`qwen3-reranker-0.6b-q8`, Apache-2.0), not a draft: downloaded, its
+  hash matched, and it answered on the tested server build.
+- `LocalLlama::embed_as(kind, inputs)`: prefixes per kind, and the vectors'
+  model, weights hash and length.
+- `cargo xtask smoke` prints the probe and the estimate, takes tuning from
+  the probe, and runs a tool call round trip and (with `--rerank-model`) a
+  rerank.
+
+**Verified on a real server.** `cargo xtask smoke` passed on 13 December
+2026 with build 12387 on Linux arm64 (8 threads, 32 GB, no GPU), with the
+default chat model Qwen3.5 4B, the default embedding model and the new
+reranker: the chat model called `get_weather({"city":"Paris"})` and
+answered from the tool's result, the passage that answers the query scored
+best, embeddings came back with 768 dimensions. The estimate for the chat
+model at 8,192 tokens was 3.79 GB; the server reported 3,613 MiB (3.79 GB)
+of buffers (weights 3,218 MiB, attention cache 256 MiB, recurrent state
+50 MiB, scratch 88 MiB). For the reranker at 8,192 tokens: 1,552 MiB
+estimated, 1,536 MiB reported; for a BERT-style reranker, 468 MiB
+estimated, 431 MiB reported. On that build `-ngl` defaults to `auto` and `--fit` to on, so the
+server already offloads by default; tuning from the probe makes the choice
+explicit and the same on every build.
+
+**Deviations and deferrals.**
+
+- Not run on a Mac: the Metal path, the macOS probe on a real system and
+  the unified-memory budget are tested with stand-in commands and fixed
+  records only. The default working-set share on Apple silicon (two
+  thirds, three quarters above 36 GiB) is an assumption until the system's
+  own figure is read; the probe reports only a limit someone has set.
+- The estimate is checked against two models on one machine, not the
+  benchmark set. Sliding-window layers are priced as full attention when
+  the file does not say which layers use the window (an upper bound).
+- The memory gate is still asked with file bytes: asking it with an
+  estimate (the rest of F7) changes the gate's contract, which the engine
+  implements. The estimate is ready for it.
+- Free GPU memory is read for NVIDIA only (through its tool, not its
+  library); thermal state is not read. Windows: only the platform.
+- Reranking and `embed_as` are methods of `LocalLlama`, not of the frozen
+  provider trait. The wire calls for them belong to the engine.
+- For the engine: `Capability` and `ServerMode` have a new variant, and
+  `ModelEntry` new public fields, so exhaustive matches and struct
+  literals there need the new cases.
+- Embedding prefixes come from each model's card as read on 13 December;
+  their effect on recall is not measured. EmbeddingGemma 2's card names
+  none, so it has none here.
+- Not done, unchanged: usage and timings (F5), typed errors (F6), request
+  controls (F15) and vision input (F17) need decisions on the frozen
+  types; the verified marker (F14) needs a spec change; the models still
+  marked as drafts are unconfirmed; the default for 8 GB machines is
+  unchanged until it is decided.
+
 ## 2026-12-13 · Architecture documents moved out; the state of the work
 
 Fixes #54.
