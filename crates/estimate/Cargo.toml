@@ -1,0 +1,18 @@
+[package]
+name = "isonomic-inference-estimate"
+description = "The memory a model load needs, read from its files, and the budget a device has for it"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+isonomic-inference-probe = { path = "../probe" }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

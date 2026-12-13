@@ -13,6 +13,7 @@
 
 mod build;
 mod config;
+mod devices;
 mod reserved;
 mod tuning;
 
@@ -27,6 +28,7 @@ pub use config::{
     ApiKeyMode, LlamaConfig, Pooling, Reasoning, ServerMode, API_KEY_ENV, DEFAULT_CONTEXT_SIZE,
     ENV_ALLOW_LIST, HEALTH_PATH, SETTINGS_DIR_ENV, WORKER_NAME,
 };
+pub use devices::{parse_devices, server_devices, DevicesError, RuntimeDevice};
 pub use isonomic_worker::{
     probe_http, restart_backoff_secs, should_trip_breaker, ActivityGuard, Endpoint, ServiceState,
     BREAKER_WINDOW, LOG_RING_CAPACITY,

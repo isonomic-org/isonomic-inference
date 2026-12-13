@@ -1,9 +1,11 @@
 [workspace]
 resolver = "2"
 members = [
+    "crates/estimate",
     "crates/inference-core",
     "crates/library",
     "crates/llama",
+    "crates/probe",
     "crates/protocol",
     "crates/provider",
     "crates/testkit",

@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 isonomic-inference-core = { path = "../inference-core" }
 isonomic-worker = { path = "../worker" }
+thiserror = { workspace = true }
 
 [dev-dependencies]
 isonomic-inference-testkit = { path = "../testkit" }

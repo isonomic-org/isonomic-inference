@@ -526,6 +526,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "isonomic-inference-estimate"
+version = "0.1.0"
+dependencies = [
+ "isonomic-inference-probe",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
+name = "isonomic-inference-probe"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "tempfile",
+]
+
+[[package]]
 name = "isonomic-inference-testkit"
 version = "0.1.0"
 dependencies = [
@@ -542,6 +559,7 @@ dependencies = [
  "isonomic-inference-testkit",
  "isonomic-worker",
  "tempfile",
+ "thiserror",
  "tokio",
 ]
 
