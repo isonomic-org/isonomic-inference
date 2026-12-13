@@ -37,6 +37,8 @@ impl fmt::Display for ModelRef {
 pub enum Capability {
     Chat,
     Embeddings,
+    /// Scores passages against a query, for re-ordering search results.
+    Rerank,
 }
 
 impl Capability {
@@ -45,7 +47,43 @@ impl Capability {
         match self {
             Capability::Chat => "chat",
             Capability::Embeddings => "embeddings",
+            Capability::Rerank => "rerank",
         }
+    }
+}
+
+/// The kind of text an embedding model is given.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum EmbedKind {
+    /// A search: what a person asks.
+    Query,
+    /// What is searched: a note, a file, a passage.
+    Document,
+}
+
+/// Text an embedding model expects before each kind of input. A model
+/// trained with such prefixes finds less without them.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct EmbedPrefixes {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub query: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub document: Option<String>,
+}
+
+impl EmbedPrefixes {
+    pub fn is_empty(&self) -> bool {
+        self.query.is_none() && self.document.is_none()
+    }
+
+    /// The prefix for `kind`; empty when the model needs none.
+    pub fn for_kind(&self, kind: EmbedKind) -> &str {
+        match kind {
+            EmbedKind::Query => self.query.as_deref(),
+            EmbedKind::Document => self.document.as_deref(),
+        }
+        .unwrap_or("")
     }
 }
 
@@ -132,6 +170,9 @@ mod tests {
         assert_eq!(info.context_length, Some(4096));
         assert_eq!(info.capabilities, vec!["chat".to_string()]);
         assert_eq!(Capability::Embeddings.as_str(), "embeddings");
+        assert_eq!(Capability::Rerank.as_str(), "rerank");
+        let parsed: Capability = serde_json::from_str("\"rerank\"").unwrap();
+        assert_eq!(parsed, Capability::Rerank);
         assert_eq!(meta.id.to_string(), "tiny-chat");
     }
 }

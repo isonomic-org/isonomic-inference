@@ -70,19 +70,22 @@ impl Reasoning {
 
 /// What one server instance is started to do. The llama.cpp server restricts
 /// an instance to embeddings when started with `--embeddings`, and refuses
-/// embeddings otherwise, so chat and embeddings need separate instances.
+/// embeddings otherwise, so chat and embeddings need separate instances. A
+/// reranking instance (`--reranking`) scores passages against a query, with
+/// a model made for it, and does nothing else.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ServerMode {
     #[default]
     Chat,
     Embedding,
+    Rerank,
 }
 
 /// How an embedding launch pools the model's token vectors into one vector
 /// per input (`--pooling`). Unset, the server uses the pooling the model
 /// file declares. The embeddings route the provider uses serves pooled
-/// vectors only, so there is no "none" here; reranking ("rank") is a
-/// different job and not offered either.
+/// vectors only, so there is no "none" here; reranking ("rank") is its own
+/// mode, [`ServerMode::Rerank`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pooling {
     /// The average of all token vectors.
@@ -140,7 +143,7 @@ pub struct LlamaConfig {
     /// default: the server's own defaults apply and nothing is sent.
     pub tuning: LaunchTuning,
     /// Pooling for embedding launches (`--pooling`); `None` keeps the
-    /// model's own. Ignored for chat launches.
+    /// model's own. Ignored for chat and reranking launches.
     pub pooling: Option<Pooling>,
     /// `None` (production): a free loopback port is chosen at every launch.
     /// `Some` is a seam for tests, where a fake server already owns a port.
@@ -316,12 +319,17 @@ fn owned_args(addr: SocketAddr, model: &Path, options: &ServerOptions) -> Vec<Os
         "-m".into(),
         model.as_os_str().to_owned(),
     ];
-    if options.mode == ServerMode::Embedding {
-        args.push("--embeddings".into());
-        if let Some(pooling) = options.pooling {
-            args.push("--pooling".into());
-            args.push(pooling.as_arg().into());
+    match options.mode {
+        ServerMode::Embedding => {
+            args.push("--embeddings".into());
+            if let Some(pooling) = options.pooling {
+                args.push("--pooling".into());
+                args.push(pooling.as_arg().into());
+            }
         }
+        // The reranking switch sets the pooling the scores need itself.
+        ServerMode::Rerank => args.push("--reranking".into()),
+        ServerMode::Chat => {}
     }
     args.push("-c".into());
     args.push(options.context_size.to_string().into());

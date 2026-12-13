@@ -22,6 +22,8 @@ pub const RESERVED_ARGS: &[&str] = &[
     "--api-key-file",
     "--embedding",
     "--embeddings",
+    "--rerank",
+    "--reranking",
     "-c",
     "--ctx-size",
     "-np",

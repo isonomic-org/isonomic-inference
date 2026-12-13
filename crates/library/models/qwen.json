@@ -2,6 +2,8 @@
   "models": [
     {
       "id": "qwen3.5-0.8b-q4-k-m",
+      "family": "qwen3.5-0.8b",
+      "quantisation": "Q4_K_M",
       "name": "Qwen3.5 0.8B (Q4_K_M)",
       "publisher": "Qwen",
       "about": "The smallest Qwen: quick replies on any machine, including CPU-only Intel Macs.",
@@ -18,6 +20,8 @@
     },
     {
       "id": "qwen3.5-2b-q4-k-m",
+      "family": "qwen3.5-2b",
+      "quantisation": "Q4_K_M",
       "name": "Qwen3.5 2B (Q4_K_M)",
       "publisher": "Qwen",
       "about": "A small all-rounder for everyday chat on modest machines.",
@@ -34,6 +38,8 @@
     },
     {
       "id": "qwen3.5-4b-q4-k-m",
+      "family": "qwen3.5-4b",
+      "quantisation": "Q4_K_M",
       "name": "Qwen3.5 4B (Q4_K_M)",
       "publisher": "Qwen",
       "about": "The recommended starter: strong tool calling and long context at 3 GB.",
@@ -50,6 +56,8 @@
     },
     {
       "id": "qwen3.5-9b-q4-k-m",
+      "family": "qwen3.5-9b",
+      "quantisation": "Q4_K_M",
       "name": "Qwen3.5 9B (Q4_K_M)",
       "publisher": "Qwen",
       "about": "The best tool calling for its size on 16 GB machines.",
@@ -66,6 +74,8 @@
     },
     {
       "id": "qwen3.6-27b-q4-k-m",
+      "family": "qwen3.6-27b",
+      "quantisation": "Q4_K_M",
       "name": "Qwen3.6 27B (Q4_K_M)",
       "publisher": "Qwen",
       "about": "A dense model for careful reasoning, agentic work and code.",
@@ -82,6 +92,8 @@
     },
     {
       "id": "qwen3.6-35b-a3b-ud-q4-k-xl",
+      "family": "qwen3.6-35b-a3b",
+      "quantisation": "UD-Q4_K_XL",
       "name": "Qwen3.6 35B-A3B (UD-Q4_K_XL)",
       "publisher": "Qwen",
       "about": "A fast mixture-of-experts model that excels at tool calling and agentic coding.",
@@ -98,6 +110,8 @@
     },
     {
       "id": "qwen3.8-27b-q4-k-m",
+      "family": "qwen3.8-27b",
+      "quantisation": "Q4_K_M",
       "name": "Qwen3.8 27B (Q4_K_M)",
       "publisher": "Qwen",
       "about": "The newest Qwen that fits a desktop, with adjustable thinking depth.",
@@ -114,6 +128,8 @@
     },
     {
       "id": "qwen3-coder-30b-a3b-instruct-q4-k-m",
+      "family": "qwen3-coder-30b-a3b-instruct",
+      "quantisation": "Q4_K_M",
       "name": "Qwen3 Coder 30B-A3B (Q4_K_M)",
       "publisher": "Qwen",
       "about": "A fast coding model for repository work and tool-driven edits.",

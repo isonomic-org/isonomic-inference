@@ -11,7 +11,9 @@
 //! request gets one vector per input (see [`fake_embedding`]), listed last
 //! input first with each item's `index`, and an input over
 //! [`FAKE_EMBED_INPUT_LIMIT`] bytes is refused as too large, like the real
-//! server refuses an input over its batch size.
+//! server refuses an input over its batch size. A rerank request
+//! (`/v1/rerank`) gets one score per document (see [`fake_rerank_score`]),
+//! best first with each item's `index`, as the real server sorts them.
 
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -28,6 +30,16 @@ pub const FAKE_EMBED_INPUT_LIMIT: usize = 256;
 /// over ten, then 0.2. For `"x"` that is `[0.1, 0.2]`.
 pub fn fake_embedding(input: &str) -> Vec<f32> {
     vec![(input.len() as f64 / 10.0) as f32, 0.2]
+}
+
+/// The fake server's score for a document against a query: how many of
+/// the query's words it contains.
+pub fn fake_rerank_score(query: &str, document: &str) -> f32 {
+    let words: Vec<String> = document.split_whitespace().map(str::to_lowercase).collect();
+    query
+        .split_whitespace()
+        .filter(|w| words.contains(&w.to_lowercase()))
+        .count() as f32
 }
 
 /// One request the fake server received.
@@ -283,6 +295,12 @@ async fn serve(mut sock: TcpStream, state: Arc<State>) {
                 .write_all(json_response(status, &body).as_bytes())
                 .await;
         }
+        "POST /v1/rerank" => {
+            let (status, body) = rerank_reply(&buf[header_end..]);
+            let _ = sock
+                .write_all(json_response(status, &body).as_bytes())
+                .await;
+        }
         _ => {
             let _ = sock
                 .write_all(
@@ -320,6 +338,35 @@ fn embeddings_reply(body: &[u8]) -> (&'static str, String) {
         })
         .collect();
     let reply = serde_json::json!({ "object": "list", "data": data });
+    ("200 OK", reply.to_string())
+}
+
+/// The status and body for a rerank request body: best score first. A
+/// document over [`FAKE_EMBED_INPUT_LIMIT`] bytes is refused as too large.
+fn rerank_reply(body: &[u8]) -> (&'static str, String) {
+    let request: serde_json::Value = serde_json::from_slice(body).unwrap_or_default();
+    let query = request["query"].as_str().unwrap_or_default();
+    let documents: Vec<String> =
+        serde_json::from_value(request["documents"].clone()).unwrap_or_default();
+    if documents.iter().any(|d| d.len() > FAKE_EMBED_INPUT_LIMIT) {
+        let error = serde_json::json!({ "error": {
+            "code": 400,
+            "message": "input is too large to process. increase the physical batch size",
+            "type": "invalid_request_error",
+        }});
+        return ("400 Bad Request", error.to_string());
+    }
+    let mut scored: Vec<(usize, f32)> = documents
+        .iter()
+        .map(|d| fake_rerank_score(query, d))
+        .enumerate()
+        .collect();
+    scored.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let results: Vec<serde_json::Value> = scored
+        .into_iter()
+        .map(|(index, score)| serde_json::json!({ "index": index, "relevance_score": score }))
+        .collect();
+    let reply = serde_json::json!({ "object": "list", "results": results });
     ("200 OK", reply.to_string())
 }
 

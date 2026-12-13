@@ -1,0 +1,18 @@
+[package]
+name = "isonomic-estimate"
+description = "Memory a model load needs, from the model file's header, and how much of it fits the accelerator"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+isonomic-probe = { path = "../probe" }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true
