@@ -106,11 +106,9 @@ async fn kill_9_restarts_on_the_backoff_schedule() {
 /// join that restart: one new worker, asked of the gate once, and nothing
 /// left running beside it.
 ///
-/// Ignored because it fails today: the request launches a worker of its own
-/// and the monitor launches another when the backoff ends, so two workers
-/// hold the model. The defect and its fix are F1 in
-/// `docs/architecture-backlog.md`; remove the attribute with that fix. Run
-/// it with `cargo test -p isonomic-llama --test lifecycle -- --ignored`.
+/// Before the fix for #84 the request launched a worker of its own and the
+/// monitor launched another when the backoff ended, so two workers held the
+/// model.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_request_during_a_crash_backoff_joins_the_restart() {
     let rig = Rig::new().await;

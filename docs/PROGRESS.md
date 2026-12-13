@@ -33,115 +33,88 @@ Updated at every issue boundary. Work resumes from here.
 | 7 | #39 | Benchmark every chat model on the Intel test machine | done |
 | 8 | #49 | Tool calls on the local provider: tools, calls, results, streamed fragments | done |
 
-Work the issues in this order. Each one states its Context, Acceptance
-criteria, Files in scope and Out of scope.
+## Features F1 to F23
 
-## Open
+The features found by the review of 6 December. Fifteen are done; eight
+remain, and each of those waits on something this repository cannot decide
+alone.
 
-- The gate for the protocol crate's client direction is met; item by item
-  in `docs/status-protocol.md`.
-- The server direction and the responses format are in main behind the
-  `server` feature, merged early in #35. Whether they stay is an open
-  decision.
-- Cargo.lock (#29) is committed.
-- Tool calls (#49): `ChatRequest::tools`/`tool_choice`,
-  `ChatMessage::tool_calls`/`tool_call_id`, `ChatChunk::tool_calls`; chat
-  launches pass `--jinja`. A real-model tool-call run is still to do.
+| Feature | Issue | State |
+| --- | --- | --- |
+| F1 · One start at a time: a request during a restart joins it | #84 | done |
+| F2 · Requests in flight keep the model loaded | #85 | done |
+| F3 · Stop interrupts a start; endpoint without the lock | #86 | done |
+| F4 · Local provider decodes its stream with the protocol crate | #116 | done |
+| F5 · Token usage and timings on the stream | none | open: needs a numbered decision (adds a field to the frozen `ChatChunk`) |
+| F6 · Typed errors: context overflow, crash during a stream, time to first byte | none | open: new `GatewayError` variants change a shared contract |
+| F7 · Memory gate is asked about the whole load | none | part done (#136: every file of a split model); context and slots change the gate, a shared contract |
+| F8 · Launch tuning owned by the config; fetch arguments reserved | #113 | done |
+| F9 · Start probes back off from 100 ms | #109 | done |
+| F10 · Embeddings: batching, typed parsing, pooling | #87 | done |
+| F11 · Server build check at launch | #115 | done |
+| F12 · Restart backoff resets after a stable period | #110 | done |
+| F13 · Downloads: resume, free-space check, stall limit, single flight | #130 | done |
+| F14 · Verified marker for cached models | none | open: the spec requires the hash on every call; needs approval |
+| F15 · Request controls: stop, top-p, seed, structured output | none | open: needs a numbered decision (adds fields to the frozen `ChatRequest`) |
+| F16 · Worker metrics and state reasons | #120 | done |
+| F17 · Vision input: projector file and image content | none | open: needs a numbered decision (image content on the frozen `ChatMessage`) |
+| F18 · Models split into several files | #134 | done |
+| F19 · Keep-alive per request and explicit unload | #121 | done |
+| F20 · No worker where there is no guardian | #111 | done |
+| F21 · Verification on real hardware | none | open: needs the test machine and the network (below) |
+| F22 · A start whose port was taken goes on on a new port | #104 | done |
+| F23 · Speech and image workers | none | open: needs a spec per worker |
+
+## State on 13 December 2026
+
+- Every issue is closed except #54, which the pull request
+  of 13 December closes: the architecture documents are no longer kept
+  here. No pull request is open.
+- The defects found on 8 December (#61 to #80, #83) and after (#101, #118,
+  #124, #128) are fixed, each with a test that runs by default. No test is
+  ignored because of a known defect.
+- The worker lifecycle has one owner per supervisor
+  (`crates/worker/src/actor/`): starts join, stops pre-empt, requests in
+  flight keep the model loaded.
+- Launch: the API key comes only from the supervisor; a start counts only
+  after the server logs that it listens on its own address; the server
+  reads no settings file; its fetch and remote-reach arguments are
+  reserved.
+- Downloads: plain file names only, a size limit, one download per file
+  across processes, resume, a free-space check and a stall limit.
+- Catalogue: every address is pinned to a commit
+  (`cargo xtask check-catalogue`). Three entries that could not answer
+  were left out (#56, #58, #60). For #59 the engine has to pass
+  `always_reasons` to `LocalLlama::with_always_reasons`.
+- Protocol crate: the client direction meets its gate
+  (`docs/status-protocol.md`). The server direction and the responses
+  format are in main behind the `server` feature; whether they stay is an
+  open decision.
 - Recommended chat default per hardware profile (#39): Qwen3.5 0.8B on
   Intel Macs (CPU only), with Qwen3.5 2B or Phi-3 mini as an opt-in;
   Qwen3.5 4B everywhere else. The engine makes the choice.
-
-- Test harness (#52, on main as `eaf48a0`, 4 Dec): stand-in scripts no
-  longer fail with "Text file busy" and dead ports stay reserved
-  (`DeadPort`); the suite is deterministic again.
-  `ManualClock::sleeping_for` (#101, 9 Dec) lets a test wait for one
-  particular sleep, such as the wait between start probes.
-- Stream errors (9 Dec, #118, #124): an `error:` line ends a chat,
-  messages or responses stream with the server's message.
-- Model server settings (9 Dec): the server reads no settings file; the
-  supervisor sets its settings directory (`WorkerSpec::owned_env`).
-- Model download (9 Dec): one download per file across processes that
-  share a models directory (`<file>.lock`); part files of a killed
-  download are removed.
-- F18 (9 Dec, #134): a catalogue entry may list split `files`;
-  `ensure_model_files` verifies all before the model is present;
-  `LlamaConfig::for_model_files` loads the first. The gate still sees the
-  first file only (with F7).
-- F13 (9 Dec, #130): an interrupted download keeps its part file and the
-  next call resumes it with a range request (whole file hashed again);
-  free space is checked through `FreeSpace` before the first byte; a
-  silent server is given up on after the stall limit on the clock;
-  `ensure_model_using` takes `DownloadOptions`.
-- F9 (9 Dec): start probes wait 100 ms, doubling to 5 s, so a model that
-  loads fast is ready fast.
-- F12 (9 Dec): a worker healthy for ten minutes restarts after 1 s again.
-- F20 (9 Dec): off Unix a worker start is refused with a typed error.
-- F16 (9 Dec): `WorkerSupervisor::metrics()` and a reason with every
-  state change; the local provider records time to first chunk.
-- F19 (9 Dec): `keep_loaded_for` holds off idle unload; `unload` frees
-  the worker once no request is in flight.
-- F22 (9 Dec): a start whose port another process took is launched again
-  on a new port, at most three times, without counting a crash.
-- F8 (9 Dec): launch tuning is `LlamaConfig::tuning` (GPU layers, threads,
-  batch size, memory locking); the server's fetch and remote-reach
-  arguments are reserved, checked against build b12387.
-- F10 (9 Dec, #87): embeddings go out in batches, are read straight into
-  `f32` vectors (anything else is a protocol error), a refused input is
-  named by its index, and `LlamaConfig::pooling` sets the pooling.
-- F11 (9 Dec, #115): `LlamaConfig::minimum_build` checks the server build
-  (`TESTED_BUILD` = 12387) before a start asks the gate.
-- F4 (9 Dec, #116): the local provider decodes its chat stream with the
-  protocol crate's framing and chat decoder, under its limits; the
-  provider's own line parser is gone.
-
-- **P0 lifecycle defects fixed** (8 Dec): F1 (#84), F2 (#85) and F3 (#86),
-  with #61 to #64, #66, #67 and #83. One task per supervisor now owns the
-  worker (`crates/worker/src/actor/`); see the newest entry in
-  `docs/status.md`.
-- **Launch checks** (8 Dec): the API key comes only from the supervisor,
-  health probes go without the secret, and an answer only counts from a
-  live worker; see the newest entry in `docs/status.md`.
-- The same review (`docs/architecture.md`) lists 23 remaining features,
-  F1 to F23 in `docs/architecture-backlog*.md`. Issues are open for F1
-  (#84), F2 (#85), F3 (#86) and F10 (#87), label `enhancement`; the
-  others are opened one per feature as they come up.
-
-- Protocol: usage totals are capped instead of wrapping, and the responses
-  stream encoder runs in linear time (`tests/usage_totals.rs`,
-  `tests/stream_cost.rs`).
-
-- Model download (8 Dec): one plain file name inside the models
-  directory, a size limit from the spec, one download per file in a
-  process, and no `.part` left after a failure (#71 fixed).
-
-- Protocol defects #72 to #79 are fixed; their tests run by default
-  (`crates/protocol/tests/wire_tolerance*.rs`).
-
 - Status docs: `docs/status.md` holds the newest entries; older ones are
-  in `docs/status-archive-3.md` (older ones of 9 Dec),
+  in `docs/status-archive-4.md` and `docs/status-archive-3.md` (9 Dec),
   `docs/status-archive-2.md` (6 to 8 Dec) and `docs/status-archive.md`
-  (before that), moved to stay under the size limit. The ignored repros wait on the test clock only
-  (`advance_while_waiting` in the testkit); none depends on real time.
+  (before that).
 
-## Next issues
+## What remains
 
-Bugs first, in this order:
+Nothing here can be finished inside this repository alone.
 
-1. The defects found on 8 December (#61 to #80) are fixed. Catalogue:
-   #57 is fixed (every address is pinned to a commit; check them with
-   `cargo xtask check-catalogue`), #56 and #58 are fixed by leaving the
-   three entries out, and #59 needs the engine to pass `always_reasons` to
-   `LocalLlama::with_always_reasons`.
-
-Then:
-
-1. The engine's model gateway calls models through this crate: it needs
-   `Messages`/`Chat::emit` for remote providers, `StreamDecoder` for their
-   streams, `parse_body` for whole replies and `decode_error` for failures,
-   plus a `BlobStore` over the engine's content store.
-2. Run the fuzz targets under the address sanitizer once a nightly
-   toolchain is available. Re-run the Intel benchmark (#39) after a restart,
-   with swap empty, to replace its lower bounds.
+1. Decisions on the frozen types: F5, F15 and F17. Decisions on shared
+   contracts: F6 and the rest of F7. Approval of a spec change: F14. A
+   spec: F23.
+2. Verification on real hardware (F21): the catalogue entries still marked
+   as drafts are to be fetched and confirmed; tool calls have not run
+   against a real model, and `cargo xtask smoke` has no tool-call step
+   yet; the fuzz targets are to run under the address sanitizer once a
+   nightly toolchain is available; the Intel benchmark (#39) is to be run
+   again after a restart, with swap empty, to replace its lower bounds.
+3. The engine's side: its model gateway calls models through the protocol
+   crate (`Messages`/`Chat::emit`, `StreamDecoder`, `parse_body`,
+   `decode_error`, a `BlobStore` over its content store), and it injects
+   the real memory gate.
 
 ## How to resume
 
@@ -149,4 +122,5 @@ Then:
    `docs/status.md`.
 2. Run the three commands under "Before pushing" in `CLAUDE.md`. They must
    pass before any change.
-3. Take the first open item under "Next issues" above.
+3. Handle any open issue labelled `master`, then the first item under
+   "What remains" that has its decision.

@@ -86,7 +86,7 @@ Older ones are in [status-archive.md](status-archive.md); newer ones in
   On Windows, a part file that is still open when a download is dropped
   cannot be removed at once and may stay; the CI runs Linux and macOS.
   The lock key is not case-folded on case-insensitive file systems.
-  Of F13 (`architecture-backlog-2.md`), one download per file and the sync
+  Of F13, one download per file and the sync
   before the rename are done; resume, the free-space check, the stall limit
   and hashing off the async threads remain. Until resume exists, a dropped
   download removes its part file rather than keeping it.
@@ -290,7 +290,7 @@ Fixes #84 (F1), #86 (F3), #85 (F2), #61, #62, #63, #64, #66, #67 and #83.
   reason:** supervisor #61, #62, #64, #65; local provider #69; download #71;
   protocol #72 to #79 (since fixed); overlapping stops #83; F1 #84, F2
   #85, F3 #86 and
-  F10 #87 of `architecture-backlog.md`. Run them with `cargo test -- --ignored` (protocol server-side
+  F10 #87. Run them with `cargo test -- --ignored` (protocol server-side
   ones need `--features server`). Found by reading, no test yet: #63, #66,
   #67, #68, #70; the xtask CLI items are #80.
 - No production code changed; no shared contract, wire format or the
@@ -300,11 +300,9 @@ Fixes #84 (F1), #86 (F3), #85 (F2), #61, #62, #63, #64, #66, #67 and #83.
 
 ## 2026-12-06 · Architecture review, feature backlog, a test for the restart defect
 
-- **[architecture.md](architecture.md):** architecture, components, data
-  flow, twelve risks, optimizations (loading, memory, performance, batching,
-  API) and 23 prioritized remaining features. Issue-ready descriptions are in
-  [architecture-backlog.md](architecture-backlog.md) and
-  [architecture-backlog-2.md](architecture-backlog-2.md).
+- An architecture review with 23 prioritized remaining features, F1 to
+  F23. Since moved out of this repository (#54); what remains of the
+  features is listed in [PROGRESS.md](PROGRESS.md).
 - **Defect found, not fixed here (P0, F1):** a request that arrives while
   the monitor waits out a crash backoff launches a second worker. The test
   `a_request_during_a_crash_backoff_joins_the_restart` in
