@@ -32,8 +32,9 @@ the estimate there are the ones placement uses. This release adds:
   about its devices (see the llama crate below), all in one call, where
   the probe could not read it: the memory of a separate GPU, or the share
   of unified memory the GPU may hold. Each device is matched to a
-  different accelerator: by name, or else to the first of the same
-  interface whose memory is unknown. Figures the probe read are kept; a
+  different accelerator: by name first, over the whole list; a device
+  left over takes the first free accelerator of its interface whose
+  memory is unknown, an unnamed one before one of another name. Figures the probe read are kept; a
   device with no match is added, so two cards of one name stay two.
   `AcceleratorApi::from_backend` maps the server's backend names.
 - `Sampler` keeps the last live sample of a `ProbeSource`. A model request
@@ -43,7 +44,9 @@ the estimate there are the ones placement uses. This release adds:
   runs models for their other devices: the larger of 8 GiB and a quarter
   of memory unless set, none on a dedicated device.
 - `Budget::lending(record, sample, reserve, in_use)`: what a device
-  offers with `in_use` bytes already loaded. System memory is the smaller
+  offers with `in_use` bytes of system memory already held by loaded
+  models (all they hold with unified memory; with a separate GPU, only
+  the part not on it). System memory is the smaller
   of the live available figure less the system's reserve (which already
   leaves out what is loaded) and the total less the reserve less
   `in_use`. Unified memory's share for the GPU is fixed, so `in_use`

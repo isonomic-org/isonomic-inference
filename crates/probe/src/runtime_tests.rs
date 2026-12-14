@@ -147,6 +147,49 @@ fn two_cards_of_one_name_stay_two() {
 }
 
 #[test]
+fn names_are_matched_before_the_fallback() {
+    let mut record = ProbeRecord {
+        accelerators: vec![
+            gpu(AcceleratorApi::Cuda, Some("RTX 4090"), dedicated(None)),
+            gpu(AcceleratorApi::Cuda, None, dedicated(None)),
+        ],
+        ..ProbeRecord::default()
+    };
+    record.add_runtime_devices([
+        (AcceleratorApi::Cuda, "RTX 3060", 12 * GIB),
+        (AcceleratorApi::Cuda, "RTX 4090", 24 * GIB),
+    ]);
+    assert_eq!(
+        record.accelerators,
+        vec![
+            gpu(
+                AcceleratorApi::Cuda,
+                Some("RTX 4090"),
+                dedicated(Some(24 * GIB))
+            ),
+            gpu(
+                AcceleratorApi::Cuda,
+                Some("RTX 3060"),
+                dedicated(Some(12 * GIB))
+            ),
+        ]
+    );
+}
+
+#[test]
+fn a_named_entry_takes_a_left_over_device_of_its_interface() {
+    // The probe and the server name one card differently.
+    let mut record = ProbeRecord {
+        accelerators: vec![gpu(AcceleratorApi::Vulkan, Some("card0"), dedicated(None))],
+        ..ProbeRecord::default()
+    };
+    record.add_runtime_devices([(AcceleratorApi::Vulkan, "Radeon RX", 16 * GIB)]);
+    assert_eq!(record.accelerators.len(), 1);
+    assert_eq!(record.accelerators[0].memory, dedicated(Some(16 * GIB)));
+    assert_eq!(record.accelerators[0].name.as_deref(), Some("card0"));
+}
+
+#[test]
 fn the_sampler_hands_out_the_last_sample() {
     let sample = Sample {
         memory_available_bytes: Some(3 * GIB),

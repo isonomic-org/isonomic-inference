@@ -376,3 +376,31 @@ async fn a_silent_peer_is_given_up_on_at_the_stall_limit() {
     let path = task.await.unwrap().unwrap();
     assert_eq!(std::fs::read(path).unwrap(), bytes);
 }
+
+#[tokio::test]
+async fn a_part_file_longer_than_the_file_starts_again() {
+    let (from, to) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let bytes = patterned(5000);
+    // A catalogue entry without a size, so nothing caps the part file.
+    let spec = ModelSpec {
+        size_bytes: 0,
+        ..spec_for("model.gguf", &bytes)
+    };
+    let store = holder(from.path(), &spec, &bytes);
+    std::fs::write(to.path().join("model.gguf.4242-0.part"), vec![7u8; 6000]).unwrap();
+    let inner = StoreSource { store: &store };
+    let watched = Watched::new(&inner);
+    let path = ensure_model_from(
+        &watched,
+        &spec,
+        to.path(),
+        &DownloadOptions::default(),
+        |_| {},
+    )
+    .await
+    .unwrap();
+    assert_eq!(std::fs::read(path).unwrap(), bytes);
+    // Asked from where the part file ended, answered from the start.
+    assert_eq!(watched.offsets(), vec![6000]);
+    assert!(part_files(to.path()).is_empty());
+}

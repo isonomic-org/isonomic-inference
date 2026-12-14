@@ -40,7 +40,9 @@ the estimate of the entry below.
   dropped and the next source used, a lost device resumed by the next
   source, a reply from the wrong offset refused, a silent device given up
   on at the stall limit on the manual clock),
-  `crates/library/tests/store_limit.rs`. Every earlier download test
+  `crates/library/tests/store_limit.rs` (a file shared by a pinned
+  model kept), and a part file longer than the file restarting from a
+  device source. Every earlier download test
   passes unchanged.
 
 Deviations and deferrals, stated plainly:

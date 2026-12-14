@@ -35,7 +35,9 @@ impl Reserve {
 
 impl Budget {
     /// The budget a device offers its person's other devices, with
-    /// `in_use` bytes already held by the models loaded there.
+    /// `in_use` bytes of system memory already held by the models loaded
+    /// there: with unified memory, all they hold; with a separate GPU,
+    /// only the part not on the GPU (`Estimate::system_bytes`).
     ///
     /// System memory is the smaller of two figures, each where known: what
     /// is available now less [`SYSTEM_RESERVE_BYTES`] (a live figure, which
