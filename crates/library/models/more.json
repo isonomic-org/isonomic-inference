@@ -2,6 +2,8 @@
   "models": [
     {
       "id": "phi-4-mini-instruct-q4-k-m",
+      "family": "phi-4-mini-instruct",
+      "quantisation": "Q4_K_M",
       "name": "Phi-4 mini instruct (Q4_K_M)",
       "publisher": "Microsoft",
       "about": "A small model with function calling and a long context window.",
@@ -18,6 +20,8 @@
     },
     {
       "id": "phi-4-q4-k",
+      "family": "phi-4",
+      "quantisation": "Q4_K",
       "name": "Phi-4 14B (Q4_K)",
       "publisher": "Microsoft",
       "about": "A strong model for maths and step-by-step answers; no tool calling.",
@@ -34,6 +38,8 @@
     },
     {
       "id": "deepseek-r1-0528-qwen3-8b-q4-k-m",
+      "family": "deepseek-r1-0528-qwen3-8b",
+      "quantisation": "Q4_K_M",
       "name": "DeepSeek R1 0528 Qwen3 8B (Q4_K_M)",
       "publisher": "DeepSeek",
       "about": "A distilled reasoning model for maths and logic; it always reasons before it answers.",
@@ -51,6 +57,8 @@
     },
     {
       "id": "gpt-oss-20b-mxfp4",
+      "family": "gpt-oss-20b",
+      "quantisation": "MXFP4",
       "name": "gpt-oss 20B (MXFP4)",
       "publisher": "OpenAI",
       "about": "A reasoning model with function calling, sized for 16 GB of memory.",
@@ -67,6 +75,8 @@
     },
     {
       "id": "granite-4.2-3b-q4-k-m",
+      "family": "granite-4.2-3b",
+      "quantisation": "Q4_K_M",
       "name": "Granite 4.2 3B (Q4_K_M)",
       "publisher": "IBM",
       "about": "A small business-focused model with dependable tool calls.",
@@ -83,6 +93,8 @@
     },
     {
       "id": "granite-4.2-8b-q4-k-m",
+      "family": "granite-4.2-8b",
+      "quantisation": "Q4_K_M",
       "name": "Granite 4.2 8B (Q4_K_M)",
       "publisher": "IBM",
       "about": "A mid-size business-focused model for tool use and retrieval.",
@@ -99,6 +111,8 @@
     },
     {
       "id": "granite-4.2-30b-q4-k-m",
+      "family": "granite-4.2-30b",
+      "quantisation": "Q4_K_M",
       "name": "Granite 4.2 30B (Q4_K_M)",
       "publisher": "IBM",
       "about": "A dense model that reasons about which tool to call before calling it.",
@@ -115,6 +129,8 @@
     },
     {
       "id": "smollm3-3b-q4-k-m",
+      "family": "smollm3-3b",
+      "quantisation": "Q4_K_M",
       "name": "SmolLM3 3B (Q4_K_M)",
       "publisher": "Hugging Face",
       "about": "A fully open small model with optional thinking and tool calls.",
@@ -131,6 +147,8 @@
     },
     {
       "id": "glm-4.7-flash-q4-k-m",
+      "family": "glm-4.7-flash",
+      "quantisation": "Q4_K_M",
       "name": "GLM-4.7 Flash (Q4_K_M)",
       "publisher": "Z.ai",
       "about": "A fast mixture-of-experts model for agentic coding and tool use.",

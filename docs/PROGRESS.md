@@ -65,6 +65,19 @@ alone.
 | F22 · A start whose port was taken goes on on a new port | #104 | done |
 | F23 · Speech and image workers | none | open: needs a spec per worker |
 
+## Local inference: the machine, memory and reranking
+
+| Order | Task | State |
+| --- | --- | --- |
+| 1 | Probe crate: machine record and live sample | done |
+| 2 | Estimate crate: GGUF header, memory estimate, budget, plan | done |
+| 3 | Launch tuning from the probe and from a plan | done |
+| 4 | Reranking: mode, capability, provider call, catalogue entry | done |
+| 5 | Catalogue: family, format, quantisation, weights hash, embedding prefixes | done |
+| 6 | Embeddings of one kind, with the vectors' identity | done |
+| 7 | Smoke test: probe, estimate, tool call, rerank | done; passed on Linux arm64, not yet on a Mac |
+| 8 | Gate asked with the estimate (rest of F7) | open: changes the gate's contract |
+
 ## Models on the person's other devices
 
 This repository's part of the first release, whole models between two
@@ -73,9 +86,9 @@ computers. Spec: [spec-compute.md](spec-compute.md).
 | Step | Task | State |
 | --- | --- | --- |
 | Loopback only | The spec says the model server is reached by other devices only through the engine | done |
-| Probe | Fixed and live halves of the capacity record, Linux and macOS | done, with the unknowns in status.md |
+| Probe | The model server's device figures added to the record; the last live sample kept | done; device class and thermal state open |
 | Device list | Accelerator memory from the model server itself | done |
-| Estimate | Memory need from the model file, budget, fit | done; not yet checked against measured loads |
+| Placement fit | Reserve on a lending device, budget less what is loaded, fit with need and available | done; first accelerator only |
 | Weight sources | One downloader for the published address and another device; holder side by hash | done |
 | Store limit | Keep-free default, eviction choice, removal under the lock | done; files are not yet named by hash |
 | Server builds | CUDA and Vulkan | open: packaged with the engine |
@@ -85,9 +98,10 @@ computers. Spec: [spec-compute.md](spec-compute.md).
 
 ## State on 13 December 2026
 
-- Every issue is closed except #54, which the pull request
-  of 13 December closes: the architecture documents are no longer kept
-  here. No pull request is open.
+- Every issue is closed. The probe, the estimate, reranking, embedding
+  kinds and the catalogue's descriptive fields are built
+  (`docs/status.md`, newest entry); the smoke test, with a tool call and a
+  rerank, passed on a real server on Linux arm64.
 - The defects found on 8 December (#61 to #80, #83) and after (#101, #118,
   #124, #128) are fixed, each with a test that runs by default. No test is
   ignored because of a known defect.
@@ -124,13 +138,14 @@ Nothing here can be finished inside this repository alone.
    contracts: F6 and the rest of F7. Approval of a spec change: F14. A
    spec: F23.
 2. Verification on real hardware (F21): the catalogue entries still marked
-   as drafts are to be fetched and confirmed; tool calls have not run
-   against a real model, and `cargo xtask smoke` has no tool-call step
-   yet; the fuzz targets are to run under the address sanitizer once a
+   as drafts are to be fetched and confirmed; `cargo xtask smoke`, now with
+   a tool call and a rerank, is to run on a Mac (Metal, the macOS probe)
+   and the estimate to be compared with more models; the fuzz targets are to run under the address sanitizer once a
    nightly toolchain is available; the Intel benchmark (#39) is to be run
    again after a restart, with swap empty, to replace its lower bounds.
-3. The engine's side: its model gateway calls models through the protocol
-   crate (`Messages`/`Chat::emit`, `StreamDecoder`, `parse_body`,
+3. The engine's side: it takes launch tuning from the probe and the plan,
+   offers reranking and embeddings by kind on its wire; its model gateway
+   calls models through the protocol crate (`Messages`/`Chat::emit`, `StreamDecoder`, `parse_body`,
    `decode_error`, a `BlobStore` over its content store), and it injects
    the real memory gate.
 

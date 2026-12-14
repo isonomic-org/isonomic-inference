@@ -1,290 +1,249 @@
 // Copyright 2026 Anud Inc.
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Reading the record on Linux, from `/proc`, `/sys` and `/etc/os-release`
-//! under a root directory (`/` on a real machine, a prepared tree in tests).
-//!
-//! Nothing here runs a program or loads a driver library: an accelerator
-//! is found from what its kernel driver publishes. An NVIDIA card is named
-//! but its memory is unknown without the vendor's management library; an
-//! AMD card publishes its memory. The thermal state is unknown: Linux has
-//! no four-level state to read.
+//! Reading what Linux reports: `/proc` files, GPU devices under `/sys` and
+//! the NVIDIA tool's table. Pure parsers; `system.rs` does the reading.
 
-use std::path::{Path, PathBuf};
+use std::collections::HashSet;
 
-use crate::cpu_list::{count_cpus, Capacities};
-use crate::record::{
-    Accelerator, AcceleratorKind, Cpu, CpuTimes, DeviceClass, FixedRecord, LiveRecord, Memory, Os,
-    Power, Thermal, RECORD_VERSION,
-};
+use crate::record::{Accelerator, AcceleratorApi, AcceleratorMemory, Cpu, PowerSource};
 
-/// The PCI vendor id of AMD graphics.
-const AMD_VENDOR: &str = "0x1002";
+/// PCI vendor ids of GPU makers.
+pub(crate) const VENDOR_NVIDIA: &str = "0x10de";
+const VENDOR_AMD: &str = "0x1002";
+const VENDOR_INTEL: &str = "0x8086";
 
-/// Reads the record from the files under one root.
-#[derive(Debug, Clone)]
-pub struct LinuxProbe {
-    root: PathBuf,
-    arch: String,
-}
-
-impl LinuxProbe {
-    /// A probe of this machine.
-    pub fn system() -> Self {
-        Self::at("/", std::env::consts::ARCH)
-    }
-
-    /// A probe of the tree under `root`, reporting `arch`.
-    pub fn at(root: impl Into<PathBuf>, arch: &str) -> Self {
-        Self {
-            root: root.into(),
-            arch: arch.to_string(),
-        }
-    }
-
-    fn path(&self, relative: &str) -> PathBuf {
-        self.root.join(relative)
-    }
-
-    fn read(&self, relative: &str) -> Option<String> {
-        read_trimmed(&self.path(relative))
-    }
-
-    /// The fixed half of the record.
-    pub fn fixed(&self) -> FixedRecord {
-        let accelerators = self.accelerators();
-        // Only discrete cards are found, so memory is known not to be
-        // shared only when one was.
-        let unified = (!accelerators.is_empty()).then_some(false);
-        FixedRecord {
-            v: RECORD_VERSION,
-            os: Os {
-                family: "linux".into(),
-                version: self.os_version(),
-            },
-            arch: self.arch.clone(),
-            class: self.class(),
-            hardware: self
-                .read("sys/class/dmi/id/product_name")
-                .unwrap_or_default(),
-            cpu: self.cpu(),
-            memory: Memory {
-                total_bytes: self.meminfo("MemTotal"),
-                unified,
-            },
-            accelerators,
-        }
-    }
-
-    /// The live half of the record; `earlier` is the processor counters of
-    /// the previous sample, for the load.
-    pub fn live(&self, earlier: Option<CpuTimes>) -> LiveRecord {
-        let load_percent = match (earlier, self.cpu_times()) {
-            (Some(earlier), Some(now)) => now.load_since(earlier),
-            _ => None,
+/// The processor from `/proc/cpuinfo`. Physical cores are counted as
+/// distinct (package, core) pairs, which the file lists on x86 only.
+pub(crate) fn parse_cpuinfo(text: &str) -> Cpu {
+    let mut logical = 0u32;
+    let mut name = None;
+    let mut cores = HashSet::new();
+    let mut package = None;
+    for line in text.lines() {
+        let Some((key, value)) = line.split_once(':') else {
+            continue;
         };
-        LiveRecord {
-            power: self.power(),
-            thermal: Thermal::Unknown,
-            memory_free_bytes: self.meminfo("MemAvailable"),
-            load_percent,
-        }
-    }
-
-    /// The processor counters now, from the first line of `/proc/stat`.
-    pub fn cpu_times(&self) -> Option<CpuTimes> {
-        let stat = self.read("proc/stat")?;
-        let line = stat.lines().next()?;
-        let mut fields = line.split_whitespace();
-        if fields.next()? != "cpu" {
-            return None;
-        }
-        let values: Vec<u64> = fields.map_while(|f| f.parse().ok()).collect();
-        if values.len() < 4 {
-            return None;
-        }
-        // user nice system idle iowait irq softirq steal: idle and iowait
-        // are not work. Guest time is already counted in user.
-        let total: u64 = values.iter().take(8).sum();
-        let idle = values[3] + values.get(4).copied().unwrap_or(0);
-        Some(CpuTimes {
-            busy: total - idle,
-            total,
-        })
-    }
-
-    fn os_version(&self) -> String {
-        let Some(text) = self.read("etc/os-release") else {
-            return String::new();
-        };
-        text.lines()
-            .find_map(|line| line.strip_prefix("VERSION_ID="))
-            .map(|v| v.trim_matches('"').to_string())
-            .unwrap_or_default()
-    }
-
-    /// A battery makes a laptop; otherwise the firmware's chassis type
-    /// decides, where it gives one.
-    fn class(&self) -> DeviceClass {
-        if self.supplies().iter().any(|s| s.kind == "Battery") {
-            return DeviceClass::Laptop;
-        }
-        // SMBIOS chassis types.
-        match self
-            .read("sys/class/dmi/id/chassis_type")
-            .and_then(|t| t.parse::<u32>().ok())
-        {
-            Some(8 | 9 | 10 | 14 | 31 | 32) => DeviceClass::Laptop,
-            Some(3..=7 | 13 | 15 | 16 | 35 | 36) => DeviceClass::Desktop,
-            Some(17 | 23 | 28 | 29) => DeviceClass::Server,
-            _ => DeviceClass::Unknown,
-        }
-    }
-
-    fn cpu(&self) -> Cpu {
-        let logical = self
-            .read("sys/devices/system/cpu/online")
-            .and_then(|l| count_cpus(&l));
-        // A hybrid Intel processor lists each kind of core.
-        let core = self
-            .read("sys/devices/cpu_core/cpus")
-            .and_then(|l| count_cpus(&l));
-        let atom = self
-            .read("sys/devices/cpu_atom/cpus")
-            .and_then(|l| count_cpus(&l));
-        if let (Some(p), Some(e)) = (core, atom) {
-            return Cpu {
-                logical,
-                performance_cores: Some(p),
-                efficiency_cores: Some(e),
-            };
-        }
-        // An Arm processor gives each core a capacity: the largest are the
-        // performance cores.
-        let capacities = Capacities::read(&self.path("sys/devices/system/cpu"));
-        if let Some((p, e)) = capacities.split() {
-            return Cpu {
-                logical,
-                performance_cores: Some(p),
-                efficiency_cores: Some(e),
-            };
-        }
-        Cpu {
-            logical,
-            performance_cores: None,
-            efficiency_cores: None,
-        }
-    }
-
-    /// One value of `/proc/meminfo`, in bytes.
-    fn meminfo(&self, key: &str) -> Option<u64> {
-        let text = self.read("proc/meminfo")?;
-        text.lines().find_map(|line| {
-            let rest = line.strip_prefix(key)?.strip_prefix(':')?;
-            let mut parts = rest.split_whitespace();
-            let value: u64 = parts.next()?.parse().ok()?;
-            match parts.next() {
-                Some("kB") => value.checked_mul(1024),
-                None => Some(value),
-                Some(_) => None,
+        let (key, value) = (key.trim(), value.trim());
+        match key {
+            "processor" => logical += 1,
+            "model name" if name.is_none() && !value.is_empty() => name = Some(value.to_string()),
+            "physical id" => package = Some(value.to_string()),
+            "core id" => {
+                cores.insert((package.clone(), value.to_string()));
             }
-        })
-    }
-
-    fn accelerators(&self) -> Vec<Accelerator> {
-        let mut found = Vec::new();
-        for dir in sorted_entries(&self.path("proc/driver/nvidia/gpus")) {
-            let name = read_trimmed(&dir.join("information"))
-                .and_then(|info| {
-                    info.lines()
-                        .find_map(|l| l.strip_prefix("Model:").map(|m| m.trim().to_string()))
-                })
-                .unwrap_or_default();
-            found.push(Accelerator {
-                kind: AcceleratorKind::Cuda,
-                name,
-                memory_bytes: None,
-            });
+            _ => {}
         }
-        for card in sorted_entries(&self.path("sys/class/drm")) {
-            let file_name = card.file_name().and_then(|n| n.to_str()).unwrap_or("");
-            // `card0`, not `card0-DP-1` (a connector) or `renderD128`.
-            let is_card = file_name
-                .strip_prefix("card")
-                .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
-            if !is_card {
-                continue;
-            }
-            let device = card.join("device");
-            if read_trimmed(&device.join("vendor")).as_deref() != Some(AMD_VENDOR) {
-                continue;
-            }
-            let memory_bytes =
-                read_trimmed(&device.join("mem_info_vram_total")).and_then(|v| v.parse().ok());
-            let name = read_trimmed(&device.join("product_name")).unwrap_or_default();
-            found.push(Accelerator {
-                kind: AcceleratorKind::Vulkan,
-                name,
-                memory_bytes,
-            });
-        }
-        found
     }
-
-    fn supplies(&self) -> Vec<Supply> {
-        sorted_entries(&self.path("sys/class/power_supply"))
-            .into_iter()
-            .filter_map(|dir| {
-                Some(Supply {
-                    kind: read_trimmed(&dir.join("type"))?,
-                    online: read_trimmed(&dir.join("online")).as_deref() == Some("1"),
-                    capacity: read_trimmed(&dir.join("capacity")).and_then(|c| c.parse().ok()),
-                    discharging: read_trimmed(&dir.join("status")).as_deref()
-                        == Some("Discharging"),
-                })
-            })
-            .collect()
-    }
-
-    /// Mains when an external supply is online or there is no battery;
-    /// battery when a battery is there and no external supply is online.
-    fn power(&self) -> Power {
-        let supplies = self.supplies();
-        let external_online = supplies.iter().any(|s| s.kind != "Battery" && s.online);
-        let battery = supplies.iter().find(|s| s.kind == "Battery");
-        match battery {
-            None => Power::Mains,
-            Some(_) if external_online => Power::Mains,
-            Some(b) if b.discharging || supplies.iter().any(|s| s.kind != "Battery") => {
-                Power::Battery {
-                    charge_percent: b.capacity.map(|c| c.min(100)),
-                }
-            }
-            // A battery that is not discharging, and no supply that says
-            // whether it is plugged in.
-            Some(_) => Power::Unknown,
-        }
+    Cpu {
+        name,
+        logical_cores: (logical > 0).then_some(logical),
+        physical_cores: (!cores.is_empty()).then_some(cores.len() as u32),
+        performance_cores: None,
     }
 }
 
-struct Supply {
-    kind: String,
-    online: bool,
-    capacity: Option<u8>,
-    discharging: bool,
+/// Total and available memory from `/proc/meminfo`, in bytes.
+pub(crate) fn parse_meminfo(text: &str) -> (Option<u64>, Option<u64>) {
+    let mut total = None;
+    let mut available = None;
+    for line in text.lines() {
+        let mut words = line.split_whitespace();
+        let key = words.next();
+        let kib = words.next().and_then(|n| n.parse::<u64>().ok());
+        let bytes = kib.and_then(|k| k.checked_mul(1024));
+        match key {
+            Some("MemTotal:") => total = bytes,
+            Some("MemAvailable:") => available = bytes,
+            _ => {}
+        }
+    }
+    (total, available)
 }
 
-pub(crate) fn read_trimmed(path: &Path) -> Option<String> {
-    let text = std::fs::read_to_string(path).ok()?;
-    let text = text.trim();
-    (!text.is_empty()).then(|| text.to_string())
+/// The one-minute load average from `/proc/loadavg`.
+pub(crate) fn parse_loadavg(text: &str) -> Option<f64> {
+    let value: f64 = text.split_whitespace().next()?.parse().ok()?;
+    value.is_finite().then_some(value)
 }
 
-pub(crate) fn sorted_entries(dir: &Path) -> Vec<PathBuf> {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return Vec::new();
+/// One GPU device under `/sys/class/drm`, by its PCI vendor id and, for
+/// AMD, the size of its own memory. NVIDIA devices are left to the NVIDIA
+/// tool when it answers. An Intel GPU shares the system's memory.
+pub(crate) fn drm_accelerator(vendor: &str, vram_total: Option<&str>) -> Option<Accelerator> {
+    let total = vram_total.and_then(|t| t.trim().parse::<u64>().ok());
+    let (api, memory) = match vendor.trim() {
+        VENDOR_NVIDIA => (
+            AcceleratorApi::Cuda,
+            AcceleratorMemory::Dedicated { total_bytes: total },
+        ),
+        VENDOR_AMD => (
+            AcceleratorApi::Vulkan,
+            AcceleratorMemory::Dedicated { total_bytes: total },
+        ),
+        VENDOR_INTEL => (
+            AcceleratorApi::Vulkan,
+            AcceleratorMemory::Unified {
+                working_set_limit_bytes: None,
+            },
+        ),
+        _ => return None,
     };
-    let mut paths: Vec<PathBuf> = entries.filter_map(|e| e.ok()).map(|e| e.path()).collect();
-    paths.sort();
-    paths
+    Some(Accelerator {
+        api,
+        name: None,
+        memory,
+    })
+}
+
+/// The NVIDIA tool's table
+/// (`--query-gpu=name,memory.total,memory.free --format=csv,noheader,nounits`):
+/// one GPU per line, sizes in MiB. Each GPU with its free memory.
+pub(crate) fn parse_nvidia_table(text: &str) -> Vec<(Accelerator, Option<u64>)> {
+    let mib = |s: &str| s.trim().parse::<u64>().ok().map(|m| m << 20);
+    text.lines()
+        .filter_map(|line| {
+            let mut cells = line.split(',');
+            let name = cells.next()?.trim();
+            if name.is_empty() {
+                return None;
+            }
+            let total = cells.next().and_then(mib);
+            let free = cells.next().and_then(mib);
+            let gpu = Accelerator {
+                api: AcceleratorApi::Cuda,
+                name: Some(name.to_string()),
+                memory: AcceleratorMemory::Dedicated { total_bytes: total },
+            };
+            Some((gpu, free))
+        })
+        .collect()
+}
+
+/// The power source from `/sys/class/power_supply`: each supply's `type`
+/// and `online` files. Mains online means external power; otherwise a
+/// battery means battery power; no supply at all says nothing.
+pub(crate) fn power_source(supplies: &[(String, Option<String>)]) -> Option<PowerSource> {
+    let online = |o: &Option<String>| o.as_deref().map(str::trim) == Some("1");
+    if supplies
+        .iter()
+        .any(|(kind, on)| kind.trim() == "Mains" && online(on))
+    {
+        return Some(PowerSource::External);
+    }
+    if supplies.iter().any(|(kind, _)| kind.trim() == "Battery") {
+        return Some(PowerSource::Battery);
+    }
+    // Mains supplies that are all offline, with no battery: say nothing.
+    None
+}
+
+/// Best first: NVIDIA, then other GPUs with their own memory, then GPUs
+/// that share the system's.
+pub(crate) fn rank(accelerator: &Accelerator) -> u8 {
+    match (accelerator.api, accelerator.memory) {
+        (AcceleratorApi::Cuda, _) => 0,
+        (_, AcceleratorMemory::Dedicated { .. }) => 1,
+        _ => 2,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const X86_CPUINFO: &str =
+        "processor\t: 0\nmodel name\t: Test CPU 9000\nphysical id\t: 0\ncore id\t\t: 0\n\n\
+processor\t: 1\nmodel name\t: Test CPU 9000\nphysical id\t: 0\ncore id\t\t: 0\n\n\
+processor\t: 2\nmodel name\t: Test CPU 9000\nphysical id\t: 0\ncore id\t\t: 1\n\n\
+processor\t: 3\nmodel name\t: Test CPU 9000\nphysical id\t: 0\ncore id\t\t: 1\n";
+
+    #[test]
+    fn cpuinfo_counts_threads_and_cores() {
+        let cpu = parse_cpuinfo(X86_CPUINFO);
+        assert_eq!(cpu.logical_cores, Some(4));
+        assert_eq!(cpu.physical_cores, Some(2));
+        assert_eq!(cpu.name.as_deref(), Some("Test CPU 9000"));
+        assert_eq!(cpu.performance_cores, None);
+    }
+
+    #[test]
+    fn arm_cpuinfo_has_no_core_ids_and_no_name() {
+        let text = "processor\t: 0\nBogoMIPS\t: 243.75\nCPU part\t: 0xd40\n\nprocessor\t: 1\n";
+        let cpu = parse_cpuinfo(text);
+        assert_eq!(cpu.logical_cores, Some(2));
+        assert_eq!(cpu.physical_cores, None);
+        assert_eq!(cpu.name, None);
+        assert_eq!(parse_cpuinfo(""), Cpu::default());
+    }
+
+    #[test]
+    fn meminfo_is_read_in_bytes() {
+        let text = "MemTotal:       32768000 kB\nMemFree:  100 kB\nMemAvailable:   16384000 kB\n";
+        assert_eq!(
+            parse_meminfo(text),
+            (Some(32_768_000 * 1024), Some(16_384_000 * 1024))
+        );
+        assert_eq!(parse_meminfo("MemTotal: lots kB\n"), (None, None));
+    }
+
+    #[test]
+    fn loadavg_takes_the_first_figure() {
+        assert_eq!(parse_loadavg("0.52 0.58 0.59 1/389 12345\n"), Some(0.52));
+        assert_eq!(parse_loadavg(""), None);
+        assert_eq!(parse_loadavg("nan 1 1"), None);
+    }
+
+    #[test]
+    fn gpu_devices_are_known_by_vendor() {
+        let amd = drm_accelerator("0x1002\n", Some("17163091968\n")).unwrap();
+        assert_eq!(amd.api, AcceleratorApi::Vulkan);
+        assert_eq!(
+            amd.memory,
+            AcceleratorMemory::Dedicated {
+                total_bytes: Some(17_163_091_968)
+            }
+        );
+        let intel = drm_accelerator("0x8086", None).unwrap();
+        assert!(matches!(intel.memory, AcceleratorMemory::Unified { .. }));
+        let nvidia = drm_accelerator("0x10de", None).unwrap();
+        assert_eq!(nvidia.api, AcceleratorApi::Cuda);
+        assert_eq!(drm_accelerator("0x1af4", None), None);
+        assert!(rank(&nvidia) < rank(&amd) && rank(&amd) < rank(&intel));
+    }
+
+    #[test]
+    fn the_nvidia_table_gives_names_and_sizes() {
+        let text = "NVIDIA GeForce RTX 4090, 24564, 23000\nTest GPU, [N/A], [N/A]\n\n";
+        let gpus = parse_nvidia_table(text);
+        assert_eq!(gpus.len(), 2);
+        assert_eq!(gpus[0].0.name.as_deref(), Some("NVIDIA GeForce RTX 4090"));
+        assert_eq!(
+            gpus[0].0.memory,
+            AcceleratorMemory::Dedicated {
+                total_bytes: Some(24_564 << 20)
+            }
+        );
+        assert_eq!(gpus[0].1, Some(23_000 << 20));
+        assert_eq!(
+            gpus[1].0.memory,
+            AcceleratorMemory::Dedicated { total_bytes: None }
+        );
+        assert_eq!(gpus[1].1, None);
+    }
+
+    #[test]
+    fn power_comes_from_mains_or_battery() {
+        let s = |k: &str, o: Option<&str>| (k.to_string(), o.map(str::to_string));
+        assert_eq!(
+            power_source(&[s("Mains", Some("1\n")), s("Battery", None)]),
+            Some(PowerSource::External)
+        );
+        assert_eq!(
+            power_source(&[s("Mains", Some("0")), s("Battery", None)]),
+            Some(PowerSource::Battery)
+        );
+        assert_eq!(power_source(&[s("Mains", Some("0"))]), None);
+        assert_eq!(power_source(&[]), None);
+    }
 }

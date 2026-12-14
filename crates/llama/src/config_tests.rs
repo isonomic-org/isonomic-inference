@@ -55,6 +55,24 @@ fn embedding_mode_adds_its_flag_and_extra_args_come_last() {
 }
 
 #[test]
+fn rerank_mode_adds_its_flag_and_nothing_of_the_other_modes() {
+    let addr: SocketAddr = "127.0.0.1:1".parse().unwrap();
+    let mut cfg = config();
+    cfg.mode = ServerMode::Rerank;
+    // Pooling is the reranking switch's own: the typed field is ignored.
+    cfg.pooling = Some(Pooling::Mean);
+    let args = strings(cfg.server_args(addr));
+    assert_eq!(&args[6..], ["--reranking", "-c", "8192", "-np", "1"]);
+    assert_eq!(strings((cfg.to_spec().args)(addr)), args);
+    // Only the mode can turn reranking on.
+    for arg in ["--rerank", "--reranking"] {
+        let mut chat = config();
+        chat.extra_args = vec![arg.to_string()];
+        assert!(matches!(chat.validate(), Err(WorkerError::ReservedArg(_))));
+    }
+}
+
+#[test]
 fn a_split_model_is_served_from_its_first_file() {
     let addr: SocketAddr = "127.0.0.1:1".parse().unwrap();
     let files = ["m-00001-of-00002.gguf", "m-00002-of-00002.gguf"]

@@ -12,6 +12,7 @@
 //! ([`WeightSource`]); and the holder's side of such a transfer with the
 //! store's limit ([`WeightStore`], [`plan_eviction`]).
 
+mod describe;
 pub mod download;
 pub mod file_name;
 mod lock;
@@ -21,16 +22,20 @@ mod model_set;
 pub mod options;
 mod part_file;
 pub mod serve;
+#[cfg(test)]
+mod serve_tests;
 pub mod source;
 pub mod store_limit;
 mod transfer;
 mod writer;
 
+pub use describe::ModelFormat;
 pub use download::{
     ensure_model, ensure_model_from, ensure_model_from_any, ensure_model_using, ensure_model_with,
     DownloadProgress, ModelError, ModelSpec, MAX_DOWNLOAD_BYTES,
 };
 pub use file_name::{file_name_problem, MAX_FILE_NAME_BYTES};
+pub use isonomic_inference_core::{EmbedKind, EmbedPrefixes};
 pub use manifest::{Manifest, ManifestError, ModelEntry};
 pub use model_files::ModelFile;
 pub use model_set::{ensure_model_files, ensure_model_files_from};

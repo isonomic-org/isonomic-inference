@@ -183,7 +183,10 @@ async fn a_link_in_place_of_a_weight_file_is_not_served() {
     std::fs::write(elsewhere.path().join("target"), &bytes).unwrap();
     std::os::unix::fs::symlink(elsewhere.path().join("target"), dir.path().join("a.gguf")).unwrap();
     let store = WeightStore::new(dir.path(), [spec.clone()]);
-    assert!(store.held(std::slice::from_ref(&spec.sha256_hex)).await.is_empty());
+    assert!(store
+        .held(std::slice::from_ref(&spec.sha256_hex))
+        .await
+        .is_empty());
     assert!(store.open_range(&spec.sha256_hex, 0).await.is_err());
 }
 

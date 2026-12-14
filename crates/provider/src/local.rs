@@ -12,8 +12,8 @@ use async_stream::try_stream;
 use async_trait::async_trait;
 use futures_util::StreamExt;
 use isonomic_inference_core::{
-    Capability, ChatRequest, CostEstimate, EmbedRequest, Embeddings, ModelInfo, ModelMetadata,
-    ProviderHealth, ProviderId, ReasoningChoice,
+    Capability, ChatRequest, CostEstimate, EmbedPrefixes, EmbedRequest, Embeddings, ModelInfo,
+    ModelMetadata, ProviderHealth, ProviderId, ReasoningChoice,
 };
 use isonomic_llama::{
     ActivityGuard, Endpoint, LlamaError, LlamaSupervisor, ServerMode, ServiceState,
@@ -24,8 +24,11 @@ use crate::provider::{ChatStream, GatewayError, InferenceProvider};
 use crate::sse::ChatStreamDecoder;
 
 mod embed;
+mod identity;
+mod rerank;
 
 pub use embed::DEFAULT_EMBEDDING_BATCH;
+pub use identity::{EmbeddingIdentity, IdentifiedEmbeddings};
 
 /// Whether a request may turn reasoning on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -65,6 +68,8 @@ pub struct LocalLlama {
     reasoning_policy: ReasoningPolicy,
     always_reasons: bool,
     embedding_batch: usize,
+    embed_prefixes: EmbedPrefixes,
+    weights_hash: Option<String>,
     client: reqwest::Client,
 }
 
@@ -77,6 +82,8 @@ impl LocalLlama {
             reasoning_policy: ReasoningPolicy::for_this_machine(),
             always_reasons: false,
             embedding_batch: DEFAULT_EMBEDDING_BATCH,
+            embed_prefixes: EmbedPrefixes::default(),
+            weights_hash: None,
             // Requests go to loopback only. Proxy settings in the environment
             // must never be able to route them anywhere else.
             client: reqwest::Client::builder()
@@ -127,7 +134,8 @@ impl LocalLlama {
         self
     }
 
-    /// How many inputs go out in one embeddings request.
+    /// How many inputs go out in one embeddings request, and how many
+    /// documents in one rerank request.
     pub fn embedding_batch(&self) -> usize {
         self.embedding_batch
     }
@@ -140,11 +148,12 @@ impl LocalLlama {
     }
 
     /// What the supervised server instance can do. One instance does one
-    /// job: chat, or embeddings.
+    /// job: chat, embeddings or reranking.
     pub fn capability(&self) -> Capability {
         match self.supervisor.config().mode {
             ServerMode::Chat => Capability::Chat,
             ServerMode::Embedding => Capability::Embeddings,
+            ServerMode::Rerank => Capability::Rerank,
         }
     }
 

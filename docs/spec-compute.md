@@ -23,57 +23,40 @@ call from another device arrives at the engine over the device network,
 and the engine's gateway calls the model server here as it calls it for
 its own sessions.
 
-## crates/probe
+## crates/probe and crates/estimate
 
-The hardware probe: the fixed and live halves of the capacity record.
+Both crates are specified in [spec-local.md](spec-local.md); the probe and
+the estimate there are the ones placement uses. This release adds:
 
-- Fixed half (`FixedRecord`): record version, operating system and its
-  release, processor architecture, device class (desktop, laptop, server,
-  phone), the maker's model identifier, logical processors and their split
-  into performance and efficiency cores, total memory and whether the
-  accelerator shares it, and the accelerators with their memory.
-- Live half (`LiveRecord`): power source and charge, thermal state, free
-  memory, processor use between two samples.
-- A value the platform does not give is unknown, never guessed. The
-  planner treats unknown power as battery and unknown thermal state as
-  nominal.
-- It reads files and system values only: no program run, no connection,
-  no driver library. On Linux it reads `/proc`, `/sys` and
-  `/etc/os-release` under a root that tests replace with a prepared tree.
-  On macOS it reads `sysctl` values.
-- `Sampler` keeps the last live sample. A model request reads it and never
-  waits for a sample; the engine refreshes it on its own schedule.
-- `FixedRecord::add_runtime_device` adds what the model server says about
-  a device (see the llama crate below) where the probe could not read it.
+- `ProbeRecord::add_runtime_device(api, name, memory)` adds what the model
+  server says about one of its devices (see the llama crate below) where
+  the probe could not read it: the memory of a separate GPU, or the share
+  of unified memory the GPU may hold. A device is matched by name, or else
+  to the first accelerator of the same interface whose memory is unknown;
+  figures the probe read are kept; a device with no match is added.
+  `AcceleratorApi::from_backend` maps the server's backend names.
+- `Sampler` keeps the last live sample of a `ProbeSource`. A model request
+  reads `latest()` and never waits for a sample; the engine calls
+  `refresh()` off the async threads on its own schedule.
+- `Reserve`: memory a device keeps for the person's own programs when it
+  runs models for their other devices: the larger of 8 GiB and a quarter
+  of memory unless set, none on a dedicated device.
+- `Budget::lending(record, sample, reserve)`: the probe's budget with
+  system memory, and unified memory's share for the GPU, capped at the
+  total less the reserve. `Budget::less_in_use(bytes)` takes off what
+  loaded models hold.
+- `Fit::of(plan, budget)` answers fits, does not fit or unknown, with the
+  need and what is available ("needs 38 GB, 24 GB available"). It agrees
+  with `Plan::fits`.
+- The budget counts the first (best) accelerator only. The model server
+  spreads a load over all its devices by default, so a machine with two
+  GPUs may fit more than the budget says; the estimate errs on the side
+  of refusing. When the first accelerator's memory is unknown it is not
+  used, even if another's is known; the server's device list fills it in.
 
 The engine adds what only it knows (store, limits, measured rates,
 residents, queue, sandboxes) and maps the record onto the SDK's wire
-types. This crate defines no wire format.
-
-## crates/estimate
-
-The one fit rule, which placement, the memory gate and the model list use.
-
-- `Need`: weights (every file of the model), context cache, and working
-  buffers with a fixed overhead. Read from the GGUF metadata at the head
-  of the model's first file: layers, width, heads, context-cache heads
-  (also per layer, and only every n-th layer for hybrid models), key and
-  value widths, trained context, vocabulary. The context cache is 16-bit
-  over the whole context the server is started with.
-- When the metadata lacks a value it needs, the label rule: the file size
-  plus a fifth plus half a GiB.
-- The GGUF reader is defensive: it reads only the key-value section, at
-  most 256 MiB of it, and checks every length before it allocates.
-- `Budget`: memory for models on a device, from its record. Unified
-  memory: all of it less a reserve kept for the person's own programs (the
-  larger of 8 GiB and a quarter, unless set; none on a dedicated device).
-  An accelerator with its own memory: the largest one's memory less 5 %.
-  No accelerator: system memory less the reserve. Unknown memory gives no
-  budget.
-- `Budget::fit` answers fits or does not fit, with the need and what is
-  available ("needs 38 GB, 24 GB available").
-- `FitEstimator` is the trait the engine calls; `GgufEstimator` is this
-  crate's implementation.
+types. Neither crate defines a wire format.
 
 ## crates/llama: the device list
 
@@ -117,13 +100,14 @@ the accelerator use, which the probe cannot read.
 
 The engine (`isonomic-capsule`):
 
-- Publishes the record from `probe::fixed()` plus
-  `add_runtime_device(AcceleratorKind::from_backend(d.backend()),
-  &d.description, d.total_bytes)` for each device of `server_devices`,
-  and live figures from `Sampler::latest()`. Only to devices that hold a
-  compute role on this host.
-- Places with `GgufEstimator`, `Budget::of` and `Budget::fit`; a refusal
-  carries their need and available bytes.
+- Publishes the record from `SystemSource::record()` plus
+  `add_runtime_device` for each device of `server_devices` whose
+  `AcceleratorApi::from_backend(d.backend())` is known, with
+  `d.description` and `d.total_bytes`, and live figures from
+  `Sampler::latest()`. Only to devices that hold a compute role on this
+  host.
+- Places with `read_model`, `Budget::lending`, `less_in_use`, `plan` and
+  `Fit::of`; a refusal carries the need and available bytes.
 - On the `weights` stream, as holder: checks the caller holds `compute`
   here, answers "which of these hashes" with `WeightStore::held`, and
   "send this hash from this offset" with `open_range`, then each frame of
@@ -145,7 +129,7 @@ on the wire gains the fields of the record above.
 The sandbox host (`isonomic-sandbox`): nothing in this release. An agent
 sandbox never reaches the store, the weights stream or the model server.
 When sandboxes are placed on other devices, the engine expects a sandbox
-requirement answered the way `FitEstimator` answers for a model:
+requirement answered the way the estimate answers for a model:
 processors, memory and volume bytes, from one function.
 
 ## Not in this repository, or not yet

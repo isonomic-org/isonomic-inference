@@ -7,56 +7,130 @@ The spec is [spec.md](spec.md). Older entries of 9 December 2026 are in
 [status-archive-2.md](status-archive-2.md), and earlier ones in
 [status-archive.md](status-archive.md).
 
-## 2026-12-13 · Models on the person's other devices: probe, estimate, transfer
+## 2026-12-14 · Models on the person's other devices: device list, placement fit, transfer
 
 Spec: [spec-compute.md](spec-compute.md). This repository's part of the
-first release, whole models between two computers.
+first release, whole models between two computers. Built on the probe and
+the estimate of the entry below.
 
-- `crates/probe` (new): the fixed and live halves of the capacity record.
-  Linux reads `/proc`, `/sys` and `/etc/os-release` under a root; macOS
-  reads `sysctl`. `Sampler` keeps the last live sample.
-- `crates/estimate` (new): the memory a load needs from the GGUF metadata
-  (weights, context cache, working buffers), the label rule when the
-  metadata is short, a device's budget by kind of memory, and the fit.
+- `crates/probe`: `ProbeRecord::add_runtime_device` and
+  `AcceleratorApi::from_backend` add the model server's own figures where
+  the probe has none; `Sampler` keeps the last live sample.
+- `crates/estimate`: `Reserve`, `Budget::lending`, `Budget::less_in_use`
+  and `Fit` for placing a model on another device, with the need and what
+  is available.
 - `crates/llama`: `server_devices` and `parse_devices` read the model
   server's `--list-devices`, run like the build check.
 - `crates/library`: a download reads from any `WeightSource`. The HTTP
   code moved unchanged into `PublishedSource`; `StoreSource` reads another
   store. `ensure_model_from_any` and `ensure_model_files_from` try sources
   in order and resume across them. `WeightStore` serves catalogue files by
-  hash; `plan_eviction` and `default_keep_free` are the store's limit.
-  New error `ModelError::Source`, and `ModelError::is_source_failure`.
+  hash; a read that fails partway through the holder's file is the
+  source's failure (`ModelError::Source`), so the receiver goes on to the
+  next source. `plan_eviction` and `default_keep_free` are the store's
+  limit. New error `ModelError::Source`, and `ModelError::is_source_failure`.
 - The model server is still reached on loopback only; the spec says so.
-- Tests: `crates/probe/tests/linux.rs`, `crates/estimate/tests/estimate.rs`,
-  `crates/llama/tests/devices.rs`, `crates/library/tests/peer.rs` (two
-  stores, catalogue-only serving, a link refused, a corrupt copy dropped
-  and the next source used, a lost device resumed by the next source, a
-  reply from the wrong offset refused, a silent device given up on at the
-  stall limit on the manual clock), `crates/library/tests/store_limit.rs`.
-  Every earlier download test passes unchanged.
+- Tests: `crates/probe/src/runtime_tests.rs`,
+  `crates/estimate/src/fit_tests.rs`, `crates/llama/tests/devices.rs`,
+  `crates/library/src/serve_tests.rs` (the holder's file failing partway,
+  and the next source finishing the file), `crates/library/tests/peer.rs`
+  (two stores, catalogue-only serving, a link refused, a corrupt copy
+  dropped and the next source used, a lost device resumed by the next
+  source, a reply from the wrong offset refused, a silent device given up
+  on at the stall limit on the manual clock),
+  `crates/library/tests/store_limit.rs`. Every earlier download test
+  passes unchanged.
 
 Deviations and deferrals, stated plainly:
 
 - The stall limit now covers the whole request to a source. For the
   published address, a refused range and the request for the whole file
   that follows share one limit instead of one each.
-- Not read yet, so reported unknown: the thermal state on Linux and macOS;
-  power and processor use on macOS; NVIDIA memory on Linux and the
-  accelerator's share of unified memory on macOS until the model server's
-  device list fills them in.
-- Performance and efficiency cores are counted as logical processors. A
-  processor whose kinds Linux does not list is unknown, not "all
-  performance".
-- The estimate has not been checked against measured loads. Its working
-  buffer figure is a rough rule. Sliding-window caches are counted as full,
-  so they are overestimated. The state of recurrent layers is not counted.
+- The budget counts the first (best) accelerator only, although the model
+  server spreads a load over all its devices by default: a machine with
+  two GPUs may fit more than the budget says. When the first
+  accelerator's memory is unknown it is not used even if another's is
+  known, until the server's device list fills it in.
+- The frame a holder's read error broke is not sent; the receiver resumes
+  from the last whole frame.
 - Not done here: builds of the model server for CUDA and Vulkan (packaged
   with the engine), the benchmark table and self-calibration, files named
   by hash with an index, a check per chunk before it is written, and
   splitting a model across devices (the server's flag stays reserved).
+  Device class, the maker's model identifier and thermal state are not in
+  the record yet.
 - The `weights` stream's framing belongs to the SDK and the role check and
   priority to the engine. Neither exists yet. The interfaces they must match
   are in the spec.
+
+## 2026-12-13 · Probe, memory estimate, reranking, embedding kinds, catalogue fields
+
+Spec: [spec-local.md](spec-local.md).
+
+- New crate `isonomic-probe`: the machine's record (processor, memory,
+  accelerators with their memory kind) and a live sample (memory
+  available, load, power, free NVIDIA memory). Linux reads `/proc`, `/sys`
+  and the NVIDIA tool; macOS runs `sysctl`, `vm_stat` and `pmset`.
+- New crate `isonomic-estimate`: reads a GGUF header (bounded, nothing
+  after the tensor table) and prices a launch: weights, cache per token or
+  state per slot, scratch, and the accelerator's part; a budget from the
+  probe and a plan with the most layers that fit.
+- `ServerMode::Rerank` (`--reranking`, now reserved), `Capability::Rerank`,
+  `LocalLlama::rerank`; the fake server answers `/v1/rerank`.
+- `LaunchTuning::from_probe` and `LaunchTuning::from_plan`.
+- Catalogue: `family`, `format`, `quantisation` on every entry,
+  `weights_hash()`, `embed_prefixes` for the Nomic and Qwen3 embedding
+  models, `default_rerank`, and one reranking entry
+  (`qwen3-reranker-0.6b-q8`, Apache-2.0), not a draft: downloaded, its
+  hash matched, and it answered on the tested server build.
+- `LocalLlama::embed_as(kind, inputs)`: prefixes per kind, and the vectors'
+  model, weights hash and length.
+- `cargo xtask smoke` prints the probe and the estimate, takes tuning from
+  the probe, and runs a tool call round trip and (with `--rerank-model`) a
+  rerank.
+
+**Verified on a real server.** `cargo xtask smoke` passed on 13 December
+2026 with build 12387 on Linux arm64 (8 threads, 32 GB, no GPU), with the
+default chat model Qwen3.5 4B, the default embedding model and the new
+reranker: the chat model called `get_weather({"city":"Paris"})` and
+answered from the tool's result, the passage that answers the query scored
+best, embeddings came back with 768 dimensions. The estimate for the chat
+model at 8,192 tokens was 3.79 GB; the server reported 3,613 MiB (3.79 GB)
+of buffers (weights 3,218 MiB, attention cache 256 MiB, recurrent state
+50 MiB, scratch 88 MiB). For the reranker at 8,192 tokens: 1,552 MiB
+estimated, 1,536 MiB reported; for a BERT-style reranker, 468 MiB
+estimated, 431 MiB reported. On that build `-ngl` defaults to `auto` and `--fit` to on, so the
+server already offloads by default; tuning from the probe makes the choice
+explicit and the same on every build.
+
+**Deviations and deferrals.**
+
+- Not run on a Mac: the Metal path, the macOS probe on a real system and
+  the unified-memory budget are tested with stand-in commands and fixed
+  records only. The default working-set share on Apple silicon (two
+  thirds, three quarters above 36 GiB) is an assumption until the system's
+  own figure is read; the probe reports only a limit someone has set.
+- The estimate is checked against two models on one machine, not the
+  benchmark set. Sliding-window layers are priced as full attention when
+  the file does not say which layers use the window (an upper bound).
+- The memory gate is still asked with file bytes: asking it with an
+  estimate (the rest of F7) changes the gate's contract, which the engine
+  implements. The estimate is ready for it.
+- Free GPU memory is read for NVIDIA only (through its tool, not its
+  library); thermal state is not read. Windows: only the platform.
+- Reranking and `embed_as` are methods of `LocalLlama`, not of the frozen
+  provider trait. The wire calls for them belong to the engine.
+- For the engine: `Capability` and `ServerMode` have a new variant, and
+  `ModelEntry` new public fields, so exhaustive matches and struct
+  literals there need the new cases.
+- Embedding prefixes come from each model's card as read on 13 December;
+  their effect on recall is not measured. EmbeddingGemma 2's card names
+  none, so it has none here.
+- Not done, unchanged: usage and timings (F5), typed errors (F6), request
+  controls (F15) and vision input (F17) need decisions on the frozen
+  types; the verified marker (F14) needs a spec change; the models still
+  marked as drafts are unconfirmed; the default for 8 GB machines is
+  unchanged until it is decided.
 
 ## 2026-12-13 · Architecture documents moved out; the state of the work
 

@@ -40,7 +40,7 @@ struct Item {
 /// (400) or a server error (500) counts as one only when its reason is about
 /// an input's size, as the model server's "input is too large to process"
 /// is; any other keeps its HTTP error.
-const SIZE_WORDS: &[&str] = &["too large", "too long", "batch size", "context size"];
+pub(crate) const SIZE_WORDS: &[&str] = &["too large", "too long", "batch size", "context size"];
 
 impl LocalLlama {
     /// Every input's vector, in input order, one request per batch. The

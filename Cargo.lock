@@ -517,29 +517,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "791930b43c0d5973160d90a8f3894509f2b273430f5c5c73b668636d0287c5c0"
 
 [[package]]
+name = "isonomic-estimate"
+version = "0.1.0"
+dependencies = [
+ "isonomic-probe",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
 name = "isonomic-inference-core"
 version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
  "tokio",
-]
-
-[[package]]
-name = "isonomic-inference-estimate"
-version = "0.1.0"
-dependencies = [
- "isonomic-inference-probe",
- "tempfile",
- "thiserror",
-]
-
-[[package]]
-name = "isonomic-inference-probe"
-version = "0.1.0"
-dependencies = [
- "libc",
- "tempfile",
 ]
 
 [[package]]
@@ -555,8 +547,10 @@ dependencies = [
 name = "isonomic-llama"
 version = "0.1.0"
 dependencies = [
+ "isonomic-estimate",
  "isonomic-inference-core",
  "isonomic-inference-testkit",
+ "isonomic-probe",
  "isonomic-worker",
  "tempfile",
  "thiserror",
@@ -589,6 +583,15 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "isonomic-probe"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]
@@ -1552,11 +1555,14 @@ name = "xtask"
 version = "0.1.0"
 dependencies = [
  "futures-util",
+ "isonomic-estimate",
  "isonomic-inference-core",
  "isonomic-llama",
  "isonomic-model-library",
+ "isonomic-probe",
  "isonomic-provider",
  "reqwest",
+ "serde_json",
  "tokio",
 ]
 

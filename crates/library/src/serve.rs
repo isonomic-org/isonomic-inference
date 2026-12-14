@@ -106,6 +106,7 @@ impl WeightStore {
         Ok(RangeRead {
             start: offset,
             total,
+            name: spec.file_name.clone(),
             file,
         })
     }
@@ -147,42 +148,66 @@ pub struct RangeRead {
     pub start: u64,
     /// The size of the whole file.
     pub total: u64,
+    /// The file's name in the catalogue, for errors.
+    name: String,
     file: tokio::fs::File,
 }
 
 impl RangeRead {
     /// The rest of the file, in frames of at most `frame_bytes` (at least
-    /// one byte).
+    /// one byte). A read that fails partway is the source's failure
+    /// ([`ModelError::Source`]), so a receiver goes on to its next source.
     pub fn frames(self, frame_bytes: usize) -> ByteStream {
-        let frame = frame_bytes.max(1);
-        let remaining = self.total - self.start;
-        futures_util::stream::unfold(
-            (self.file, remaining),
-            move |(mut file, remaining)| async move {
-                if remaining == 0 {
-                    return None;
-                }
-                let want = remaining.min(frame as u64) as usize;
-                let mut buf = BytesMut::zeroed(want);
-                let mut filled = 0;
-                while filled < want {
-                    match file.read(&mut buf[filled..]).await {
-                        Ok(0) => break,
-                        Ok(n) => filled += n,
-                        Err(e) => return Some((Err(ModelError::Io(e)), (file, 0))),
+        frame_stream(self.file, self.total - self.start, self.name, frame_bytes)
+    }
+}
+
+/// `remaining` bytes of `reader` in frames of at most `frame_bytes`. A
+/// read error ends the stream with [`ModelError::Source`] for `name`; a
+/// reader that ends early ends the stream, and the receiver's size check
+/// catches the short file.
+pub(crate) fn frame_stream<R>(
+    reader: R,
+    remaining: u64,
+    name: String,
+    frame_bytes: usize,
+) -> ByteStream
+where
+    R: tokio::io::AsyncRead + Unpin + Send + 'static,
+{
+    let frame = frame_bytes.max(1);
+    futures_util::stream::unfold((reader, remaining), move |(mut reader, remaining)| {
+        let name = name.clone();
+        async move {
+            if remaining == 0 {
+                return None;
+            }
+            let want = remaining.min(frame as u64) as usize;
+            let mut buf = BytesMut::zeroed(want);
+            let mut filled = 0;
+            while filled < want {
+                match reader.read(&mut buf[filled..]).await {
+                    Ok(0) => break,
+                    Ok(n) => filled += n,
+                    Err(e) => {
+                        let error = ModelError::Source {
+                            name,
+                            reason: format!("reading the held file failed: {e}"),
+                        };
+                        return Some((Err(error), (reader, 0)));
                     }
                 }
-                if filled == 0 {
-                    // The file got shorter while it was read.
-                    return None;
-                }
-                buf.truncate(filled);
-                let bytes: Bytes = buf.freeze();
-                Some((Ok(bytes), (file, remaining - filled as u64)))
-            },
-        )
-        .boxed()
-    }
+            }
+            if filled == 0 {
+                // The file got shorter while it was read.
+                return None;
+            }
+            buf.truncate(filled);
+            let bytes: Bytes = buf.freeze();
+            Some((Ok(bytes), (reader, remaining - filled as u64)))
+        }
+    })
+    .boxed()
 }
 
 /// Another store on this machine as a source: a second models directory,

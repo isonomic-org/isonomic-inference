@@ -11,12 +11,12 @@ depends on nothing else in Isonomic.
 
 | Directory | Package | What it holds |
 | --- | --- | --- |
-| `crates/inference-core` | `isonomic-inference-core` | Model references and metadata, capabilities, chat and embedding types, the memory gate trait and its denial type, injectable clocks |
+| `crates/inference-core` | `isonomic-inference-core` | Model references and metadata, capabilities (chat, embeddings, rerank), chat and embedding types, the memory gate trait and its denial type, injectable clocks |
 | `crates/library` | `isonomic-model-library` | The manifest of known models, checksum-verified downloads from the published address or another of the person's devices, the holder's side of such a transfer, and the store's limit |
-| `crates/probe` | `isonomic-inference-probe` | The hardware probe: what a device has and how busy it is |
-| `crates/estimate` | `isonomic-inference-estimate` | The memory a model load needs, read from its file, and a device's budget for it |
 | `crates/worker` | `isonomic-worker` | The lifecycle of a model worker process, for any kind of worker |
 | `crates/llama` | `isonomic-llama` | The llama.cpp server as a worker |
+| `crates/probe` | `isonomic-probe` | What the machine has for running models: processor, memory, accelerators, and a live sample |
+| `crates/estimate` | `isonomic-estimate` | The memory a model load needs, from the model file's header, and how many layers fit the accelerator |
 | `crates/protocol` | `isonomic-model-protocol` | One vocabulary for a conversation with a model, and pure translation to and from the messages and chat wire formats (client direction); the server direction and the responses format behind the `server` feature |
 | `crates/provider` | `isonomic-provider` | The frozen provider trait and the local provider |
 | `crates/testkit` | `isonomic-inference-testkit` | Test support: a fake model server, stand-in binaries, clock helpers |
