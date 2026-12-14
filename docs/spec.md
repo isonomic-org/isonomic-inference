@@ -20,6 +20,11 @@ the real memory gate, and the directory models are stored in.
 The probe, the memory estimate, reranking and the catalogue's descriptive
 fields are specified in [spec-local.md](spec-local.md).
 
+Running a model on another of the person's devices (the server's device
+list and the transfer of model files between devices) is specified in
+[spec-compute.md](spec-compute.md). The model server stays reachable on
+loopback only; another device reaches a model only through the engine.
+
 ### inference-core
 
 Types every other crate agrees on. No process, network or file-system code.
@@ -342,6 +347,7 @@ Which test proves which item is listed in the worker entry of
 
 The router, remote providers, API keys for remote services, the HTTP
 endpoint (the protocol crate translates; the engine serves and calls), the
-hardware profile (the engine derives it; the probe it reads is here), the
-real memory gate, binary bundling, speech, image and
-video models, and anything with a UI.
+hardware profile on the wire (the engine derives it; the probe it reads
+is here), placement across devices, the device network, the real memory
+gate, binary bundling, speech, image and video models, and anything with a
+UI.

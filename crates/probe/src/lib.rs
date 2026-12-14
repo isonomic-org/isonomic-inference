@@ -12,16 +12,22 @@
 //! [`ProbeSource`] is the seam: [`SystemSource`] reads the machine,
 //! [`FixedSource`] answers with fixed values for tests and tools.
 //!
-//! Spec: docs/spec.md, "probe".
+//! Spec: docs/spec-local.md, "probe"; what the model server adds and
+//! [`Sampler`]: docs/spec-compute.md.
 
 mod linux;
 mod macos;
 mod record;
+mod runtime;
+#[cfg(test)]
+mod runtime_tests;
+mod sampler;
 mod system;
 
 pub use record::{
     Accelerator, AcceleratorApi, AcceleratorMemory, Arch, Cpu, Os, PowerSource, ProbeRecord, Sample,
 };
+pub use sampler::Sampler;
 pub use system::{MacCommands, SystemSource, COMMAND_LIMIT};
 
 /// Where probe values come from.

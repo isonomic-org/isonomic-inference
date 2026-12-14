@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 isonomic-inference-core = { path = "../inference-core" }
+async-trait = { workspace = true }
 bytes = { workspace = true }
 futures-util = { workspace = true }
 hex = { workspace = true }

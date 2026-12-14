@@ -10,15 +10,18 @@
 //! the probe says a load may use, and [`plan`] picks the most layers that
 //! fit it.
 //!
-//! Spec: docs/spec.md, "estimate".
+//! Spec: docs/spec-local.md, "estimate"; placing a model on another of
+//! the person's devices ([`Reserve`], [`Fit`]): docs/spec-compute.md.
 
 mod estimate;
+mod fit;
 mod ggml;
 mod gguf;
 mod plan;
 mod shape;
 
 pub use estimate::{estimate, Estimate, LoadShape, Offload, FIXED_OVERHEAD_BYTES, MICRO_BATCH};
+pub use fit::{Fit, Reserve};
 pub use gguf::{GgufError, GgufHeader, Tensor, Value};
 pub use plan::{
     default_working_set, plan, Budget, Plan, ACCELERATOR_SHARE_PERCENT, SYSTEM_RESERVE_BYTES,
@@ -44,6 +47,8 @@ pub enum ReadError {
     Shape(#[from] ShapeError),
 }
 
+#[cfg(test)]
+mod fit_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

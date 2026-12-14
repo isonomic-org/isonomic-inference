@@ -12,7 +12,7 @@ depends on nothing else in Isonomic.
 | Directory | Package | What it holds |
 | --- | --- | --- |
 | `crates/inference-core` | `isonomic-inference-core` | Model references and metadata, capabilities (chat, embeddings, rerank), chat and embedding types, the memory gate trait and its denial type, injectable clocks |
-| `crates/library` | `isonomic-model-library` | The manifest of known models and checksum-verified downloads |
+| `crates/library` | `isonomic-model-library` | The manifest of known models, checksum-verified downloads from the published address or another of the person's devices, the holder's side of such a transfer, and the store's limit |
 | `crates/worker` | `isonomic-worker` | The lifecycle of a model worker process, for any kind of worker |
 | `crates/llama` | `isonomic-llama` | The llama.cpp server as a worker |
 | `crates/probe` | `isonomic-probe` | What the machine has for running models: processor, memory, accelerators, and a live sample |
@@ -26,7 +26,8 @@ Reserved crate names, not built yet: `speech` and `image`. Both will be
 workers on top of `crates/worker`.
 
 What exists today is in [docs/status.md](docs/status.md). What the repo is
-meant to do is in [docs/spec.md](docs/spec.md). Where work stands, issue by
+meant to do is in [docs/spec.md](docs/spec.md) and
+[docs/spec-compute.md](docs/spec-compute.md). Where work stands, issue by
 issue, and which features remain, is in [docs/PROGRESS.md](docs/PROGRESS.md).
 
 The architecture documentation of this project is maintained outside this
@@ -95,7 +96,10 @@ address in place of a branch name, and run the check on it.
   The real, hardware-aware gate lives in the engine and is injected. Only a
   fixed-budget gate for tests and tools ships here.
 - The router, remote providers, API keys for remote services, the HTTP
-  endpoint, the hardware profile and binary bundling are out of scope.
+  endpoint, placement across devices, the device network, the hardware
+  profile on the wire and binary bundling are out of scope. The model
+  server stays on loopback; another device reaches it only through the
+  engine.
 
 ## Working here
 
