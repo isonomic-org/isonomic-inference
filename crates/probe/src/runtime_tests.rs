@@ -49,8 +49,10 @@ fn the_server_fills_an_unknown_memory_and_keeps_a_known_one() {
         ],
         ..ProbeRecord::default()
     };
-    record.add_runtime_device(AcceleratorApi::Vulkan, "radeon", 16 * GIB);
-    record.add_runtime_device(AcceleratorApi::Cuda, "RTX A", 23 * GIB);
+    record.add_runtime_devices([
+        (AcceleratorApi::Vulkan, "radeon", 16 * GIB),
+        (AcceleratorApi::Cuda, "RTX A", 23 * GIB),
+    ]);
     assert_eq!(record.accelerators[0].memory, dedicated(Some(16 * GIB)));
     assert_eq!(record.accelerators[1].memory, dedicated(Some(24 * GIB)));
     assert_eq!(record.accelerators.len(), 2);
@@ -65,7 +67,7 @@ fn an_unnamed_match_takes_the_first_unknown_of_its_interface() {
         ],
         ..ProbeRecord::default()
     };
-    record.add_runtime_device(AcceleratorApi::Cuda, "GPU B", 12 * GIB);
+    record.add_runtime_devices([(AcceleratorApi::Cuda, "GPU B", 12 * GIB)]);
     assert_eq!(record.accelerators[1].memory, dedicated(Some(12 * GIB)));
     assert_eq!(record.accelerators[1].name.as_deref(), Some("GPU B"));
     assert_eq!(record.accelerators[0].name, None);
@@ -83,7 +85,7 @@ fn the_unified_share_fills_the_working_set_limit() {
         )],
         ..ProbeRecord::default()
     };
-    record.add_runtime_device(AcceleratorApi::Metal, "Apple M", 21 * GIB);
+    record.add_runtime_devices([(AcceleratorApi::Metal, "Apple M", 21 * GIB)]);
     assert_eq!(
         record.accelerators[0].memory,
         AcceleratorMemory::Unified {
@@ -95,8 +97,10 @@ fn the_unified_share_fills_the_working_set_limit() {
 #[test]
 fn a_device_the_probe_missed_is_added() {
     let mut record = ProbeRecord::default();
-    record.add_runtime_device(AcceleratorApi::Cuda, "RTX B", 10 * GIB);
-    record.add_runtime_device(AcceleratorApi::Metal, "", 5 * GIB);
+    record.add_runtime_devices([
+        (AcceleratorApi::Cuda, "RTX B", 10 * GIB),
+        (AcceleratorApi::Metal, "", 5 * GIB),
+    ]);
     assert_eq!(
         record.accelerators,
         vec![
@@ -114,6 +118,32 @@ fn a_device_the_probe_missed_is_added() {
             ),
         ]
     );
+}
+
+#[test]
+fn two_cards_of_one_name_stay_two() {
+    let card = "NVIDIA RTX";
+    // The probe found neither.
+    let mut record = ProbeRecord::default();
+    record.add_runtime_devices([
+        (AcceleratorApi::Cuda, card, 24 * GIB),
+        (AcceleratorApi::Cuda, card, 24 * GIB),
+    ]);
+    assert_eq!(record.accelerators.len(), 2);
+    // The probe found both, without their memory.
+    let mut record = ProbeRecord {
+        accelerators: vec![
+            gpu(AcceleratorApi::Cuda, Some(card), dedicated(None)),
+            gpu(AcceleratorApi::Cuda, Some(card), dedicated(None)),
+        ],
+        ..ProbeRecord::default()
+    };
+    record.add_runtime_devices([
+        (AcceleratorApi::Cuda, card, 24 * GIB),
+        (AcceleratorApi::Cuda, card, 12 * GIB),
+    ]);
+    assert_eq!(record.accelerators[0].memory, dedicated(Some(24 * GIB)));
+    assert_eq!(record.accelerators[1].memory, dedicated(Some(12 * GIB)));
 }
 
 #[test]

@@ -88,7 +88,7 @@ computers. Spec: [spec-compute.md](spec-compute.md).
 | Loopback only | The spec says the model server is reached by other devices only through the engine | done |
 | Probe | The model server's device figures added to the record; the last live sample kept | done; device class and thermal state open |
 | Device list | Accelerator memory from the model server itself | done |
-| Placement fit | Reserve on a lending device, budget less what is loaded, fit with need and available | done; first accelerator only |
+| Placement fit | Reserve on a lending device, budget with what is loaded counted once, fit with need and available | done; first accelerator only |
 | Weight sources | One downloader for the published address and another device; holder side by hash | done |
 | Store limit | Keep-free default, eviction choice, removal under the lock | done; files are not yet named by hash |
 | Server builds | CUDA and Vulkan | open: packaged with the engine |

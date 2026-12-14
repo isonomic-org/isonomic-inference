@@ -62,7 +62,7 @@ fn a_lending_budget_keeps_the_reserve_on_system_and_unified_memory() {
         memory_available_bytes: Some(60 * GIB),
         ..Sample::default()
     };
-    let budget = Budget::lending(&mac, &idle, &Reserve::default());
+    let budget = Budget::lending(&mac, &idle, &Reserve::default(), 0);
     assert_eq!(budget.system_bytes, Some(48 * GIB));
     // Three quarters of 64 GiB is 48 GiB, the same as the cap here.
     assert_eq!(budget.accelerator_bytes, Some(48 * GIB));
@@ -72,14 +72,14 @@ fn a_lending_budget_keeps_the_reserve_on_system_and_unified_memory() {
         memory_available_bytes: Some(20 * GIB),
         ..Sample::default()
     };
-    let budget = Budget::lending(&mac, &busy, &Reserve::default());
+    let budget = Budget::lending(&mac, &busy, &Reserve::default(), 0);
     assert_eq!(budget.system_bytes, Some(20 * GIB - SYSTEM_RESERVE_BYTES));
 
     let dedicated = Reserve {
         dedicated: true,
         bytes: None,
     };
-    let budget = Budget::lending(&mac, &idle, &dedicated);
+    let budget = Budget::lending(&mac, &idle, &dedicated, 0);
     assert_eq!(budget.system_bytes, Some(60 * GIB - SYSTEM_RESERVE_BYTES));
 }
 
@@ -89,6 +89,7 @@ fn unknown_memory_leaves_the_probes_budget() {
         &record(None, vec![]),
         &Sample::default(),
         &Reserve::default(),
+        0,
     );
     assert_eq!(budget.system_bytes, None);
     let fit = Fit::of(&plan_of(4 * GIB, 0), &budget);
@@ -127,20 +128,59 @@ fn a_fit_reports_the_need_and_what_is_available() {
 }
 
 #[test]
-fn memory_in_use_comes_off_the_budget() {
-    let unified = Budget {
-        accelerator_bytes: Some(24 * GIB),
-        system_bytes: Some(30 * GIB),
-        unified: true,
+fn loaded_models_count_once() {
+    let mac = record(Some(64 * GIB), vec![metal()]);
+    // 20 GiB loaded: the live figure already leaves it out.
+    let sample = Sample {
+        memory_available_bytes: Some(40 * GIB),
+        ..Sample::default()
     };
-    let less = unified.less_in_use(10 * GIB);
-    assert_eq!(less.system_bytes, Some(20 * GIB));
-    assert_eq!(less.accelerator_bytes, Some(14 * GIB));
-    let separate = Budget {
-        unified: false,
-        ..unified
-    }
-    .less_in_use(10 * GIB);
-    assert_eq!(separate.accelerator_bytes, Some(24 * GIB));
-    assert_eq!(separate.system_bytes, Some(20 * GIB));
+    let budget = Budget::lending(&mac, &sample, &Reserve::default(), 20 * GIB);
+    // 64 GiB less the 16 GiB reserve, less what is loaded.
+    assert_eq!(budget.system_bytes, Some(28 * GIB));
+    assert_eq!(budget.accelerator_bytes, Some(28 * GIB));
+
+    let dedicated = Reserve {
+        dedicated: true,
+        bytes: None,
+    };
+    let budget = Budget::lending(&mac, &sample, &dedicated, 20 * GIB);
+    // The live figure decides and is not lowered again.
+    assert_eq!(budget.system_bytes, Some(40 * GIB - SYSTEM_RESERVE_BYTES));
+    // The GPU's share is fixed: three quarters of 64 GiB, less what is loaded.
+    assert_eq!(budget.accelerator_bytes, Some(28 * GIB));
+
+    // A separate GPU's free memory is live: it is not lowered.
+    let pc = record(
+        Some(64 * GIB),
+        vec![Accelerator {
+            api: AcceleratorApi::Cuda,
+            name: None,
+            memory: AcceleratorMemory::Dedicated {
+                total_bytes: Some(24 * GIB),
+            },
+        }],
+    );
+    let gpu_sample = Sample {
+        memory_available_bytes: Some(40 * GIB),
+        accelerator_free_bytes: vec![Some(10 * GIB)],
+        ..Sample::default()
+    };
+    let budget = Budget::lending(&pc, &gpu_sample, &dedicated, 20 * GIB);
+    assert_eq!(budget.accelerator_bytes, Some(10 * GIB / 100 * 95));
+    assert!(!budget.unified);
+}
+
+#[test]
+fn without_a_live_figure_the_total_less_what_is_loaded_decides() {
+    let linux = record(Some(32 * GIB), vec![]);
+    let dedicated = Reserve {
+        dedicated: true,
+        bytes: None,
+    };
+    let budget = Budget::lending(&linux, &Sample::default(), &dedicated, 4 * GIB);
+    assert_eq!(
+        budget.system_bytes,
+        Some(32 * GIB - SYSTEM_RESERVE_BYTES - 4 * GIB)
+    );
 }

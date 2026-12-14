@@ -28,12 +28,13 @@ its own sessions.
 Both crates are specified in [spec-local.md](spec-local.md); the probe and
 the estimate there are the ones placement uses. This release adds:
 
-- `ProbeRecord::add_runtime_device(api, name, memory)` adds what the model
-  server says about one of its devices (see the llama crate below) where
+- `ProbeRecord::add_runtime_devices` adds what the model server says
+  about its devices (see the llama crate below), all in one call, where
   the probe could not read it: the memory of a separate GPU, or the share
-  of unified memory the GPU may hold. A device is matched by name, or else
-  to the first accelerator of the same interface whose memory is unknown;
-  figures the probe read are kept; a device with no match is added.
+  of unified memory the GPU may hold. Each device is matched to a
+  different accelerator: by name, or else to the first of the same
+  interface whose memory is unknown. Figures the probe read are kept; a
+  device with no match is added, so two cards of one name stay two.
   `AcceleratorApi::from_backend` maps the server's backend names.
 - `Sampler` keeps the last live sample of a `ProbeSource`. A model request
   reads `latest()` and never waits for a sample; the engine calls
@@ -41,10 +42,13 @@ the estimate there are the ones placement uses. This release adds:
 - `Reserve`: memory a device keeps for the person's own programs when it
   runs models for their other devices: the larger of 8 GiB and a quarter
   of memory unless set, none on a dedicated device.
-- `Budget::lending(record, sample, reserve)`: the probe's budget with
-  system memory, and unified memory's share for the GPU, capped at the
-  total less the reserve. `Budget::less_in_use(bytes)` takes off what
-  loaded models hold.
+- `Budget::lending(record, sample, reserve, in_use)`: what a device
+  offers with `in_use` bytes already loaded. System memory is the smaller
+  of the live available figure less the system's reserve (which already
+  leaves out what is loaded) and the total less the reserve less
+  `in_use`. Unified memory's share for the GPU is fixed, so `in_use`
+  comes off it, and it is capped at the same figure. A separate GPU's free
+  memory is live and taken as it is.
 - `Fit::of(plan, budget)` answers fits, does not fit or unknown, with the
   need and what is available ("needs 38 GB, 24 GB available"). It agrees
   with `Plan::fits`.
@@ -86,14 +90,17 @@ the accelerator use, which the probe cannot read.
 - **The holder's side.** `WeightStore` knows the catalogue's files by
   SHA-256 and serves only those, from their final name, which exists only
   after the hash matched: never a path a caller gives, never a link, never
-  a file of the wrong size, never a download in progress. `held` answers
+  a file of the wrong size (where the catalogue gives a size), never a
+  download in progress. `held` answers
   which of a list of hashes are here; `open_range` gives the bytes from an
-  offset; `RangeRead::frames` cuts them into frames of at most
+  offset, or from the start when the offset is past the end; `RangeRead::frames` cuts them into frames of at most
   `WEIGHTS_FRAME_BYTES` (16 MiB).
 - **The store's limit.** `default_keep_free` keeps the larger of 20 GiB
   and 15 % of the disk free. `plan_eviction` chooses which files make room
   for a fetch: least recently used first, never a pinned or loaded model's
-  files, never the last copy of a model with no published source.
+  files, never the last copy of a model with no published source. A file listed
+  under several models is counted once and goes only if every listing
+  may go.
   `WeightStore::remove` removes one under the file's lock.
 
 ## What the other repositories must match
@@ -101,13 +108,12 @@ the accelerator use, which the probe cannot read.
 The engine (`isonomic-capsule`):
 
 - Publishes the record from `SystemSource::record()` plus
-  `add_runtime_device` for each device of `server_devices` whose
+  `add_runtime_devices` with every device of `server_devices` whose
   `AcceleratorApi::from_backend(d.backend())` is known, with
   `d.description` and `d.total_bytes`, and live figures from
   `Sampler::latest()`. Only to devices that hold a compute role on this
   host.
-- Places with `read_model`, `Budget::lending`, `less_in_use`, `plan` and
-  `Fit::of`; a refusal carries the need and available bytes.
+- Places with `read_model`, `Budget::lending`, `plan` and `Fit::of`; a refusal carries the need and available bytes.
 - On the `weights` stream, as holder: checks the caller holds `compute`
   here, answers "which of these hashes" with `WeightStore::held`, and
   "send this hash from this offset" with `open_range`, then each frame of
@@ -123,7 +129,7 @@ The SDK (`isonomic-sdk`): the `weights` stream's framing. This repository
 needs four messages: a list of SHA-256 hashes asked about and the list
 held; a hash and an offset asked for; the reply's start and total size,
 followed by binary frames of at most 16 MiB until the end of the file; a
-refusal (not held, offset past the end, read error). The hardware profile
+refusal (not held, read error). The hardware profile
 on the wire gains the fields of the record above.
 
 The sandbox host (`isonomic-sandbox`): nothing in this release. An agent

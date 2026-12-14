@@ -67,9 +67,16 @@ pub struct NoRoom {
 /// The room for new weight files: the smaller of what the limit leaves
 /// and what the disk has above the free space kept.
 pub fn room(files: &[StoredFile], limit: &StoreLimit, free_bytes: u64) -> u64 {
+    // A file listed under several models is counted once.
     let used = files
         .iter()
-        .fold(0u64, |sum, f| sum.saturating_add(f.bytes));
+        .enumerate()
+        .filter(|(i, f)| {
+            !files[..*i]
+                .iter()
+                .any(|g| g.sha256.eq_ignore_ascii_case(&f.sha256))
+        })
+        .fold(0u64, |sum, (_, f)| sum.saturating_add(f.bytes));
     let by_disk = free_bytes.saturating_sub(limit.keep_free_bytes);
     match limit.limit_bytes {
         Some(limit) => by_disk.min(limit.saturating_sub(used)),
@@ -87,21 +94,44 @@ pub fn plan_eviction(
     need_bytes: u64,
 ) -> Result<Eviction, NoRoom> {
     let mut room_now = room(files, limit, free_bytes);
-    let mut candidates: Vec<&StoredFile> = files.iter().filter(|f| f.removable()).collect();
+    // One file may be listed under several models (a shared part). It is
+    // removable only when every listing is, and it was last used when any
+    // of them was.
+    let same = |a: &StoredFile, b: &StoredFile| a.sha256.eq_ignore_ascii_case(&b.sha256);
+    let last_used = |f: &StoredFile| {
+        files
+            .iter()
+            .filter(|g| same(f, g))
+            .map(|g| g.last_used)
+            .max()
+            .unwrap_or(f.last_used)
+    };
+    let mut candidates: Vec<&StoredFile> = files
+        .iter()
+        .filter(|f| {
+            files
+                .iter()
+                .filter(|g| same(f, g))
+                .all(StoredFile::removable)
+        })
+        .collect();
     candidates.sort_by(|a, b| {
-        a.last_used
-            .cmp(&b.last_used)
+        last_used(a)
+            .cmp(&last_used(b))
             .then_with(|| a.sha256.cmp(&b.sha256))
     });
-    let mut remove = Vec::new();
+    let mut remove: Vec<String> = Vec::new();
     let mut free = free_bytes;
     let mut kept: Vec<StoredFile> = files.to_vec();
     for file in candidates {
         if room_now >= need_bytes {
             break;
         }
+        if remove.iter().any(|h| h.eq_ignore_ascii_case(&file.sha256)) {
+            continue;
+        }
         free = free.saturating_add(file.bytes);
-        kept.retain(|f| f.sha256 != file.sha256);
+        kept.retain(|f| !same(f, file));
         remove.push(file.sha256.clone());
         room_now = room(&kept, limit, free);
     }

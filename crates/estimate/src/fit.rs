@@ -7,7 +7,7 @@
 
 use isonomic_probe::{ProbeRecord, Sample};
 
-use crate::plan::{Budget, Plan};
+use crate::plan::{Budget, Plan, SYSTEM_RESERVE_BYTES};
 
 const GIB: u64 = 1 << 30;
 
@@ -34,32 +34,41 @@ impl Reserve {
 }
 
 impl Budget {
-    /// The budget a device offers its person's other devices: the probe's
-    /// budget ([`Budget::from_probe`]), with system memory, and unified
-    /// memory's share for the GPU, capped at the total less `reserve`.
-    /// Unknown total memory leaves the probe's budget as it is.
-    pub fn lending(record: &ProbeRecord, sample: &Sample, reserve: &Reserve) -> Budget {
+    /// The budget a device offers its person's other devices, with
+    /// `in_use` bytes already held by the models loaded there.
+    ///
+    /// System memory is the smaller of two figures, each where known: what
+    /// is available now less [`SYSTEM_RESERVE_BYTES`] (a live figure, which
+    /// already leaves out what is loaded), and the total less the larger of
+    /// `reserve` and the system's reserve, less `in_use`. Unified memory's
+    /// share for the GPU is fixed, so `in_use` comes off it too, and it is
+    /// capped at the same total. A separate GPU's free memory is read live
+    /// and is taken as [`Budget::from_probe`] gives it.
+    pub fn lending(
+        record: &ProbeRecord,
+        sample: &Sample,
+        reserve: &Reserve,
+        in_use: u64,
+    ) -> Budget {
         let mut budget = Budget::from_probe(record, sample);
-        if let Some(total) = record.memory_total_bytes {
-            let cap = total.saturating_sub(reserve.of(total));
-            budget.system_bytes = Some(budget.system_bytes.map_or(cap, |s| s.min(cap)));
-            if budget.unified {
-                budget.accelerator_bytes = budget.accelerator_bytes.map(|a| a.min(cap));
-            }
+        let live = sample
+            .memory_available_bytes
+            .map(|m| m.saturating_sub(SYSTEM_RESERVE_BYTES));
+        let cap = record.memory_total_bytes.map(|t| {
+            t.saturating_sub(reserve.of(t).max(SYSTEM_RESERVE_BYTES))
+                .saturating_sub(in_use)
+        });
+        budget.system_bytes = match (live, cap) {
+            (Some(l), Some(c)) => Some(l.min(c)),
+            (l, c) => l.or(c),
+        };
+        if budget.unified {
+            budget.accelerator_bytes = budget.accelerator_bytes.map(|a| {
+                let a = a.saturating_sub(in_use);
+                cap.map_or(a, |c| a.min(c))
+            });
         }
         budget
-    }
-
-    /// This budget with `bytes` already taken by loaded models: from
-    /// system memory, and from the accelerator's share too when memory is
-    /// unified. A separate GPU's free memory is read live, so it already
-    /// counts what is loaded there.
-    pub fn less_in_use(mut self, bytes: u64) -> Budget {
-        self.system_bytes = self.system_bytes.map(|s| s.saturating_sub(bytes));
-        if self.unified {
-            self.accelerator_bytes = self.accelerator_bytes.map(|a| a.saturating_sub(bytes));
-        }
-        self
     }
 }
 

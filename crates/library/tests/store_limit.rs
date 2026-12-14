@@ -104,3 +104,38 @@ fn removing_a_file_frees_the_disk_too() {
     assert_eq!(plan.remove, vec!["a".to_string()]);
     assert_eq!(plan.room_after, 35 * GIB);
 }
+
+#[test]
+fn a_file_shared_with_a_pinned_model_stays() {
+    // The same file listed under two models, one of them pinned.
+    let mut pinned = file("shared", 10, 1);
+    pinned.pinned = true;
+    let files = [file("shared", 10, 1), pinned, file("other", 10, 2)];
+    let limit = StoreLimit {
+        limit_bytes: Some(30 * GIB),
+        keep_free_bytes: 0,
+    };
+    // Counted once: 20 GiB used of 30.
+    assert_eq!(room(&files, &limit, 100 * GIB), 10 * GIB);
+    let eviction = plan_eviction(&files, &limit, 100 * GIB, 20 * GIB).unwrap();
+    assert_eq!(eviction.remove, vec!["other".to_string()]);
+    assert_eq!(
+        plan_eviction(&files, &limit, 100 * GIB, 30 * GIB),
+        Err(NoRoom {
+            need_bytes: 30 * GIB,
+            could_make: 20 * GIB
+        })
+    );
+}
+
+#[test]
+fn a_shared_file_goes_once_when_every_listing_may_go() {
+    let files = [file("shared", 10, 1), file("shared", 10, 5)];
+    let limit = StoreLimit {
+        limit_bytes: Some(10 * GIB),
+        keep_free_bytes: 0,
+    };
+    let eviction = plan_eviction(&files, &limit, 100 * GIB, 10 * GIB).unwrap();
+    assert_eq!(eviction.remove, vec!["shared".to_string()]);
+    assert_eq!(eviction.room_after, 10 * GIB);
+}

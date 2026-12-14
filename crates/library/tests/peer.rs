@@ -159,7 +159,7 @@ async fn the_holder_serves_only_catalogue_files_it_holds_whole() {
         Err(ServeError::NotHeld)
     ));
 
-    // Ranges: from an offset, in frames no larger than asked, not past the end.
+    // Ranges: from an offset, in frames no larger than asked.
     let range = store.open_range(&spec.sha256_hex, 300).await.unwrap();
     assert_eq!((range.start, range.total), (300, 1000));
     let frames: Vec<Bytes> = range.frames(256).map(|f| f.unwrap()).collect().await;
@@ -167,10 +167,9 @@ async fn the_holder_serves_only_catalogue_files_it_holds_whole() {
     assert_eq!(frames.concat(), bytes[300..]);
     let end = store.open_range(&spec.sha256_hex, 1000).await.unwrap();
     assert_eq!(end.frames(256).count().await, 0);
-    assert!(matches!(
-        store.open_range(&spec.sha256_hex, 1001).await,
-        Err(ServeError::Offset { .. })
-    ));
+    // Past the end: the whole file, from its start.
+    let past = store.open_range(&spec.sha256_hex, 1001).await.unwrap();
+    assert_eq!((past.start, past.total), (0, 1000));
 }
 
 #[cfg(unix)]
@@ -363,12 +362,10 @@ async fn a_silent_peer_is_given_up_on_at_the_stall_limit() {
             ensure_model_from_any(&[&Silent, &next], &spec, &dir, &options, |_| {}).await
         }
     });
-    for _ in 0..10_000 {
-        if clock.sleeping_for(STALL) >= 1 {
-            break;
-        }
-        tokio::task::yield_now().await;
-    }
+    isonomic_inference_testkit::wait_until("the request to wait on the clock", || {
+        clock.sleeping_for(STALL) >= 1
+    })
+    .await;
     assert_eq!(
         clock.sleeping_for(STALL),
         1,

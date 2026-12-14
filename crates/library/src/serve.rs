@@ -34,8 +34,6 @@ pub enum ServeError {
     /// No weight file with that hash is in this store.
     #[error("no weight file with that hash is held here")]
     NotHeld,
-    #[error("offset {offset} is past the end of the file ({total} bytes)")]
-    Offset { offset: u64, total: u64 },
     #[error("io error: {0}")]
     Io(#[from] std::io::Error),
 }
@@ -94,14 +92,14 @@ impl WeightStore {
         (meta.is_file() && (spec.size_bytes == 0 || spec.size_bytes == len)).then_some((spec, len))
     }
 
-    /// The bytes of the file with SHA-256 `hash` from `offset` to its end.
+    /// The bytes of the file with SHA-256 `hash` from `offset` to its end;
+    /// from its start when `offset` is past the end (the receiver's part
+    /// file is longer than the file, so it starts again).
     pub async fn open_range(&self, hash: &str, offset: u64) -> Result<RangeRead, ServeError> {
         let (spec, _) = self.present(hash).await.ok_or(ServeError::NotHeld)?;
         let mut file = open_no_follow(&self.dir.join(&spec.file_name)).await?;
         let total = file.metadata().await?.len();
-        if offset > total {
-            return Err(ServeError::Offset { offset, total });
-        }
+        let offset = if offset > total { 0 } else { offset };
         tokio::io::AsyncSeekExt::seek(&mut file, std::io::SeekFrom::Start(offset)).await?;
         Ok(RangeRead {
             start: offset,
