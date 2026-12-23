@@ -14,14 +14,16 @@ pub const MIN_SAMPLES: usize = SAMPLE_RATE as usize / 50;
 /// The longest sound accepted in one call: 30 minutes.
 pub const MAX_SAMPLES: usize = SAMPLE_RATE as usize * 60 * 30;
 
+const PER_MS: u64 = SAMPLE_RATE as u64 / 1000;
+
 /// Samples in `ms` milliseconds.
 pub const fn samples_in(ms: u64) -> u64 {
-    ms * SAMPLE_RATE as u64 / 1000
+    ms.saturating_mul(PER_MS)
 }
 
 /// The length of `samples` in milliseconds, rounded down.
 pub const fn ms_of(samples: u64) -> u64 {
-    samples * 1000 / SAMPLE_RATE as u64
+    samples / PER_MS
 }
 
 /// Convert 16-bit samples, as a microphone gives them.

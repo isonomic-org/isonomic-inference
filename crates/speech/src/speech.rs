@@ -9,9 +9,11 @@ use std::path::PathBuf;
 use transcribe_cpp::CancelToken;
 
 use crate::audio;
-use crate::engine::{NativeRecogniser, Recogniser};
+use crate::engine::{NativeDetection, NativeRecogniser, Recogniser};
 use crate::error::SpeechError;
 use crate::language;
+use crate::listener::Listener;
+use crate::segment::SegmentRules;
 
 /// The model files to load.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -19,11 +21,22 @@ use crate::language;
 pub struct SpeechModels {
     /// The model that writes the text.
     pub text: PathBuf,
+    /// The model that tells speech from silence. Only
+    /// [`Speech::listen`] needs it.
+    pub detection: Option<PathBuf>,
 }
 
 impl SpeechModels {
     pub fn new(text: impl Into<PathBuf>) -> Self {
-        Self { text: text.into() }
+        Self {
+            text: text.into(),
+            detection: None,
+        }
+    }
+
+    pub fn with_detection(mut self, detection: impl Into<PathBuf>) -> Self {
+        self.detection = Some(detection.into());
+        self
     }
 }
 
@@ -67,6 +80,7 @@ impl Cancel {
 /// block, so make them off an async runtime's own threads.
 pub struct Speech {
     recogniser: Box<dyn Recogniser>,
+    detection: Option<NativeDetection>,
 }
 
 impl fmt::Debug for Speech {
@@ -80,8 +94,12 @@ impl fmt::Debug for Speech {
 impl Speech {
     /// Load the models into memory.
     pub fn load(models: &SpeechModels) -> Result<Self, SpeechError> {
+        // The small one first: a wrong path is found at once.
+        let detection = models.detection.as_deref();
+        let detection = detection.map(NativeDetection::load).transpose()?;
         Ok(Self {
             recogniser: Box::new(NativeRecogniser::load(&models.text)?),
+            detection,
         })
     }
 
@@ -89,6 +107,7 @@ impl Speech {
     pub(crate) fn with_recogniser(recogniser: impl Recogniser + 'static) -> Self {
         Self {
             recogniser: Box::new(recogniser),
+            detection: None,
         }
     }
 
@@ -100,6 +119,16 @@ impl Speech {
     /// Whether [`transcribe`](Self::transcribe) accepts this language.
     pub fn knows(&self, language: &str) -> bool {
         language::resolve(language, self.languages()).is_ok()
+    }
+
+    /// Listen to one source: feed it sound as it arrives, and transcribe
+    /// the segments it returns. Listeners are independent of each other and
+    /// of `transcribe`, and may run on other threads.
+    pub fn listen(&self, rules: SegmentRules) -> Result<Listener, SpeechError> {
+        let detection = self.detection.as_ref().ok_or_else(|| {
+            SpeechError::Model("no model that tells speech from silence was loaded".into())
+        })?;
+        Ok(Listener::new(detection.detector()?, rules))
     }
 
     /// The words in `pcm`: 16 kHz mono, -1 to 1, from 20 ms to 30 minutes
@@ -245,6 +274,8 @@ mod tests {
             assert_eq!(got.unwrap_err().code(), code);
         }
         assert!(calls.lock().unwrap().is_empty());
+        let listener = speech.listen(SegmentRules::dictation());
+        assert_eq!(listener.unwrap_err().code(), "speech.model");
         assert!(speech.knows("ar-EG") && !speech.knows("sv"));
     }
 
@@ -253,5 +284,6 @@ mod tests {
         fn is_send<T: Send>() {}
         is_send::<Speech>();
         is_send::<Cancel>();
+        is_send::<Listener>();
     }
 }

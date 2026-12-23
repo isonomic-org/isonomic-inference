@@ -8,10 +8,13 @@
 use std::path::Path;
 
 use transcribe_cpp::{
-    CancelToken, Error, Feature, Model, RunOptions, Session, Transcript, TranscriptStyle,
+    Backend, CancelToken, Error, Feature, Model, ModelOptions, RunOptions, Session, Transcript,
+    TranscriptStyle, VadSession,
 };
 
+use crate::audio::SAMPLE_RATE;
 use crate::error::SpeechError;
+use crate::segment::FRAME_SAMPLES;
 
 /// What a recogniser heard.
 #[derive(Debug, Clone, PartialEq)]
@@ -31,6 +34,56 @@ pub(crate) trait Recogniser: Send {
         language: &str,
         cancel: &CancelToken,
     ) -> Result<Heard, SpeechError>;
+}
+
+/// Tells how likely each frame of a stream is speech.
+pub(crate) trait Detector: Send {
+    /// Add sound; one probability per frame it completed.
+    fn feed(&mut self, pcm: &[f32]) -> Result<Vec<f32>, SpeechError>;
+    /// The stream is over: the last, partial frame, if there is one.
+    fn flush(&mut self) -> Result<Vec<f32>, SpeechError>;
+}
+
+/// The loaded model that tells speech from silence. Runs on the processor:
+/// it is tiny, and leaves the accelerator to the other model.
+pub(crate) struct NativeDetection(Model);
+
+impl NativeDetection {
+    pub fn load(path: &Path) -> Result<Self, SpeechError> {
+        let options = ModelOptions {
+            backend: Backend::Cpu,
+            ..Default::default()
+        };
+        let model = Model::load_with(path, &options).map_err(not_loaded)?;
+        let info = model.vad_info().map_err(not_loaded)?;
+        let (rate, frame) = (info.sample_rate, info.frame_samples);
+        if (rate, frame) != (SAMPLE_RATE as i32, FRAME_SAMPLES as i32) {
+            let why = format!("it scores frames of {frame} samples at {rate} Hz");
+            return Err(SpeechError::Model(why));
+        }
+        Ok(Self(model))
+    }
+
+    /// A detector for one stream.
+    pub fn detector(&self) -> Result<Box<dyn Detector>, SpeechError> {
+        let session = self.0.vad_session().map_err(not_loaded)?;
+        Ok(Box::new(NativeDetector(session)))
+    }
+}
+
+struct NativeDetector(VadSession);
+
+impl Detector for NativeDetector {
+    fn feed(&mut self, pcm: &[f32]) -> Result<Vec<f32>, SpeechError> {
+        if pcm.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.0.stream_feed(pcm).map(|r| r.probs).map_err(failed)
+    }
+
+    fn flush(&mut self) -> Result<Vec<f32>, SpeechError> {
+        self.0.stream_flush().map(|r| r.probs).map_err(failed)
+    }
 }
 
 /// A loaded model with the one session that is kept for its lifetime.
@@ -104,8 +157,12 @@ fn heard(outcome: Result<Transcript, Error>) -> Result<Heard, SpeechError> {
         }),
         Err(Error::InputTooLong(_)) => Err(SpeechError::TooLong),
         Err(Error::InputTooShort(_)) => Err(SpeechError::TooShort),
-        Err(e) => Err(SpeechError::Failed(e.to_string())),
+        Err(e) => Err(failed(e)),
     }
+}
+
+fn failed(e: Error) -> SpeechError {
+    SpeechError::Failed(e.to_string())
 }
 
 fn not_loaded(e: Error) -> SpeechError {
@@ -162,6 +219,8 @@ mod tests {
         // A file that is there but is not a model.
         let manifest = concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml");
         let damaged = NativeRecogniser::load(Path::new(manifest));
+        assert!(matches!(damaged, Err(SpeechError::Model(_))));
+        let damaged = NativeDetection::load(Path::new(manifest));
         assert!(matches!(damaged, Err(SpeechError::Model(_))));
     }
 }

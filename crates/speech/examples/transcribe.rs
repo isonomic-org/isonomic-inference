@@ -7,20 +7,33 @@
 //! cargo run --release -p isonomic-speech --example transcribe -- model.gguf speech.wav en
 //! ```
 //!
+//! With the model that tells speech from silence as a fourth argument, the
+//! file is cut into segments first, as a dictation is.
+//!
 //! The file must hold 16 kHz mono 16-bit samples.
 
 use std::process::ExitCode;
 use std::time::Instant;
 
-use isonomic_speech::{audio, Speech, SpeechModels};
+use isonomic_speech::{audio, SegmentRules, Speech, SpeechModels};
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let [model, wav, language] = args.as_slice() else {
-        eprintln!("usage: transcribe <model.gguf> <16 kHz mono .wav> <language>");
-        return ExitCode::FAILURE;
+    let (model, wav, language, detection) = match args.as_slice() {
+        [model, wav, language] => (model, wav, language, None),
+        [model, wav, language, detection] => (model, wav, language, Some(detection)),
+        _ => {
+            eprintln!(
+                "usage: transcribe <model.gguf> <16 kHz mono .wav> <language> [<detection.gguf>]"
+            );
+            return ExitCode::FAILURE;
+        }
     };
-    match run(model, wav, language) {
+    let mut models = SpeechModels::new(model);
+    if let Some(path) = detection {
+        models = models.with_detection(path);
+    }
+    match run(&models, wav, language) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("{e}");
@@ -29,13 +42,36 @@ fn main() -> ExitCode {
     }
 }
 
-fn run(model: &str, wav: &str, language: &str) -> Result<(), Box<dyn std::error::Error>> {
+fn run(models: &SpeechModels, wav: &str, language: &str) -> Result<(), Box<dyn std::error::Error>> {
     let pcm = read_wav(&std::fs::read(wav)?)?;
     let started = Instant::now();
-    let mut speech = Speech::load(&SpeechModels::new(model))?;
+    let mut speech = Speech::load(models)?;
     println!("loaded in {} ms", started.elapsed().as_millis());
+    if models.detection.is_none() {
+        return transcribe(&mut speech, &pcm, language);
+    }
+    let mut listener = speech.listen(SegmentRules::dictation())?;
+    // As a microphone gives it: 20 ms at a time.
+    for piece in pcm.chunks(audio::MIN_SAMPLES) {
+        for segment in listener.feed(piece)? {
+            println!("{} to {} ms:", segment.start_ms(), segment.end_ms());
+            transcribe(&mut speech, &segment.pcm, language)?;
+        }
+    }
+    for segment in listener.finish() {
+        println!("{} to {} ms:", segment.start_ms(), segment.end_ms());
+        transcribe(&mut speech, &segment.pcm, language)?;
+    }
+    Ok(())
+}
+
+fn transcribe(
+    speech: &mut Speech,
+    pcm: &[f32],
+    language: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
     let started = Instant::now();
-    let text = speech.transcribe(&pcm, language)?;
+    let text = speech.transcribe(pcm, language)?;
     println!(
         "{} ms of sound in {} ms, complete: {}",
         text.audio_ms,
