@@ -7,6 +7,28 @@ The spec is [spec.md](spec.md). Entries of 9 December 2026 are in
 [status-archive-2.md](status-archive-2.md), and earlier ones in
 [status-archive.md](status-archive.md).
 
+## 2026-12-23 · Speech to text: the runner
+
+Spec: [spec-speech.md](spec-speech.md).
+
+- New crate `isonomic-speech`. `Speech::load` loads a speech model once and
+  keeps one session; `transcribe` turns 16 kHz mono sound in memory into
+  text, and `transcribe_until` can be stopped from another thread.
+- It wraps `transcribe-cpp` 0.6.0 (MIT, pinned exactly), which builds its
+  own C++ sources with CMake and contains its own copy of ggml.
+- The language is always passed. `en-US` finds `en`; a language the model
+  does not know is refused with `speech.language` before the model runs.
+- A model that stops before the end of the sound returns the text so far
+  with `complete: false`, instead of an error that would lose it.
+- `examples/transcribe.rs` runs a real model on a WAV file.
+
+Deviations and deferrals, stated plainly:
+
+- Not yet run with a real model, on Linux or on a Mac. The tests use a
+  stand-in for the model.
+- The speech models are not in the catalogue yet: an entry needs the hash
+  of a file that was fetched and loaded.
+
 ## 2026-12-14 · Models on the person's other devices: device list, placement fit, transfer
 
 Spec: [spec-compute.md](spec-compute.md). This repository's part of the

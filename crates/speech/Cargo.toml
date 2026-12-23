@@ -1,0 +1,16 @@
+[package]
+name = "isonomic-speech"
+description = "Speech to text on the person's own computer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+thiserror = { workspace = true }
+# Pinned exactly: it is not at 1.0. Builds its C++ sources with CMake.
+transcribe-cpp = "=0.6.0"
+
+[lints]
+workspace = true

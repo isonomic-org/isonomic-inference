@@ -63,7 +63,7 @@ alone.
 | F20 · No worker where there is no guardian | #111 | done |
 | F21 · Verification on real hardware | none | open: needs the test machine and the network (below) |
 | F22 · A start whose port was taken goes on on a new port | #104 | done |
-| F23 · Speech and image workers | none | open: needs a spec per worker |
+| F23 · Speech and image workers | none | speech: in progress ([spec-speech.md](spec-speech.md)); image: open, needs a spec |
 
 ## Local inference: the machine, memory and reranking
 
@@ -95,6 +95,17 @@ computers. Spec: [spec-compute.md](spec-compute.md).
 | Rates | Benchmark table and self-calibration | open: needs the reference devices |
 | Per-chunk check | A bad chunk refused before it is written | open: second release |
 | Split models | Stage server | open: not offered; the flag stays reserved |
+
+## Speech to text
+
+Spec: [spec-speech.md](spec-speech.md).
+
+| Step | Task | State |
+| --- | --- | --- |
+| 1 | Runner: text from recorded sound | done; not yet run with a real model |
+| 2 | Speech or silence, and cutting into segments | open |
+| 3 | The runner as a supervised worker | open |
+| 4 | Catalogue entries for the speech models | open: the files are to be fetched and hashed |
 
 ## State on 13 December 2026
 
@@ -136,7 +147,7 @@ Nothing here can be finished inside this repository alone.
 
 1. Decisions on the frozen types: F5, F15 and F17. Decisions on shared
    contracts: F6 and the rest of F7. Approval of a spec change: F14. A
-   spec: F23.
+   spec: the image worker (F23).
 2. Verification on real hardware (F21): the catalogue entries still marked
    as drafts are to be fetched and confirmed; `cargo xtask smoke`, now with
    a tool call and a rerank, is to run on a Mac (Metal, the macOS probe)
