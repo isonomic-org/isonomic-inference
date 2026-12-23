@@ -115,30 +115,36 @@ impl ModelStore {
     }
 }
 
-/// Every file of the model at `path`, in order.
+/// Every file of the model at `path`, in order. The name given counts
+/// first: the file may be a link to one that is called something else, with
+/// links to the other parts next to it. Where that does not give a whole
+/// split model, the file the link leads to may.
 async fn originals(path: &Path) -> Result<Vec<PathBuf>, ImportError> {
-    // The name as given: the file may be a link to one that is called
-    // something else, and its other parts are next to the link.
-    let path = match (path.parent(), path.file_name()) {
-        (Some(folder), Some(name)) => {
-            let here = Path::new(".");
-            let folder = if folder.as_os_str().is_empty() {
-                here
-            } else {
-                folder
-            };
-            tokio::fs::canonicalize(folder).await?.join(name)
+    let resolved = tokio::fs::canonicalize(path).await?;
+    let given = parts_beside(path);
+    let complete = check(&given).await;
+    if complete.is_err() || given.len() == 1 {
+        let beside = parts_beside(&resolved);
+        if beside.len() > 1 && check(&beside).await.is_ok() {
+            return Ok(beside);
         }
-        _ => tokio::fs::canonicalize(path).await?,
-    };
+    }
+    complete.map(|()| given)
+}
+
+/// `path`, or every part of the split model whose part its name says it is.
+fn parts_beside(path: &Path) -> Vec<PathBuf> {
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-    let files = match (split_part(name), split_stem(name)) {
+    match (split_part(name), split_stem(name)) {
         (Some((_, count)), Some(stem)) if (2..=MAX_PARTS).contains(&count) => (1..=count)
             .map(|part| path.with_file_name(split_name(stem, part, count)))
             .collect(),
-        _ => vec![path],
-    };
-    for file in &files {
+        _ => vec![path.to_path_buf()],
+    }
+}
+
+async fn check(files: &[PathBuf]) -> Result<(), ImportError> {
+    for file in files {
         match tokio::fs::metadata(file).await {
             Ok(meta) if meta.is_file() => {}
             Ok(_) => return Err(ImportError::NotAModel("not a regular file".into())),
@@ -148,7 +154,7 @@ async fn originals(path: &Path) -> Result<Vec<PathBuf>, ImportError> {
             Err(e) => return Err(e.into()),
         }
     }
-    Ok(files)
+    Ok(())
 }
 
 fn shown_name(path: &Path) -> String {

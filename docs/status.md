@@ -43,10 +43,10 @@ Deviations and deferrals, stated plainly:
 
 - `ensure_model` and the rest of the downloader's interface are unchanged,
   so nothing changes for the engine until it uses `ModelStore`.
-- Fetches in another process are not counted when room is made; the
-  downloader's own free-space check still stops one that does not fit.
 - A cached file is hashed on every `ensure`, as the spec says; skipping
   that needs a spec change.
+- `<file>.lock` and `<id>.fetch.lock` files stay after a model is removed.
+  They are empty.
 - `<file>.lock` files stay after a model is removed. They are empty.
 ## 2026-12-25 · Speech to text: the models
 

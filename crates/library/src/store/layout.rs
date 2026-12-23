@@ -17,7 +17,7 @@ use isonomic_inference_core::WeightsId;
 use super::index::StoredPart;
 use crate::download::ModelSpec;
 use crate::file_name::file_name_problem;
-use crate::lock::{lock_file, try_lock_file};
+use crate::lock::lock_file;
 use crate::model_files::{is_sha256_hex, split_name};
 use crate::part_file::is_part_of;
 
@@ -103,6 +103,8 @@ pub(super) struct OnDisk {
     pub(super) whole: u64,
     /// Its unfinished downloads, all of them.
     pub(super) parts: u64,
+    /// The longest of those, which the next fetch goes on with.
+    pub(super) longest_part: u64,
 }
 
 /// Every weight file and unfinished download in the store, by hash.
@@ -126,25 +128,21 @@ pub(super) async fn scan(dir: &Path) -> std::io::Result<HashMap<String, OnDisk>>
         };
         if meta.is_file() {
             let file = found.entry(hash.to_string()).or_default();
-            let bytes = if is_part {
-                &mut file.parts
+            if is_part {
+                file.parts = file.parts.saturating_add(meta.len());
+                file.longest_part = file.longest_part.max(meta.len());
             } else {
-                &mut file.whole
-            };
-            *bytes = bytes.saturating_add(meta.len());
+                file.whole = meta.len();
+            }
         }
     }
     Ok(found)
 }
 
-/// Remove the weight file with this hash and its unfinished downloads.
-/// `false`, and nothing is removed, while someone else works on it.
-pub(super) async fn remove_weights(dir: &Path, sha256: &str) -> std::io::Result<bool> {
+/// Remove the weight file with this hash and its unfinished downloads. The
+/// caller holds the file's lock.
+pub(super) async fn remove_weights(dir: &Path, sha256: &str) -> std::io::Result<()> {
     let blob = blob_name(sha256);
-    let canonical = tokio::fs::canonicalize(dir).await?;
-    let Some(_held) = try_lock_file(&canonical.join(&blob)) else {
-        return Ok(false);
-    };
     let mut entries = tokio::fs::read_dir(dir).await?;
     while let Some(entry) = entries.next_entry().await? {
         let name = entry.file_name();
@@ -156,7 +154,7 @@ pub(super) async fn remove_weights(dir: &Path, sha256: &str) -> std::io::Result<
             }
         }
     }
-    Ok(true)
+    Ok(())
 }
 
 /// Take over a file that an earlier version kept under its published name:

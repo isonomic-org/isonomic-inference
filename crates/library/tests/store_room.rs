@@ -137,19 +137,99 @@ async fn a_file_the_index_does_not_know_counts_but_stays() {
     assert_eq!(f.blobs(), [blob_name(&sha(A))]);
 }
 
+/// Another open of the lock file stands in for another process.
+fn hold(f: &Fixture, name: &str) -> std::fs::File {
+    let path = f.store.dir().join(format!("{name}.lock"));
+    let other = std::fs::File::create(path).unwrap();
+    other.lock().unwrap();
+    other
+}
+
 #[tokio::test]
-async fn a_file_someone_works_on_is_not_waited_for() {
+async fn a_file_someone_works_on_is_neither_waited_for_nor_room() {
     let f = Fixture::new(&[("a", &[A]), ("b", &[B])]);
     f.ensure("a", &StoreUse::default()).await.unwrap();
-    // Another open of the lock file stands in for another process.
-    let lock = f.store.dir().join(format!("{}.lock", blob_name(&sha(A))));
-    let other = std::fs::File::open(lock).unwrap();
-    other.lock().unwrap();
+    let other = hold(&f, &blob_name(&sha(A)));
+    let refused = f.ensure("b", &limit(150)).await.unwrap_err();
+    assert!(matches!(refused, StoreError::NoRoom(_)), "{refused}");
+    assert_eq!(f.listed().await, ["a"]);
+    // The person's wish is noted, and the file goes once room is needed.
     f.store.remove(&f.id("a")).await.unwrap();
     assert!(f.listed().await.is_empty());
     assert_eq!(f.blobs(), [blob_name(&sha(A))]);
-    other.unlock().unwrap();
-    // It goes once room is needed.
+    drop(other);
     f.ensure("b", &limit(150)).await.unwrap();
     assert_eq!(f.blobs(), [blob_name(&sha(B))]);
+}
+
+#[tokio::test]
+async fn the_parts_another_process_has_fetched_so_far_stay() {
+    let f = Fixture::new(&[("ab", &[A, B]), ("c", &[C])]);
+    // It has the first part, and is still at the second.
+    let half = Memory::new(&[A]);
+    let opts = options(1 << 40);
+    f.store
+        .ensure(f.entry("ab"), &[&half], &opts, &limit(250), |_| {})
+        .await
+        .unwrap_err();
+    let other = hold(&f, &format!("{}.fetch", f.id("ab")));
+    let refused = f.ensure("c", &limit(250)).await.unwrap_err();
+    assert!(matches!(refused, StoreError::NoRoom(_)), "{refused}");
+    assert_eq!(f.blobs(), [blob_name(&sha(A))]);
+    // Once it gives up, what it left is free to go.
+    drop(other);
+    f.ensure("c", &limit(150)).await.unwrap();
+    assert_eq!(f.blobs(), [blob_name(&sha(C))]);
+}
+
+#[tokio::test]
+async fn a_fetch_given_up_leaves_nothing_that_stays() {
+    let f = Fixture::new(&[("ab", &[A, B]), ("c", &[C])]);
+    f.ensure("ab", &limit(250)).await.unwrap();
+    std::fs::write(f.store.dir().join(blob_name(&sha(B))), b"damaged").unwrap();
+    let held = Held::new(&f.source);
+    let opts = options(1 << 40);
+    let sources: [&dyn WeightSource; 1] = [&held];
+    let in_use = limit(250);
+    {
+        let again = f
+            .store
+            .ensure(f.entry("ab"), &sources, &opts, &in_use, |_| {});
+        tokio::select! {
+            _ = again => panic!("the source is held"),
+            _ = held.reached.notified() => {}
+        }
+        // Dropped here: the caller gave up.
+    }
+    // Its damaged file is gone, so ab is no model any more.
+    assert!(f.listed().await.is_empty());
+    f.ensure("c", &limit(100)).await.unwrap();
+    assert_eq!(f.blobs(), [blob_name(&sha(C))]);
+}
+
+#[tokio::test]
+async fn a_finished_part_file_needs_no_source() {
+    let f = Fixture::new(&[("a", &[A]), ("b", &[B])]);
+    f.ensure("a", &limit(150)).await.unwrap();
+    let part = format!("{}.1-0.part", blob_name(&sha(B)));
+    std::fs::write(f.store.dir().join(part), B).unwrap();
+    let nothing = Memory::new(&[]);
+    let opts = options(1 << 40);
+    f.store
+        .ensure(f.entry("b"), &[&nothing], &opts, &limit(150), |_| {})
+        .await
+        .unwrap();
+    assert_eq!(f.listed().await, ["b"]);
+    assert_eq!(nothing.asked(), 0);
+}
+
+#[tokio::test]
+async fn one_file_of_an_earlier_versions_model_can_go() {
+    let f = Fixture::new(&[("ab", &[A, B]), ("c", &[C])]);
+    std::fs::create_dir(f.store.dir()).unwrap();
+    std::fs::write(f.store.dir().join("ab-00001-of-00002.gguf"), A).unwrap();
+    assert_eq!(f.store.adopt(&f.manifest).await.unwrap(), 0);
+    assert_eq!(f.blobs(), [blob_name(&sha(A))]);
+    f.ensure("c", &limit(150)).await.unwrap();
+    assert_eq!(f.blobs(), [blob_name(&sha(C))]);
 }

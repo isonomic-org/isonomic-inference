@@ -17,8 +17,9 @@ use isonomic_inference_core::{ModelRef, WeightsId};
 use serde::{Deserialize, Serialize};
 use tokio::io::AsyncWriteExt;
 
+use super::fetching::FetchNote;
 use super::header::Imported;
-use super::layout::blob_name;
+use super::layout::{self, blob_name};
 use super::StoreError;
 use crate::lock::{lock_file, FileGuard};
 use crate::model_files::is_sha256_hex;
@@ -84,10 +85,14 @@ pub(super) struct Index {
     /// The highest `last_used` given out.
     uses: u64,
     pub(super) models: Vec<StoredModel>,
-    /// Hashes of files that a fetch is bringing, or left behind when it
-    /// failed: not a model's, and free to go.
+    /// Fetches under way, and those that ended without their model.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) fetching: Vec<FetchNote>,
+    /// Hashes of the weight files that were here when there was no index.
+    /// One may be an import, so none is removed to make room. Any other
+    /// file that no model lists is what a failed fetch left.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
-    pub(super) unfinished: BTreeSet<String>,
+    pub(super) unknown: BTreeSet<String>,
 }
 
 impl Default for Index {
@@ -96,7 +101,8 @@ impl Default for Index {
             version: VERSION,
             uses: 0,
             models: Vec::new(),
-            unfinished: BTreeSet::new(),
+            fetching: Vec::new(),
+            unknown: BTreeSet::new(),
         }
     }
 }
@@ -142,16 +148,30 @@ pub(super) struct OpenIndex {
 
 impl OpenIndex {
     /// Wait for the lock and read the index of the store in `dir`, which
-    /// must exist. No index file is an empty index.
+    /// must exist. No index file is an empty index, and is made one at
+    /// once, with the files that are here before it.
     pub(super) async fn open(dir: &Path) -> Result<Self, StoreError> {
         let dir = tokio::fs::canonicalize(dir).await?;
         let guard = lock_file(&dir.join(INDEX_NAME)).await;
         let index = read(&dir).await?;
-        Ok(Self {
+        let is_new = !tokio::fs::try_exists(dir.join(INDEX_NAME)).await?;
+        let mut open = Self {
             dir,
             index,
             _guard: guard,
-        })
+        };
+        if is_new {
+            let here = layout::scan(&open.dir).await?;
+            let whole = here.into_iter().filter(|(_, f)| f.whole > 0);
+            open.index.unknown = whole.map(|(hash, _)| hash).collect();
+            open.save().await?;
+        }
+        Ok(open)
+    }
+
+    /// The store's directory, in the one spelling locks are taken by.
+    pub(super) fn dir(&self) -> &Path {
+        &self.dir
     }
 
     /// Replace the index file with this index.
@@ -189,7 +209,11 @@ pub(super) async fn read(dir: &Path) -> Result<Index, StoreError> {
     }
     // Hashes become file names, so nothing else may stand in their place.
     let hashes = index.models.iter().flat_map(|m| &m.files);
-    let mut hashes = hashes.map(|f| &f.sha256).chain(&index.unfinished);
+    let fetched = index.fetching.iter().flat_map(|f| &f.files);
+    let mut hashes = hashes
+        .chain(fetched)
+        .map(|f| &f.sha256)
+        .chain(&index.unknown);
     if hashes.any(|hash| !is_sha256_hex(hash)) {
         return Err(damaged("a file's hash is not a SHA-256".into()));
     }
@@ -201,10 +225,6 @@ pub(super) async fn read(dir: &Path) -> Result<Index, StoreError> {
         }
         if here {
             present.push(model);
-        } else {
-            // What is left of a split model is of no use.
-            let left = model.files.into_iter().map(|f| f.sha256);
-            index.unfinished.extend(left);
         }
     }
     index.models = present;

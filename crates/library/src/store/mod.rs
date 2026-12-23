@@ -21,7 +21,6 @@ mod room;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use isonomic_inference_core::WeightsId;
 
@@ -32,7 +31,7 @@ use crate::options::DownloadOptions;
 use crate::serve::WeightStore;
 use crate::source::WeightSource;
 use crate::store_limit::{NoRoom, StoreLimit};
-use fetching::{can_be_had, Fetches, Fetching};
+use fetching::can_be_had;
 use index::OpenIndex;
 use room::Room;
 
@@ -72,21 +71,16 @@ pub struct StoreUse {
     pub elsewhere: HashSet<WeightsId>,
 }
 
-/// The models directory of one engine. Clones share what is being fetched.
+/// The models directory of one engine.
 #[derive(Debug, Clone)]
 pub struct ModelStore {
     dir: PathBuf,
-    /// What this process is fetching.
-    fetching: Fetches,
 }
 
 impl ModelStore {
     /// The store in `dir`, which is made when the first model is.
     pub fn new(dir: impl Into<PathBuf>) -> Self {
-        Self {
-            dir: dir.into(),
-            fetching: Arc::default(),
-        }
+        Self { dir: dir.into() }
     }
 
     pub fn dir(&self) -> &Path {
@@ -140,9 +134,12 @@ impl ModelStore {
                 added += 1;
             }
         }
-        if added > 0 {
-            open.save().await?;
+        // One file of a model that is not whole can be fetched again.
+        let known = manifest.entries().iter().flat_map(|e| e.specs());
+        for spec in known {
+            open.index.unknown.remove(&spec_part(&spec).sha256);
         }
+        open.save().await?;
         Ok(added)
     }
 
@@ -181,12 +178,14 @@ impl ModelStore {
         progress: impl FnMut(DownloadProgress),
     ) -> Result<Vec<PathBuf>, StoreError> {
         let specs: Vec<ModelSpec> = specs.iter().map(layout::by_hash).collect();
-        let fetching = Fetching::start(&self.fetching, specs.clone());
-        let room = self.make_room(&model, &fetching, options, in_use, false);
-        if let Room::WouldRemove(missing) = room.await? {
-            can_be_had(sources, &missing, options).await?;
-            self.make_room(&model, &fetching, options, in_use, true)
-                .await?;
+        // Held to the end, so other fetches see this one.
+        let _place = fetching::begin(&self.dir, &model.id).await?;
+        let mut checked = HashSet::new();
+        while let Room::WouldRemove(missing) = self
+            .make_room(&model, &specs, options, in_use, &checked)
+            .await?
+        {
+            can_be_had(sources, &missing, options, &mut checked).await?;
         }
         let files = ensure_model_files_from(sources, &specs, &self.dir, options, progress).await?;
         for (part, path) in model.files.iter_mut().zip(&files) {
@@ -197,8 +196,9 @@ impl ModelStore {
         let paths = layout::paths(&self.dir, &id, &model.files).await?;
         let mut open = OpenIndex::open(&self.dir).await?;
         for part in &model.files {
-            open.index.unfinished.remove(&part.sha256);
+            open.index.unknown.remove(&part.sha256);
         }
+        open.index.fetching.retain(|note| note.id != id);
         open.index.upsert(model);
         open.index.touch(&id);
         open.save().await?;
@@ -231,67 +231,6 @@ impl ModelStore {
             return Err(StoreError::NotStored);
         }
         open.save().await
-    }
-
-    /// Remove a model because the person asked, pinned or not. A file
-    /// another model also uses stays.
-    pub async fn remove(&self, id: &WeightsId) -> Result<(), StoreError> {
-        if !tokio::fs::try_exists(&self.dir).await? {
-            return Err(StoreError::NotStored);
-        }
-        let mut open = OpenIndex::open(&self.dir).await?;
-        if open.index.get_mut(id).is_none() {
-            return Err(StoreError::NotStored);
-        }
-        self.drop_models(&mut open, &HashSet::from([id.clone()]), Vec::new())
-            .await
-    }
-
-    /// Whether a call in this process is fetching the file.
-    fn is_fetching(&self, sha256: &str) -> bool {
-        let all = self.fetching.lock().expect("fetching lock");
-        all.iter().any(|f| f.wants(sha256))
-    }
-
-    /// Remove `ids` from the disk and the index, and `files` that no model
-    /// lists, keeping files that a remaining model or a fetch in this
-    /// process uses. A file another process works on is not waited for: it
-    /// is noted as left over, and goes the next time room is needed.
-    async fn drop_models(
-        &self,
-        open: &mut OpenIndex,
-        ids: &HashSet<WeightsId>,
-        files: Vec<String>,
-    ) -> Result<(), StoreError> {
-        let models = std::mem::take(&mut open.index.models);
-        let (gone, kept): (Vec<_>, Vec<_>) = models.into_iter().partition(|m| ids.contains(&m.id));
-        open.index.models = kept;
-        let needed = |hash: &String| {
-            let listed = |m: &StoredModel| m.files.iter().any(|f| f.sha256 == *hash);
-            open.index.models.iter().any(listed) || self.is_fetching(hash)
-        };
-        let of_gone = gone.iter().flat_map(|m| &m.files).map(|f| f.sha256.clone());
-        let unused: HashSet<String> = files
-            .into_iter()
-            .chain(of_gone)
-            .filter(|h| !needed(h))
-            .collect();
-        // The index first: a file left behind by a failure is noted there, a
-        // listed model without its files would not be one.
-        open.index.unfinished.extend(unused.iter().cloned());
-        open.save().await?;
-        for model in &gone {
-            layout::remove_links(&self.dir, &model.id).await?;
-        }
-        for hash in &unused {
-            if layout::remove_weights(&self.dir, hash).await? {
-                open.index.unfinished.remove(hash);
-            }
-        }
-        if !unused.is_empty() {
-            open.save().await?;
-        }
-        Ok(())
     }
 
     /// What this store serves to the person's other devices: the

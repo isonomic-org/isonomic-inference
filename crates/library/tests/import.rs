@@ -212,6 +212,20 @@ async fn a_link_is_imported_under_the_name_it_has() {
     link("blob2", &second, "big-00002-of-00002.gguf");
     let model = f.import(&path).await.unwrap();
     assert_eq!((model.name.as_str(), model.files.len()), ("big", 2));
+    // A link with a name of its own leads to the parts beside its target.
+    let other = tempfile::tempdir().unwrap();
+    for name in ["current.gguf", "big-00001-of-00002.gguf"] {
+        let alone = other.path().join(name);
+        f.write("huge-00001-of-00002.gguf", &first);
+        f.write("huge-00002-of-00002.gguf", &second);
+        let target = f.dir.path().join("huge-00001-of-00002.gguf");
+        std::os::unix::fs::symlink(target, &alone).unwrap();
+        let again = f.import(&alone).await.unwrap();
+        assert_eq!(
+            (again.id.as_str(), again.files.len()),
+            (model.id.as_str(), 2)
+        );
+    }
     let one = gguf(&[LLAMA], &[], &[("token_embd.weight", 8)]);
     let model = f.import(&link("blob3", &one, "small.gguf")).await.unwrap();
     assert_eq!(model.imported.unwrap().file_name, "small.gguf");
