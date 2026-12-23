@@ -7,6 +7,30 @@ The spec is [spec.md](spec.md). Entries of 9 December 2026 are in
 [status-archive-2.md](status-archive-2.md), and earlier ones in
 [status-archive.md](status-archive.md).
 
+## 2026-12-23 · Speech to text: the worker
+
+Spec: [spec-speech.md](spec-speech.md), "The worker".
+
+- `isonomic-speech-worker`, a binary of `crates/speech`: streams of sound
+  over HTTP on loopback, cut and transcribed, behind the existing
+  supervisor, which is unchanged.
+- New crate `isonomic-speech-client` for the engine: `SpeechWorker`,
+  `SpeechStream`, the worker's `WorkerSpec` and the messages. It does not
+  link the speech library. `isonomic-speech` without its `worker` feature
+  is a plain library without an async runtime.
+- Tests (`crates/speech/src/worker/tests.rs`) run the real server as a real
+  process behind the real supervisor, with a stand-in for the models: a
+  worker killed while it transcribes is restarted once and the caller gets
+  `speech.failed`; sound past a minute of waiting is reported lost;
+  abandoned streams are dropped.
+
+Deviations and deferrals, stated plainly:
+
+- Not yet run with real models; no figures for load time or speed.
+- A crash loses the sound the worker held. It is not kept elsewhere, by
+  design: the caller has `speech.failed` and the text it was given before.
+- Words are not sent while they are spoken, only whole segments.
+
 ## 2026-12-23 · Speech to text: speech or silence, and segments
 
 Spec: [spec-speech.md](spec-speech.md), "Segments".

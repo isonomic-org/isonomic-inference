@@ -1,6 +1,6 @@
 # Isonomic Inference: speech to text
 
-What `crates/speech` is supposed to do. What is built is in
+What `crates/speech` and `crates/speech-client` are supposed to do. What is built is in
 [status.md](status.md).
 
 ## Purpose
@@ -54,6 +54,8 @@ dictation is already text when it ends.
 | Longest segment | 15 s, cut in the quietest frame of its last 3 s |
 | Shortest kept | 250 ms of speech, lead and tail not counted |
 
+- If scoring failed, the sound that was not scored comes back as one
+  segment, which may be longer.
 - Segments never overlap. A segment that goes on from a cut begins where
   the cut was; it is kept however short its speech is, since it may be the
   end of a word, and dropped if it holds none.
@@ -65,6 +67,42 @@ dictation is already text when it ends.
 - If the detection model fails, `feed` returns the error and `finish`
   returns the sound that was not scored, as speech.
 
+## The worker
+
+`isonomic-speech-worker` is the runner and the segments as a process behind
+the supervisor of `crates/worker`. The engine uses `isonomic-speech-client`,
+which does not contain the speech library.
+
+```rust
+let worker = SpeechWorker::new(&files, gate);
+worker.prepare().await?;                                  // optional
+let mut stream = worker.open("en", Rules::Dictation).await?;
+let heard = stream.feed(&samples).await?;                 // 16-bit, 16 kHz
+let rest = stream.finish().await?;
+```
+
+- The worker listens on loopback only and refuses any other address. Every
+  request but `GET /health` needs the secret of the launch, which the
+  supervisor passes in `ISONOMIC_SPEECH_KEY`. The messages are in
+  `crates/speech-client/src/wire.rs`.
+- It makes no connection, writes no sound to disk and logs no words: the
+  speech library's own log is off.
+- `feed` returns what was transcribed since the last call and never waits
+  for text. `finish` waits for all that is left. What comes back is
+  `Heard`: text, sound lost because more than 60 s waited, or a segment the
+  model failed on. The stream goes on after either.
+- One thread transcribes for all streams, which take turns by segment. At
+  most 8 streams are open. One without a request for 60 s is dropped with
+  its sound; one that is being finished is not.
+- A model that is at one step for 2 minutes is stuck: `GET /health` then
+  fails, and the supervisor ends and restarts the worker.
+- The memory gate is asked about both model files. The worker stays loaded
+  while a stream exists.
+- When the worker dies, requests in progress fail with `speech.failed` and
+  the supervisor restarts it by its own rules. Streams of the old process
+  stay failed and send nothing more: their sound was in its memory. Open a
+  new one.
+
 ## Errors
 
 `SpeechError::code` is stable:
@@ -75,7 +113,10 @@ dictation is already text when it ends.
 | `speech.language` | the model does not know the language |
 | `speech.too_short`, `speech.too_long`, `speech.bad_audio` | the sound is refused |
 | `speech.cancelled` | the caller stopped it |
-| `speech.failed` | the model failed while it worked |
+| `speech.failed` | the model, or the worker, failed while it worked |
+| `speech.unavailable` | the worker could not be started |
+| `speech.busy`, `speech.unknown_stream`, `speech.ended` | too many streams, a stream that was dropped, a stream that takes no more sound |
+| `speech.unauthorized`, `speech.loading`, `speech.request` | a request the client never makes by itself |
 
 ## One ggml per process
 

@@ -258,6 +258,16 @@ fn sound_may_end_anywhere_near_a_cut() {
 }
 
 #[test]
+fn a_cut_in_the_last_frame_of_speech_loses_nothing_of_it() {
+    // Louder silence follows, so the quietest frame is the last with speech.
+    let runs = [(460, 0.9, 0.5), (1, 0.9, 0.01), (40, 0.0, 0.1)];
+    let got = spans(SegmentRules::dictation(), &runs);
+    assert_eq!(got.len(), 2);
+    assert_eq!(got[0].1, frames(460) + FRAME / 2);
+    assert_eq!(got[1].1, frames(461) + TAIL);
+}
+
+#[test]
 fn unusual_rules_do_not_panic_or_lose_speech() {
     let never = SegmentRules {
         longest_ms: u64::MAX,

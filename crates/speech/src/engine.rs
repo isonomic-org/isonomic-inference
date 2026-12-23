@@ -44,6 +44,17 @@ pub(crate) trait Detector: Send {
     fn flush(&mut self) -> Result<Vec<f32>, SpeechError>;
 }
 
+/// Makes a detector for each stream.
+pub(crate) trait Detection: Send + Sync {
+    fn detector(&self) -> Result<Box<dyn Detector>, SpeechError>;
+}
+
+/// Stop the speech library from writing its own log to stderr. For the
+/// whole process; call it before loading a model.
+pub fn silence_library_log() {
+    transcribe_cpp::disable_logging();
+}
+
 /// The loaded model that tells speech from silence. Runs on the processor:
 /// it is tiny, and leaves the accelerator to the other model.
 pub(crate) struct NativeDetection(Model);
@@ -63,9 +74,10 @@ impl NativeDetection {
         }
         Ok(Self(model))
     }
+}
 
-    /// A detector for one stream.
-    pub fn detector(&self) -> Result<Box<dyn Detector>, SpeechError> {
+impl Detection for NativeDetection {
+    fn detector(&self) -> Result<Box<dyn Detector>, SpeechError> {
         let session = self.0.vad_session().map_err(not_loaded)?;
         Ok(Box::new(NativeDetector(session)))
     }
