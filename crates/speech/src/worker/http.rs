@@ -146,6 +146,7 @@ fn same(a: &[u8], b: &[u8]) -> bool {
 async fn route(hub: &Arc<Hub>, request: Request<Incoming>) -> Result<Reply, Refusal> {
     let method = request.method().clone();
     let path = request.uri().path().to_string();
+    let seen = seen(request.uri().query())?;
     let Some(rest) = path.strip_prefix("/v1/streams") else {
         return Ok(not_found());
     };
@@ -177,13 +178,13 @@ async fn route(hub: &Arc<Hub>, request: Request<Incoming>) -> Result<Reply, Refu
                     .iter()
                     .map(|b| i16::from_le_bytes(*b))
                     .collect();
-                hub.feed(id, &audio::from_i16(&samples))
+                hub.feed(id, seen, &audio::from_i16(&samples))
             });
             Ok(json(StatusCode::OK, &progress.await?))
         }
         (Method::POST, Some("finish")) => {
             blocking(hub, move |hub| hub.end(id)).await?;
-            Ok(json(StatusCode::OK, &hub.drained(id).await?))
+            Ok(json(StatusCode::OK, &hub.drained(id, seen).await?))
         }
         (Method::DELETE, None) => {
             hub.discard(id)?;
@@ -191,6 +192,13 @@ async fn route(hub: &Arc<Hub>, request: Request<Incoming>) -> Result<Reply, Refu
         }
         _ => Ok(not_found()),
     }
+}
+
+/// How many results of the stream the caller has received.
+fn seen(query: Option<&str>) -> Result<u64, Refusal> {
+    let Some(query) = query else { return Ok(0) };
+    let count = query.strip_prefix("seen=").and_then(|n| n.parse().ok());
+    count.ok_or(Refusal::Unreadable("the query is not seen=<count>"))
 }
 
 /// Run a step that uses the detection model off the runtime's own threads.
@@ -221,6 +229,11 @@ fn refused(refusal: Refusal) -> Reply {
             };
             error(status, e.code(), &e.to_string())
         }
+        Refusal::Detection(e) => error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "speech.detection",
+            &e.to_string(),
+        ),
         Refusal::Unreadable(why) => error(StatusCode::BAD_REQUEST, "speech.request", why),
         Refusal::TooLarge => error(
             StatusCode::PAYLOAD_TOO_LARGE,

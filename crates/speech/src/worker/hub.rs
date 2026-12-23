@@ -47,6 +47,9 @@ pub(super) enum Refusal {
     /// The stream takes no more sound: it is being finished, or its
     /// detection failed.
     Ended,
+    /// The detection model failed. The stream takes no more sound, but the
+    /// text of what it had can still be waited for.
+    Detection(SpeechError),
 }
 
 /// What a stream's own requests share.
@@ -62,16 +65,28 @@ struct Stream {
     shared: Arc<Shared>,
     language: String,
     waiting: Waiting,
+    /// What the caller has not said it received.
     heard: Vec<Heard>,
+    /// How many the caller said it received.
+    seen: u64,
     /// One of its segments is being transcribed.
     running: bool,
-    /// Since when the detection model works on its sound.
-    detecting: Option<Instant>,
     /// Requests in progress.
     calls: usize,
     last_call: Instant,
     /// When it was last given its turn, as a count of turns.
     turn: u64,
+}
+
+impl Stream {
+    /// Forget the first `seen` results of the stream, return the others.
+    fn after(&mut self, seen: u64) -> Vec<Heard> {
+        let new = usize::try_from(seen.saturating_sub(self.seen)).unwrap_or(usize::MAX);
+        let new = new.min(self.heard.len());
+        self.heard.drain(..new);
+        self.seen += new as u64;
+        self.heard.clone()
+    }
 }
 
 #[derive(Default)]
@@ -81,6 +96,9 @@ struct State {
     turns: u64,
     /// Since when a segment is being transcribed.
     transcribing: Option<Instant>,
+    /// Since when the detection model works, by stream. Not kept in the
+    /// stream: dropping that does not end the work.
+    detecting: BTreeMap<u64, Instant>,
     closed: bool,
 }
 
@@ -98,9 +116,7 @@ struct Detecting<'a>(&'a Hub, u64);
 
 impl Drop for Detecting<'_> {
     fn drop(&mut self) {
-        if let Some(stream) = self.0.state().streams.get_mut(&self.1) {
-            stream.detecting = None;
-        }
+        self.0.state().detecting.remove(&self.1);
     }
 }
 
@@ -146,16 +162,13 @@ impl Hub {
     pub fn healthy(&self) -> bool {
         let now = self.clock.now();
         let state = self.state();
-        let detecting = state.streams.values().filter_map(|s| s.detecting);
-        let mut since = detecting.chain(state.transcribing);
+        let mut since = state.detecting.values().copied().chain(state.transcribing);
         !since.any(|since| now.saturating_duration_since(since) >= STUCK_AFTER)
     }
 
     fn detecting(&self, id: u64) -> Detecting<'_> {
         let now = self.clock.now();
-        if let Some(stream) = self.state().streams.get_mut(&id) {
-            stream.detecting = Some(now);
-        }
+        self.state().detecting.insert(id, now);
         Detecting(self, id)
     }
 
@@ -184,8 +197,8 @@ impl Hub {
             language,
             waiting: Waiting::default(),
             heard: Vec::new(),
+            seen: 0,
             running: false,
-            detecting: None,
             calls: 0,
             last_call: self.clock.now(),
             turn: 0,
@@ -211,8 +224,10 @@ impl Hub {
         })
     }
 
-    /// Add sound. Blocks for the detection model, not for the text.
-    pub fn feed(&self, id: u64, pcm: &[f32]) -> Result<Progress, Refusal> {
+    /// Add sound. Blocks for the detection model, not for the text. The
+    /// caller has received `seen` results; it gets those after them, and
+    /// gets them again until it says so: an answer may not reach it.
+    pub fn feed(&self, id: u64, seen: u64, pcm: &[f32]) -> Result<Progress, Refusal> {
         let call = self.call(id)?;
         let mut listener = call.shared.listener.lock().expect("listener lock");
         let open = listener.as_mut().ok_or(Refusal::Ended)?;
@@ -221,14 +236,14 @@ impl Hub {
             Ok(segments) => {
                 let speaking = open.speaking();
                 self.queue(id, segments);
-                let heard = self.heard(id);
+                let heard = self.heard(id, seen);
                 Ok(Progress { heard, speaking })
             }
             Err(e) => {
                 // What was being said is still transcribed.
                 let rest = listener.take().map(Listener::finish);
                 self.queue(id, rest.unwrap_or_default());
-                Err(Refusal::Speech(e))
+                Err(Refusal::Detection(e))
             }
         }
     }
@@ -245,8 +260,8 @@ impl Hub {
     }
 
     /// Wait until every segment is done, close the stream and return what
-    /// was not returned before.
-    pub async fn drained(&self, id: u64) -> Result<Progress, Refusal> {
+    /// comes after the `seen` results the caller has received.
+    pub async fn drained(&self, id: u64, seen: u64) -> Result<Progress, Refusal> {
         let call = self.call(id)?;
         loop {
             // Made before the check, so a signal in between is not missed.
@@ -257,7 +272,7 @@ impl Hub {
                 if !stream.running && stream.waiting.is_empty() {
                     let stream = state.streams.remove(&id);
                     return Ok(Progress {
-                        heard: stream.map(|s| s.heard).unwrap_or_default(),
+                        heard: stream.map(|mut s| s.after(seen)).unwrap_or_default(),
                         speaking: false,
                     });
                 }
@@ -298,6 +313,11 @@ impl Hub {
     }
 
     #[cfg(test)]
+    pub fn detections(&self) -> usize {
+        self.state().detecting.len()
+    }
+
+    #[cfg(test)]
     pub fn transcribing(&self) -> bool {
         self.state().transcribing.is_some()
     }
@@ -319,12 +339,10 @@ impl Hub {
         self.work.notify_all();
     }
 
-    fn heard(&self, id: u64) -> Vec<Heard> {
+    fn heard(&self, id: u64, seen: u64) -> Vec<Heard> {
         let mut state = self.state();
         let stream = state.streams.get_mut(&id);
-        stream
-            .map(|s| std::mem::take(&mut s.heard))
-            .unwrap_or_default()
+        stream.map(|s| s.after(seen)).unwrap_or_default()
     }
 
     fn transcribe_all(&self, mut speech: Speech) {

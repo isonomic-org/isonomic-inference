@@ -8,9 +8,12 @@
 //! | --- | --- |
 //! | `GET /health` (no secret) | 200 once the models are loaded, 503 before |
 //! | `POST /v1/streams`, [`Open`] | [`Opened`] |
-//! | `POST /v1/streams/<id>/audio`, 16-bit little-endian samples | [`Progress`] |
-//! | `POST /v1/streams/<id>/finish` | [`Progress`], once every segment is done |
+//! | `POST /v1/streams/<id>/audio?seen=<n>`, 16-bit little-endian samples | [`Progress`] |
+//! | `POST /v1/streams/<id>/finish?seen=<n>` | [`Progress`], once every segment is done |
 //! | `DELETE /v1/streams/<id>` | nothing; the sound is dropped |
+//!
+//! `n` is how many [`Heard`] of the stream the caller has received. An
+//! answer has all that come after those, so one that got lost is repeated.
 //!
 //! Every error is an [`ErrorBody`].
 
@@ -47,7 +50,7 @@ pub struct Opened {
     pub stream: String,
 }
 
-/// What became known since the last answer.
+/// What became known and the caller has not received yet.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Progress {
     pub heard: Vec<Heard>,

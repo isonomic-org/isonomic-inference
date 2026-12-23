@@ -90,7 +90,13 @@ let rest = stream.finish().await?;
 - `feed` returns what was transcribed since the last call and never waits
   for text. `finish` waits for all that is left. What comes back is
   `Heard`: text, sound lost because more than 60 s waited, or a segment the
-  model failed on. The stream goes on after either.
+  model failed on. The stream goes on after either. Results come in the
+  order they became known, so lost sound can come before earlier text: sort
+  by `start_ms`.
+- A result is repeated until the client has received it, so a `feed` that is
+  dropped half way loses no text.
+- When the detection fails, `feed` answers `speech.detection` and the stream
+  takes no more sound; `finish` still returns the text of what it had.
 - One thread transcribes for all streams, which take turns by segment. At
   most 8 streams are open. One without a request for 60 s is dropped with
   its sound; one that is being finished is not.
@@ -114,6 +120,7 @@ let rest = stream.finish().await?;
 | `speech.too_short`, `speech.too_long`, `speech.bad_audio` | the sound is refused |
 | `speech.cancelled` | the caller stopped it |
 | `speech.failed` | the model, or the worker, failed while it worked |
+| `speech.detection` | the detection failed; `finish` returns the rest |
 | `speech.unavailable` | the worker could not be started |
 | `speech.busy`, `speech.unknown_stream`, `speech.ended` | too many streams, a stream that was dropped, a stream that takes no more sound |
 | `speech.unauthorized`, `speech.loading`, `speech.request` | a request the client never makes by itself |

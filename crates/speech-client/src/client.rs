@@ -39,11 +39,12 @@ pub enum SpeechFailure {
     /// crashes.
     #[error("the speech worker did not start: {0}")]
     Start(#[from] WorkerError),
-    /// The worker ended while it worked, or was restarted since the stream
-    /// was opened. What it had not answered is gone; open a new stream.
+    /// The worker ended while it worked, or since the stream was opened. What it had not answered is gone; open a new stream.
     #[error("the speech worker failed: {0}")]
     Failed(String),
-    /// The worker refused the request.
+    /// The worker refused the request. After `speech.detection` the stream
+    /// takes no more sound, but [`SpeechStream::finish`] still returns the
+    /// text of what it had.
     #[error("{message}")]
     Refused { code: String, message: String },
 }
@@ -138,6 +139,7 @@ impl SpeechWorker {
             supervisor: Arc::clone(&self.supervisor),
             client: self.client.clone(),
             heard: Vec::new(),
+            seen: 0,
             speaking: false,
             _activity: activity,
         };
@@ -163,6 +165,8 @@ pub struct SpeechStream {
     client: reqwest::Client,
     /// Received, not yet returned to the caller.
     heard: Vec<Heard>,
+    /// How many results were received. The worker sends the others again.
+    seen: u64,
     speaking: bool,
     _activity: ActivityGuard,
 }
@@ -172,18 +176,32 @@ impl SpeechStream {
     /// since the last call; it does not wait for this sound's own text.
     /// Without sound it only asks for that. After an error,
     /// [`take_heard`](Self::take_heard) has what arrived before it.
+    ///
+    /// Results are in the order they became known. Sound reported lost can
+    /// come before the text of what was said earlier: sort by `start_ms`.
+    ///
+    /// When this future is dropped before it is done, no result is lost,
+    /// the next call returns it; but how much of `pcm` arrived is unknown.
     pub async fn feed(&mut self, pcm: &[i16]) -> Result<Vec<Heard>, SpeechFailure> {
         let mut pieces = pcm.chunks(MAX_AUDIO_BYTES / 2);
         let mut next = Some(pieces.next().unwrap_or_default());
         while let Some(piece) = next {
             let body: Vec<u8> = piece.iter().flat_map(|s| s.to_le_bytes()).collect();
-            let request = self.client.post(format!("{}/audio", self.url)).body(body);
+            let request = self
+                .client
+                .post(format!("{}/audio?seen={}", self.url, self.seen))
+                .body(body);
             let progress: Progress = self.send(request).await?;
             self.speaking = progress.speaking;
-            self.heard.extend(progress.heard);
+            self.receive(progress.heard);
             next = pieces.next();
         }
         Ok(self.take_heard())
+    }
+
+    fn receive(&mut self, heard: Vec<Heard>) {
+        self.seen += heard.len() as u64;
+        self.heard.extend(heard);
     }
 
     /// What arrived and was not returned yet, because a later part of the
@@ -199,9 +217,11 @@ impl SpeechStream {
 
     /// The sound is over: wait for the text of all that is left.
     pub async fn finish(mut self) -> Result<Vec<Heard>, SpeechFailure> {
-        let request = self.client.post(format!("{}/finish", self.url));
+        let request = self
+            .client
+            .post(format!("{}/finish?seen={}", self.url, self.seen));
         let progress: Progress = self.send(request).await?;
-        self.heard.extend(progress.heard);
+        self.receive(progress.heard);
         Ok(self.take_heard())
     }
 
@@ -217,9 +237,12 @@ impl SpeechStream {
         request: reqwest::RequestBuilder,
     ) -> Result<T, SpeechFailure> {
         // Another launch has another secret. Never send sound to an address
-        // the worker has left: anything may listen there now.
-        if self.supervisor.endpoint().await.as_ref() != Some(&self.endpoint) {
-            let why = "it was restarted since the stream was opened";
+        // the worker has left: anything may listen there now. The supervisor
+        // keeps the address of a launch that has ended, so ask for its
+        // process too, and first: a new one comes with a new address.
+        let runs = self.supervisor.pid().await.is_some();
+        if !runs || self.supervisor.endpoint().await.as_ref() != Some(&self.endpoint) {
+            let why = "it ended since the stream was opened";
             return Err(SpeechFailure::Failed(why.into()));
         }
         let failed = |e: reqwest::Error| SpeechFailure::Failed(e.without_url().to_string());
