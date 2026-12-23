@@ -35,7 +35,8 @@ pub(super) fn title(header: &GgufHeader) -> Option<String> {
 }
 
 /// Read the description, or say why the file is not a model that can be
-/// loaded on its own.
+/// loaded on its own. `header` is the first file's, with the tensors of
+/// every file.
 pub(super) fn describe(header: &GgufHeader, file_name: &str) -> Result<Imported, String> {
     let kind = text(header, "general.type").unwrap_or_else(|| "model".into());
     if kind != "model" {

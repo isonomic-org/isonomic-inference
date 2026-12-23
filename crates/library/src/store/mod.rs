@@ -26,7 +26,7 @@ use isonomic_inference_core::WeightsId;
 
 use crate::download::{DownloadProgress, ModelError, ModelSpec};
 use crate::manifest::{Manifest, ModelEntry};
-use crate::model_set::ensure_model_files_from;
+use crate::model_set::{check_specs, ensure_model_files_from};
 use crate::options::DownloadOptions;
 use crate::serve::WeightStore;
 use crate::source::WeightSource;
@@ -178,30 +178,41 @@ impl ModelStore {
         progress: impl FnMut(DownloadProgress),
     ) -> Result<Vec<PathBuf>, StoreError> {
         let specs: Vec<ModelSpec> = specs.iter().map(layout::by_hash).collect();
+        // Before anything goes for a model that is refused.
+        check_specs(&specs)?;
         // Held to the end, so other fetches see this one.
         let _place = fetching::begin(&self.dir, &model.id).await?;
         let mut checked = HashSet::new();
-        while let Room::WouldRemove(missing) = self
-            .make_room(&model, &specs, options, in_use, &checked)
-            .await?
-        {
-            can_be_had(sources, &missing, options, &mut checked).await?;
-        }
+        let was_here = loop {
+            let room = self.make_room(&model, &specs, options, in_use, &checked);
+            match room.await? {
+                Room::Made => break false,
+                Room::AllHere => break true,
+                Room::WouldRemove(missing) => {
+                    can_be_had(sources, &missing, options, &mut checked).await?;
+                }
+            }
+        };
         let files = ensure_model_files_from(sources, &specs, &self.dir, options, progress).await?;
         for (part, path) in model.files.iter_mut().zip(&files) {
             // A catalogue entry may not know its size.
             part.size_bytes = tokio::fs::metadata(path).await?.len();
         }
         let id = model.id.clone();
-        let paths = layout::paths(&self.dir, &id, &model.files).await?;
         let mut open = OpenIndex::open(&self.dir).await?;
+        // Under the index's lock: removing the model removes its links.
+        let paths = layout::paths(&self.dir, &id, &model.files).await?;
         for part in &model.files {
             open.index.unknown.remove(&part.sha256);
         }
         open.index.fetching.retain(|note| note.id != id);
         open.index.upsert(model);
         open.index.touch(&id);
-        open.save().await?;
+        match open.save().await {
+            // It is listed already; only the order of use is not noted.
+            Err(StoreError::Io(_)) if was_here => {}
+            other => other?,
+        }
         Ok(paths)
     }
 

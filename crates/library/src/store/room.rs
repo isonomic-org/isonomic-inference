@@ -21,6 +21,8 @@ use crate::store_limit::{plan_eviction, StoredFile};
 /// What came of asking for room.
 pub(super) enum Room {
     Made,
+    /// The model is listed with all its files: nothing was changed.
+    AllHere,
     /// Something has to go, and nothing went yet: first make sure that
     /// these files can be had.
     WouldRemove(Vec<ModelSpec>),
@@ -63,6 +65,15 @@ impl ModelStore {
         open.index.fetching.retain(|note| note.id != wanted.id);
         let on_disk = layout::scan(&self.dir).await?;
         let mut count = self.count(wanted, specs, &open, &on_disk, in_use).await;
+        let mut all_here = true;
+        for spec in specs {
+            all_here &= is_present(&self.dir, &spec_part(spec)).await;
+        }
+        if !all_here && specs.len() > 1 {
+            // Before anything goes or is fetched for a model that could
+            // not be started.
+            layout::check_links(&self.dir, &wanted.id).await?;
+        }
 
         let mut gone = HashSet::new();
         let mut held = Vec::new();
@@ -97,13 +108,21 @@ impl ModelStore {
                     .map(|m| m.id.clone())
                     .collect();
                 // A file somebody works on is no room: plan without it.
-                let (free, busy) = hold(&open, unused(&open, &gone, plan.remove));
+                let (free, busy) = hold(&open, unused(&open, &gone, plan.remove), true);
                 if busy.is_empty() {
                     held = free;
                     break;
                 }
+                // The model stays whole then, or the same plan comes again.
+                let models = open.index.models.iter();
+                let stay: HashSet<&String> = models
+                    .map(|m| &m.files)
+                    .filter(|files| files.iter().any(|f| busy.contains(&f.sha256)))
+                    .flat_map(|files| files.iter().map(|f| &f.sha256))
+                    .chain(&busy)
+                    .collect();
                 for file in &mut count.files {
-                    file.loaded |= busy.contains(&file.sha256);
+                    file.loaded |= stay.contains(&file.sha256);
                 }
             }
         }
@@ -114,6 +133,12 @@ impl ModelStore {
         // What it is about to bring is still its own if it is also one of
         // a model that goes.
         held.retain(|(hash, _)| !specs.iter().any(|s| spec_part(s).sha256 == *hash));
+        if all_here && open.index.get_mut(&wanted.id).is_some() {
+            // The note only keeps the files here while they are checked. A
+            // model that is here starts even where nothing can be written.
+            let _ = open.save().await;
+            return Ok(Room::AllHere);
+        }
         self.drop_models(&mut open, &gone, held).await?;
         Ok(Room::Made)
     }
@@ -148,8 +173,9 @@ impl ModelStore {
                 count.missing.push(spec.clone());
             }
         }
+        let mut coming = HashSet::new();
         for part in others.iter().flat_map(|f| &f.files) {
-            if !is_present(&self.dir, part).await {
+            if coming.insert(&part.sha256) && !is_present(&self.dir, part).await {
                 let rest = part.size_bytes.saturating_sub(bytes_on_disk(&part.sha256));
                 count.coming = count.coming.saturating_add(rest);
             }
@@ -193,12 +219,13 @@ impl ModelStore {
             return Err(StoreError::NotStored);
         }
         let mut open = OpenIndex::open(&self.dir).await?;
+        open.index.list_incomplete(id);
         if open.index.get_mut(id).is_none() {
             return Err(StoreError::NotStored);
         }
         keep_running(&mut open);
         let gone = HashSet::from([id.clone()]);
-        let (held, _busy) = hold(&open, unused(&open, &gone, Vec::new()));
+        let (held, _busy) = hold(&open, unused(&open, &gone, Vec::new()), false);
         self.drop_models(&mut open, &gone, held).await
     }
 
@@ -213,12 +240,20 @@ impl ModelStore {
         // The index first: a file left behind by a failure is one that no
         // model lists, a listed model without its files would not be one.
         open.index.models.retain(|m| !gone.contains(&m.id));
-        open.save().await?;
+        let saved = open.save().await;
+        // On a full disk the index has no room until the files are gone.
+        let retry = match saved {
+            Err(StoreError::Io(e)) if layout::is_full(&e) && !held.is_empty() => true,
+            other => other.map(|()| false)?,
+        };
         for id in gone {
             layout::remove_links(&self.dir, id).await?;
         }
         for (hash, _guard) in &held {
             layout::remove_weights(&self.dir, hash).await?;
+        }
+        if retry {
+            open.save().await?;
         }
         Ok(())
     }
@@ -243,13 +278,19 @@ fn unused(open: &OpenIndex, gone: &HashSet<WeightsId>, files: Vec<String>) -> Ha
 }
 
 /// The locks of `files` that are free, and the files whose lock is not.
-fn hold(open: &OpenIndex, files: HashSet<String>) -> (Vec<(String, FileGuard)>, HashSet<String>) {
+/// With `sure`, a file is busy too where locks do not reach other
+/// processes: one of them may be working on it.
+fn hold(
+    open: &OpenIndex,
+    files: HashSet<String>,
+    sure: bool,
+) -> (Vec<(String, FileGuard)>, HashSet<String>) {
     let mut held = Vec::new();
     let mut busy = HashSet::new();
     for hash in files {
         match try_lock_file(&open.dir().join(layout::blob_name(&hash))) {
-            Some(guard) => held.push((hash, guard)),
-            None => {
+            Some(guard) if guard.across_processes() || !sure => held.push((hash, guard)),
+            _ => {
                 busy.insert(hash);
             }
         }

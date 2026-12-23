@@ -44,9 +44,12 @@ pub(super) async fn begin(dir: &Path, id: &WeightsId) -> std::io::Result<FileGua
 }
 
 /// Drop the notes of fetches that ended. Called under the index's lock.
+/// Where locks do not reach other processes, none is known to have ended.
 pub(super) fn keep_running(open: &mut OpenIndex) {
     let dir = open.dir().to_path_buf();
-    let runs = |note: &FetchNote| try_lock_file(&lock_path(&dir, &note.id)).is_none();
+    let runs = |note: &FetchNote| {
+        !try_lock_file(&lock_path(&dir, &note.id)).is_some_and(|guard| guard.across_processes())
+    };
     open.index.fetching.retain(runs);
 }
 

@@ -165,8 +165,8 @@ fn shown_name(path: &Path) -> String {
 /// Check every file's header against the file, and read the model's name
 /// and description from the first.
 fn read_headers(files: &[PathBuf]) -> Result<(String, Imported), ImportError> {
-    let mut first = None;
-    for (i, path) in files.iter().enumerate() {
+    let mut first: Option<GgufHeader> = None;
+    for path in files {
         let file = std::fs::File::open(path)?;
         let len = file.metadata()?.len();
         let mut reader = Counted {
@@ -188,8 +188,10 @@ fn read_headers(files: &[PathBuf]) -> Result<(String, Imported), ImportError> {
                 "the file is one part of a split model and does not have its original name".into(),
             ));
         }
-        if i == 0 {
-            first = Some(header);
+        match &mut first {
+            None => first = Some(header),
+            // The first file may hold only the description.
+            Some(first) => first.tensors.extend(header.tensors),
         }
     }
     let first = first.expect("a model has a first file");

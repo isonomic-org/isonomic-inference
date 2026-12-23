@@ -6,8 +6,8 @@
 //!
 //! One JSON file, `index.json`, next to the weight files. It is read and
 //! written under a lock across processes, and replaced whole by a rename.
-//! Files are the truth: a model whose files are gone is dropped when the
-//! index is read. "Last used" is a counter, not a time, so a clock set
+//! Files are the truth: a model whose files are gone is not listed, and
+//! only its pin is remembered. "Last used" is a counter, not a time, so a clock set
 //! back never makes a model look unused.
 
 use std::collections::BTreeSet;
@@ -24,7 +24,7 @@ use super::StoreError;
 use crate::lock::{lock_file, FileGuard};
 use crate::model_files::is_sha256_hex;
 
-const INDEX_NAME: &str = "index.json";
+pub(super) const INDEX_NAME: &str = "index.json";
 /// The version written, and the only one read.
 const VERSION: u32 = 1;
 /// The largest index read: far more models than a disk holds.
@@ -85,6 +85,10 @@ pub(super) struct Index {
     /// The highest `last_used` given out.
     uses: u64,
     pub(super) models: Vec<StoredModel>,
+    /// Pinned models that lack a file, such as a damaged one that is being
+    /// fetched again. They are not listed, but stay pinned once whole.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    incomplete: Vec<StoredModel>,
     /// Fetches under way, and those that ended without their model.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(super) fetching: Vec<FetchNote>,
@@ -101,6 +105,7 @@ impl Default for Index {
             version: VERSION,
             uses: 0,
             models: Vec::new(),
+            incomplete: Vec::new(),
             fetching: Vec::new(),
             unknown: BTreeSet::new(),
         }
@@ -110,6 +115,13 @@ impl Default for Index {
 impl Index {
     pub(super) fn get_mut(&mut self, id: &WeightsId) -> Option<&mut StoredModel> {
         self.models.iter_mut().find(|m| &m.id == id)
+    }
+
+    /// List `id` though it lacks a file, if it is known at all.
+    pub(super) fn list_incomplete(&mut self, id: &WeightsId) {
+        if let Some(at) = self.incomplete.iter().position(|m| &m.id == id) {
+            self.models.push(self.incomplete.swap_remove(at));
+        }
     }
 
     /// Mark `id` as the most recently used.
@@ -182,6 +194,8 @@ impl OpenIndex {
         let temporary = self.dir.join("index.json.new");
         let mut file = tokio::fs::File::create(&temporary).await?;
         file.write_all(&text).await?;
+        // A failed write is reported here and nowhere else.
+        file.flush().await?;
         file.sync_all().await?;
         tokio::fs::rename(&temporary, self.dir.join(INDEX_NAME)).await?;
         Ok(())
@@ -208,7 +222,8 @@ pub(super) async fn read(dir: &Path) -> Result<Index, StoreError> {
         return Err(damaged(format!("version {} is not known", index.version)));
     }
     // Hashes become file names, so nothing else may stand in their place.
-    let hashes = index.models.iter().flat_map(|m| &m.files);
+    let known = index.models.iter().chain(&index.incomplete);
+    let hashes = known.flat_map(|m| &m.files);
     let fetched = index.fetching.iter().flat_map(|f| &f.files);
     let mut hashes = hashes
         .chain(fetched)
@@ -217,17 +232,18 @@ pub(super) async fn read(dir: &Path) -> Result<Index, StoreError> {
     if hashes.any(|hash| !is_sha256_hex(hash)) {
         return Err(damaged("a file's hash is not a SHA-256".into()));
     }
-    let mut present = Vec::with_capacity(index.models.len());
-    for model in index.models {
+    let known = std::mem::take(&mut index.models).into_iter();
+    for model in known.chain(std::mem::take(&mut index.incomplete)) {
         let mut here = !model.files.is_empty();
         for file in &model.files {
             here &= !is_gone(dir, file).await;
         }
         if here {
-            present.push(model);
+            index.models.push(model);
+        } else if model.pinned {
+            index.incomplete.push(model);
         }
     }
-    index.models = present;
     Ok(index)
 }
 

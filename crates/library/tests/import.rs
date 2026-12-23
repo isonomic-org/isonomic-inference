@@ -196,6 +196,47 @@ async fn any_file_of_a_split_model_brings_the_others() {
     assert_eq!(std::fs::read(&paths[1]).unwrap(), second);
 }
 
+#[tokio::test]
+async fn the_first_file_may_hold_only_the_description() {
+    let f = Fixture::new();
+    let first = gguf(&[LLAMA], &[("split.count", 2)], &[]);
+    let path = f.write("big-00001-of-00002.gguf", &first);
+    f.write(
+        "big-00002-of-00002.gguf",
+        &gguf(&[], &[("split.count", 2)], &[]),
+    );
+    let refused = f.import(&path).await.unwrap_err();
+    assert!(matches!(&refused, ImportError::NotAModel(why) if why.contains("no weights")));
+    let second = gguf(&[], &[("split.count", 2)], &[("cls.output.weight", 8)]);
+    f.write("big-00002-of-00002.gguf", &second);
+    let model = f.import(&path).await.unwrap();
+    assert_eq!(model.imported.unwrap().capability, Capability::Rerank);
+}
+
+#[tokio::test]
+async fn nothing_goes_for_an_import_that_is_refused() {
+    let f = Fixture::new();
+    let room = |bytes| StoreUse {
+        limit: StoreLimit {
+            limit_bytes: Some(bytes),
+            keep_free_bytes: 0,
+        },
+        ..StoreUse::default()
+    };
+    let old = f
+        .import(&f.write("old.gguf", &chat_model("Old")))
+        .await
+        .unwrap();
+    // The second part is a copy of the first.
+    let part = gguf(&[LLAMA], &[("split.count", 2)], &[("a.weight", 8)]);
+    f.write("big-00001-of-00002.gguf", &part);
+    let path = f.write("big-00002-of-00002.gguf", &part);
+    let mut in_use = room(old.size_bytes() + 1);
+    in_use.elsewhere.insert(old.id.clone());
+    f.import_with(&path, &in_use).await.unwrap_err();
+    assert_eq!(f.store.models().await.unwrap(), [old]);
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn a_link_is_imported_under_the_name_it_has() {

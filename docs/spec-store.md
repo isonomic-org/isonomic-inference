@@ -81,4 +81,12 @@ and nothing at all when room cannot be made (`StoreError::NoRoom`).
   finds that it is the catalogue's.
 - A file somebody works on is not room and is not waited for. The index's
   lock is never held while a download is waited for.
-- A model already here needs no room.
+- A model already here needs no room, and starts even where the index cannot
+  be written.
+- A pinned model that loses a file is not listed, but is pinned again once
+  it is whole. `remove` forgets it.
+- Nothing goes for a model that is refused anyway: a file named twice or too
+  large, or a split model on a drive that cannot hold links.
+- Where locks do not reach other processes, nothing is removed to make room,
+  because another process could be using it. `remove` still works.
+- On a full disk `remove` deletes the files first and then writes the index.

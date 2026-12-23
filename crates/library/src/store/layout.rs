@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 
 use isonomic_inference_core::WeightsId;
 
-use super::index::StoredPart;
+use super::index::{StoredPart, INDEX_NAME};
 use crate::download::ModelSpec;
 use crate::file_name::file_name_problem;
 use crate::lock::lock_file;
@@ -86,6 +86,35 @@ async fn link(dir: &Path, blob: &str, path: &Path) -> std::io::Result<()> {
         _ => {}
     }
     tokio::fs::hard_link(dir.join(blob), path).await
+}
+
+/// Make sure that links can be made for the split model `id`: some drives
+/// have none. The index is there to link to.
+pub(super) async fn check_links(dir: &Path, id: &WeightsId) -> std::io::Result<()> {
+    let links = split_dir(dir, id);
+    let probe = links.join("probe");
+    let made = async {
+        tokio::fs::create_dir_all(&links).await?;
+        link(dir, INDEX_NAME, &probe).await?;
+        tokio::fs::remove_file(&probe).await
+    };
+    let made = made.await;
+    // Only if it is empty: the links may be there already.
+    let _ = tokio::fs::remove_dir(&links).await;
+    match made {
+        // Room for the link may still be made.
+        Err(e) if !is_full(&e) => Err(std::io::Error::new(
+            e.kind(),
+            format!("a model of several files needs a drive that can hold links: {e}"),
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// Whether the disk, or the person's share of it, has no space left.
+pub(super) fn is_full(error: &std::io::Error) -> bool {
+    use std::io::ErrorKind::{QuotaExceeded, StorageFull};
+    matches!(error.kind(), StorageFull | QuotaExceeded)
 }
 
 /// Remove a split model's links, if it has any.
