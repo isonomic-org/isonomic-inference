@@ -308,7 +308,8 @@ outside the workspace.
 
 ### Reserved
 
-`speech` and `image` will be workers on top of `worker`. They are not built.
+`image` will be a worker on top of `worker`. It is not built. Speech to
+text is specified in [spec-speech.md](spec-speech.md).
 
 ## Verification
 
@@ -349,5 +350,5 @@ The router, remote providers, API keys for remote services, the HTTP
 endpoint (the protocol crate translates; the engine serves and calls), the
 hardware profile on the wire (the engine derives it; the probe it reads
 is here), placement across devices, the device network, the real memory
-gate, binary bundling, speech, image and video models, and anything with a
+gate, binary bundling, image and video models, and anything with a
 UI.
