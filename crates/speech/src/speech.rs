@@ -31,13 +31,13 @@ impl SpeechModels {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Text {
-    /// As the model wrote it, filler words included, without the spaces
-    /// around it. Empty when nothing was said.
+    /// As the model wrote it, without the spaces around it. Filler words
+    /// are kept when the model has a choice. Empty when nothing was said.
     pub text: String,
     /// The language it was heard in, as the model spells it.
     pub language: String,
-    /// False when the model stopped before the end of the sound: `text`
-    /// then holds what came before.
+    /// False when the model reports that it stopped before the end of the
+    /// sound: `text` then holds what came before.
     pub complete: bool,
     /// The length of the sound.
     pub audio_ms: u64,
@@ -102,7 +102,8 @@ impl Speech {
         language::resolve(language, self.languages()).is_ok()
     }
 
-    /// The words in `pcm`: 16 kHz mono, -1 to 1, from 20 ms to 30 minutes.
+    /// The words in `pcm`: 16 kHz mono, -1 to 1, from 20 ms to 30 minutes
+    /// (a model may take less in one call: [`SpeechError::TooLong`]).
     /// `language` is always needed (`en`, `ar`, `en-US`): the model is weak
     /// on short sounds when it has to guess.
     pub fn transcribe(&mut self, pcm: &[f32], language: &str) -> Result<Text, SpeechError> {
@@ -146,6 +147,8 @@ mod tests {
         languages: Vec<String>,
         calls: Calls,
         heard: Heard,
+        /// Used while the model runs, as another thread would.
+        cancel_midway: Option<Cancel>,
     }
 
     impl Recogniser for Fake {
@@ -157,15 +160,29 @@ mod tests {
             &mut self,
             pcm: &[f32],
             language: &str,
-            _: &CancelToken,
+            cancel: &CancelToken,
         ) -> Result<Heard, SpeechError> {
             let call = (pcm.len(), language.to_string());
             self.calls.lock().unwrap().push(call);
+            if let Some(caller) = &self.cancel_midway {
+                caller.cancel();
+            }
+            if cancel.is_cancelled() {
+                return Err(SpeechError::Cancelled);
+            }
             Ok(self.heard.clone())
         }
     }
 
     fn speech(text: &str, complete: bool) -> (Speech, Calls) {
+        speech_cancelled_by(text, complete, None)
+    }
+
+    fn speech_cancelled_by(
+        text: &str,
+        complete: bool,
+        cancel_midway: Option<Cancel>,
+    ) -> (Speech, Calls) {
         let calls = Calls::default();
         let speech = Speech::with_recogniser(Fake {
             languages: vec!["en".into(), "ar".into()],
@@ -174,6 +191,7 @@ mod tests {
                 text: text.into(),
                 complete,
             },
+            cancel_midway,
         });
         (speech, calls)
     }
@@ -195,6 +213,15 @@ mod tests {
         let text = speech.transcribe(&[0.0; 320], "ar").unwrap();
         assert_eq!(text.text, "one two");
         assert!(!text.complete);
+    }
+
+    #[test]
+    fn cancelling_while_the_model_runs_reaches_the_model() {
+        let cancel = Cancel::new();
+        let (mut speech, calls) = speech_cancelled_by("x", true, Some(cancel.clone()));
+        let got = speech.transcribe_until(&[0.0; 320], "en", &cancel);
+        assert_eq!(got, Err(SpeechError::Cancelled));
+        assert_eq!(calls.lock().unwrap().len(), 1);
     }
 
     #[test]

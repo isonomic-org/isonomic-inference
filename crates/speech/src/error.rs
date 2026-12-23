@@ -15,7 +15,9 @@ pub enum SpeechError {
     Language(String),
     #[error("the sound is shorter than 20 ms")]
     TooShort,
-    #[error("the sound is longer than 30 minutes")]
+    /// Longer than 30 minutes, or than the loaded model takes in one call.
+    /// Cut it and try again.
+    #[error("the sound is too long for one call")]
     TooLong,
     #[error("the sound holds a sample that is not a number")]
     BadAudio,

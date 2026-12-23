@@ -2,11 +2,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The speech library behind a small trait, so that everything above it is
-//! tested without a model. Only this file names the library's types.
+//! tested without a model. Only this file calls the library; `Cancel` in
+//! `speech.rs` wraps its cancel token.
 
 use std::path::Path;
 
-use transcribe_cpp::{CancelToken, Error, Model, RunOptions, Session, Transcript, TranscriptStyle};
+use transcribe_cpp::{
+    CancelToken, Error, Feature, Model, RunOptions, Session, Transcript, TranscriptStyle,
+};
 
 use crate::error::SpeechError;
 
@@ -34,14 +37,25 @@ pub(crate) trait Recogniser: Send {
 pub(crate) struct NativeRecogniser {
     session: Session,
     languages: Vec<String>,
+    style: TranscriptStyle,
 }
 
 impl NativeRecogniser {
     pub fn load(path: &Path) -> Result<Self, SpeechError> {
         let model = Model::load(path).map_err(not_loaded)?;
         let languages = model.capabilities().map_err(not_loaded)?.languages;
+        // Keep filler words, where the model has the choice.
+        let style = if model.supports(Feature::TranscriptStyle) {
+            TranscriptStyle::Verbatim
+        } else {
+            TranscriptStyle::Default
+        };
         let session = model.session().map_err(not_loaded)?;
-        Ok(Self { session, languages })
+        Ok(Self {
+            session,
+            languages,
+            style,
+        })
     }
 }
 
@@ -59,7 +73,7 @@ impl Recogniser for NativeRecogniser {
         self.session.set_cancel_token(cancel);
         let options = RunOptions {
             language: Some(language.to_string()),
-            transcript_style: TranscriptStyle::Verbatim,
+            transcript_style: self.style,
             ..Default::default()
         };
         let outcome = self.session.run(pcm, &options);
@@ -88,6 +102,8 @@ fn heard(outcome: Result<Transcript, Error>) -> Result<Heard, SpeechError> {
             text: t.text,
             complete: false,
         }),
+        Err(Error::InputTooLong(_)) => Err(SpeechError::TooLong),
+        Err(Error::InputTooShort(_)) => Err(SpeechError::TooShort),
         Err(e) => Err(SpeechError::Failed(e.to_string())),
     }
 }
@@ -129,6 +145,10 @@ mod tests {
             partial: partial("half"),
         };
         assert_eq!(heard(Err(aborted)), Err(SpeechError::Cancelled));
+        let long = Error::InputTooLong("x".into());
+        assert_eq!(heard(Err(long)), Err(SpeechError::TooLong));
+        let short = Error::InputTooShort("x".into());
+        assert_eq!(heard(Err(short)), Err(SpeechError::TooShort));
         assert!(matches!(
             heard(Err(Error::OutOfMemory("x".into()))),
             Err(SpeechError::Failed(_))

@@ -26,6 +26,8 @@ Deviations and deferrals, stated plainly:
 
 - Not yet run with a real model, on Linux or on a Mac. The tests use a
   stand-in for the model.
+- `complete` repeats what the library reports. Its Whisper decoder does not
+  report a window it cut short, so there `complete` can be true wrongly.
 - The speech models are not in the catalogue yet: an entry needs the hash
   of a file that was fetched and loaded.
 

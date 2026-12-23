@@ -8,7 +8,7 @@ use crate::error::SpeechError;
 /// Samples per second of all sound given to this crate.
 pub const SAMPLE_RATE: u32 = 16_000;
 
-/// The shortest sound that can be transcribed: 20 ms.
+/// The shortest sound accepted: 20 ms. A model may need a little more.
 pub const MIN_SAMPLES: usize = SAMPLE_RATE as usize / 50;
 
 /// The longest sound accepted in one call: 30 minutes.
