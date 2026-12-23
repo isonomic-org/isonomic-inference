@@ -12,6 +12,7 @@
 //!
 //! Spec: docs/spec-store.md.
 
+mod fetching;
 mod header;
 mod import;
 mod index;
@@ -20,7 +21,7 @@ mod room;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use isonomic_inference_core::WeightsId;
 
@@ -28,10 +29,12 @@ use crate::download::{DownloadProgress, ModelError, ModelSpec};
 use crate::manifest::{Manifest, ModelEntry};
 use crate::model_set::ensure_model_files_from;
 use crate::options::DownloadOptions;
-use crate::serve::{ServeError, WeightStore};
+use crate::serve::WeightStore;
 use crate::source::WeightSource;
 use crate::store_limit::{NoRoom, StoreLimit};
+use fetching::{can_be_had, Fetches, Fetching};
 use index::OpenIndex;
+use room::Room;
 
 pub use header::Imported;
 pub use import::ImportError;
@@ -73,8 +76,8 @@ pub struct StoreUse {
 #[derive(Debug, Clone)]
 pub struct ModelStore {
     dir: PathBuf,
-    /// Files being fetched by this process, one list per call.
-    fetching: Arc<Mutex<Vec<Arc<Vec<ModelSpec>>>>>,
+    /// What this process is fetching.
+    fetching: Fetches,
 }
 
 impl ModelStore {
@@ -111,15 +114,23 @@ impl ModelStore {
         if !tokio::fs::try_exists(&self.dir).await? {
             return Ok(0);
         }
+        // The names first, without the index's lock: a file that is still
+        // being downloaded is waited for, and nobody else should be.
+        let listed = self.models().await?;
+        for entry in manifest.entries() {
+            let id = entry.weights_id();
+            if !listed.iter().any(|m| m.id == id) {
+                for spec in entry.specs() {
+                    layout::adopt(&self.dir, &spec).await?;
+                }
+            }
+        }
         let mut open = OpenIndex::open(&self.dir).await?;
         let mut added = 0;
         for entry in manifest.entries() {
             let id = entry.weights_id();
             if open.index.get_mut(&id).is_some() {
                 continue;
-            }
-            for spec in entry.specs() {
-                layout::adopt(&self.dir, &spec).await?;
             }
             let model = record(entry, id);
             if index::all_present(&self.dir, &model.files).await {
@@ -170,8 +181,13 @@ impl ModelStore {
         progress: impl FnMut(DownloadProgress),
     ) -> Result<Vec<PathBuf>, StoreError> {
         let specs: Vec<ModelSpec> = specs.iter().map(layout::by_hash).collect();
-        let fetching = Fetching::start(self, specs.clone());
-        self.make_room(&model, &fetching, options, in_use).await?;
+        let fetching = Fetching::start(&self.fetching, specs.clone());
+        let room = self.make_room(&model, &fetching, options, in_use, false);
+        if let Room::WouldRemove(missing) = room.await? {
+            can_be_had(sources, &missing, options).await?;
+            self.make_room(&model, &fetching, options, in_use, true)
+                .await?;
+        }
         let files = ensure_model_files_from(sources, &specs, &self.dir, options, progress).await?;
         for (part, path) in model.files.iter_mut().zip(&files) {
             // A catalogue entry may not know its size.
@@ -180,6 +196,9 @@ impl ModelStore {
         let id = model.id.clone();
         let paths = layout::paths(&self.dir, &id, &model.files).await?;
         let mut open = OpenIndex::open(&self.dir).await?;
+        for part in &model.files {
+            open.index.unfinished.remove(&part.sha256);
+        }
         open.index.upsert(model);
         open.index.touch(&id);
         open.save().await?;
@@ -224,42 +243,53 @@ impl ModelStore {
         if open.index.get_mut(id).is_none() {
             return Err(StoreError::NotStored);
         }
-        self.drop_models(&mut open, &HashSet::from([id.clone()]))
+        self.drop_models(&mut open, &HashSet::from([id.clone()]), Vec::new())
             .await
     }
 
-    /// Remove `ids` from the disk and the index, keeping files that a
-    /// remaining model or a fetch in this process uses.
+    /// Whether a call in this process is fetching the file.
+    fn is_fetching(&self, sha256: &str) -> bool {
+        let all = self.fetching.lock().expect("fetching lock");
+        all.iter().any(|f| f.wants(sha256))
+    }
+
+    /// Remove `ids` from the disk and the index, and `files` that no model
+    /// lists, keeping files that a remaining model or a fetch in this
+    /// process uses. A file another process works on is not waited for: it
+    /// is noted as left over, and goes the next time room is needed.
     async fn drop_models(
         &self,
         open: &mut OpenIndex,
         ids: &HashSet<WeightsId>,
+        files: Vec<String>,
     ) -> Result<(), StoreError> {
         let models = std::mem::take(&mut open.index.models);
         let (gone, kept): (Vec<_>, Vec<_>) = models.into_iter().partition(|m| ids.contains(&m.id));
         open.index.models = kept;
-        let mut needed: HashSet<String> = open
-            .index
-            .models
-            .iter()
-            .flat_map(|m| m.files.iter().map(|f| f.sha256.clone()))
+        let needed = |hash: &String| {
+            let listed = |m: &StoredModel| m.files.iter().any(|f| f.sha256 == *hash);
+            open.index.models.iter().any(listed) || self.is_fetching(hash)
+        };
+        let of_gone = gone.iter().flat_map(|m| &m.files).map(|f| f.sha256.clone());
+        let unused: HashSet<String> = files
+            .into_iter()
+            .chain(of_gone)
+            .filter(|h| !needed(h))
             .collect();
-        let fetching = self.fetching.lock().expect("fetching lock").clone();
-        needed.extend(fetching.iter().flat_map(|f| hashes(f)));
-        // The index first: a file left behind by a failure is found again,
-        // a listed model without its files would not be one.
+        // The index first: a file left behind by a failure is noted there, a
+        // listed model without its files would not be one.
+        open.index.unfinished.extend(unused.iter().cloned());
         open.save().await?;
         for model in &gone {
             layout::remove_links(&self.dir, &model.id).await?;
-            let unused = model.files.iter().filter(|f| !needed.contains(&f.sha256));
-            let unused: Vec<ModelSpec> = unused.map(part_spec).collect();
-            let blobs = WeightStore::new(&self.dir, unused.iter().cloned());
-            for spec in &unused {
-                blobs.remove(&spec.sha256_hex).await.map_err(|e| match e {
-                    ServeError::Io(e) => StoreError::Io(e),
-                    ServeError::NotHeld => StoreError::NotStored,
-                })?;
+        }
+        for hash in &unused {
+            if layout::remove_weights(&self.dir, hash).await? {
+                open.index.unfinished.remove(hash);
             }
+        }
+        if !unused.is_empty() {
+            open.save().await?;
         }
         Ok(())
     }
@@ -289,52 +319,5 @@ fn spec_part(spec: &ModelSpec) -> StoredPart {
     StoredPart {
         sha256: spec.sha256_hex.to_ascii_lowercase(),
         size_bytes: spec.size_bytes,
-    }
-}
-
-fn part_spec(part: &StoredPart) -> ModelSpec {
-    ModelSpec {
-        file_name: blob_name(&part.sha256),
-        url: String::new(),
-        sha256_hex: part.sha256.clone(),
-        size_bytes: part.size_bytes,
-    }
-}
-
-fn hashes(specs: &[ModelSpec]) -> impl Iterator<Item = String> + '_ {
-    specs.iter().map(|s| s.sha256_hex.to_ascii_lowercase())
-}
-
-/// Files being fetched, listed in the store until dropped.
-struct Fetching {
-    store: ModelStore,
-    specs: Arc<Vec<ModelSpec>>,
-}
-
-impl Fetching {
-    fn start(store: &ModelStore, specs: Vec<ModelSpec>) -> Self {
-        let specs = Arc::new(specs);
-        let mut list = store.fetching.lock().expect("fetching lock");
-        list.push(Arc::clone(&specs));
-        Self {
-            store: store.clone(),
-            specs,
-        }
-    }
-
-    /// The files other calls in this process are fetching.
-    fn others(&self) -> Vec<ModelSpec> {
-        let list = self.store.fetching.lock().expect("fetching lock");
-        list.iter()
-            .filter(|other| !Arc::ptr_eq(other, &self.specs))
-            .flat_map(|other| other.iter().cloned())
-            .collect()
-    }
-}
-
-impl Drop for Fetching {
-    fn drop(&mut self) {
-        let mut list = self.store.fetching.lock().expect("fetching lock");
-        list.retain(|other| !Arc::ptr_eq(other, &self.specs));
     }
 }

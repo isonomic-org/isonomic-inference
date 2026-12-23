@@ -10,6 +10,7 @@
 //! index is read. "Last used" is a counter, not a time, so a clock set
 //! back never makes a model look unused.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use isonomic_inference_core::{ModelRef, WeightsId};
@@ -83,6 +84,10 @@ pub(super) struct Index {
     /// The highest `last_used` given out.
     uses: u64,
     pub(super) models: Vec<StoredModel>,
+    /// Hashes of files that a fetch is bringing, or left behind when it
+    /// failed: not a model's, and free to go.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub(super) unfinished: BTreeSet<String>,
 }
 
 impl Default for Index {
@@ -91,6 +96,7 @@ impl Default for Index {
             version: VERSION,
             uses: 0,
             models: Vec::new(),
+            unfinished: BTreeSet::new(),
         }
     }
 }
@@ -183,7 +189,8 @@ pub(super) async fn read(dir: &Path) -> Result<Index, StoreError> {
     }
     // Hashes become file names, so nothing else may stand in their place.
     let hashes = index.models.iter().flat_map(|m| &m.files);
-    if hashes.into_iter().any(|f| !is_sha256_hex(&f.sha256)) {
+    let mut hashes = hashes.map(|f| &f.sha256).chain(&index.unfinished);
+    if hashes.any(|hash| !is_sha256_hex(hash)) {
         return Err(damaged("a file's hash is not a SHA-256".into()));
     }
     let mut present = Vec::with_capacity(index.models.len());
@@ -194,6 +201,10 @@ pub(super) async fn read(dir: &Path) -> Result<Index, StoreError> {
         }
         if here {
             present.push(model);
+        } else {
+            // What is left of a split model is of no use.
+            let left = model.files.into_iter().map(|f| f.sha256);
+            index.unfinished.extend(left);
         }
     }
     index.models = present;

@@ -61,10 +61,20 @@ of its files with the others next to it.
 
 Before a fetch, `plan_eviction` ([spec-compute.md](spec-compute.md)) decides
 what has to go so that the missing files fit the person's limit and leave
-the free space they keep: least recently used first, never a pinned model,
-never
-one the engine names as loaded, never the last copy of an import, and nothing at all when room cannot be
-made (`StoreError::NoRoom`). A model that loses a file goes whole; a file
-another model uses stays. Bytes of an unfinished download are counted once,
-and what other calls in this process are fetching counts as if it were here.
-A model already here needs no room.
+the free space they keep. The least recently used model goes first; never a
+pinned one, one the engine names as loaded, or the last copy of an import;
+and nothing at all when room cannot be made (`StoreError::NoRoom`).
+
+- A model that loses a file goes whole; a file another model uses stays.
+- Nothing is removed until a source has answered for every missing file, so
+  a person who is offline loses no model to a fetch that cannot start.
+- Bytes of an unfinished download are counted once, and a damaged file gives
+  back the space it takes. What other calls in this process are fetching
+  counts as if it were here; two calls for one model need its room once.
+- What a failed fetch leaves behind is noted in the index, counts towards
+  the limit and goes first. A whole file that the index does not know also
+  counts but stays: it may be an import whose index was lost.
+- The index's lock is never held while a download is waited for. A file
+  that another process works on when it should go is left and noted, and
+  goes the next time room is needed.
+- A model already here needs no room.

@@ -37,7 +37,7 @@ Spec: [spec-store.md](spec-store.md).
   and room made before a fetch by removing the models used longest ago.
 - `ModelStore::adopt` takes over a models directory of an earlier version by
   renaming its files; unfinished downloads are resumed.
-- Tests: `crates/library/tests/store.rs`.
+- Tests: `crates/library/tests/store.rs`, `store_room.rs`.
 
 Deviations and deferrals, stated plainly:
 

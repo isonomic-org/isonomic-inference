@@ -117,7 +117,20 @@ impl ModelStore {
 
 /// Every file of the model at `path`, in order.
 async fn originals(path: &Path) -> Result<Vec<PathBuf>, ImportError> {
-    let path = tokio::fs::canonicalize(path).await?;
+    // The name as given: the file may be a link to one that is called
+    // something else, and its other parts are next to the link.
+    let path = match (path.parent(), path.file_name()) {
+        (Some(folder), Some(name)) => {
+            let here = Path::new(".");
+            let folder = if folder.as_os_str().is_empty() {
+                here
+            } else {
+                folder
+            };
+            tokio::fs::canonicalize(folder).await?.join(name)
+        }
+        _ => tokio::fs::canonicalize(path).await?,
+    };
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
     let files = match (split_part(name), split_stem(name)) {
         (Some((_, count)), Some(stem)) if (2..=MAX_PARTS).contains(&count) => (1..=count)

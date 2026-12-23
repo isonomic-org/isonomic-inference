@@ -9,6 +9,7 @@
 //! directory `split/<id>/` with one link per file, named the way the
 //! server expects. The links hold no bytes of their own.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use isonomic_inference_core::WeightsId;
@@ -16,8 +17,8 @@ use isonomic_inference_core::WeightsId;
 use super::index::StoredPart;
 use crate::download::ModelSpec;
 use crate::file_name::file_name_problem;
-use crate::lock::lock_file;
-use crate::model_files::split_name;
+use crate::lock::{lock_file, try_lock_file};
+use crate::model_files::{is_sha256_hex, split_name};
 use crate::part_file::is_part_of;
 
 /// The name of the weight file with SHA-256 `sha256` in a store.
@@ -93,6 +94,69 @@ pub(super) async fn remove_links(dir: &Path, id: &WeightsId) -> std::io::Result<
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
         _ => Ok(()),
     }
+}
+
+/// The bytes on the disk under one hash.
+#[derive(Debug, Default)]
+pub(super) struct OnDisk {
+    /// The weight file.
+    pub(super) whole: u64,
+    /// Its unfinished downloads, all of them.
+    pub(super) parts: u64,
+}
+
+/// Every weight file and unfinished download in the store, by hash.
+pub(super) async fn scan(dir: &Path) -> std::io::Result<HashMap<String, OnDisk>> {
+    let mut found: HashMap<String, OnDisk> = HashMap::new();
+    let mut entries = tokio::fs::read_dir(dir).await?;
+    while let Some(entry) = entries.next_entry().await? {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else { continue };
+        let Some(hash) = name.get(..64).filter(|h| is_sha256_hex(h)) else {
+            continue;
+        };
+        let blob = blob_name(hash);
+        let is_part = is_part_of(name, &blob);
+        if name != blob && !is_part {
+            continue;
+        }
+        // It may be gone by now: a download that just finished.
+        let Ok(meta) = tokio::fs::symlink_metadata(entry.path()).await else {
+            continue;
+        };
+        if meta.is_file() {
+            let file = found.entry(hash.to_string()).or_default();
+            let bytes = if is_part {
+                &mut file.parts
+            } else {
+                &mut file.whole
+            };
+            *bytes = bytes.saturating_add(meta.len());
+        }
+    }
+    Ok(found)
+}
+
+/// Remove the weight file with this hash and its unfinished downloads.
+/// `false`, and nothing is removed, while someone else works on it.
+pub(super) async fn remove_weights(dir: &Path, sha256: &str) -> std::io::Result<bool> {
+    let blob = blob_name(sha256);
+    let canonical = tokio::fs::canonicalize(dir).await?;
+    let Some(_held) = try_lock_file(&canonical.join(&blob)) else {
+        return Ok(false);
+    };
+    let mut entries = tokio::fs::read_dir(dir).await?;
+    while let Some(entry) = entries.next_entry().await? {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else { continue };
+        if (name == blob || is_part_of(name, &blob)) && entry.file_type().await?.is_file() {
+            match tokio::fs::remove_file(entry.path()).await {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+                _ => {}
+            }
+        }
+    }
+    Ok(true)
 }
 
 /// Take over a file that an earlier version kept under its published name:

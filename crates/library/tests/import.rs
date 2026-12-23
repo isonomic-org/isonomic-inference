@@ -196,6 +196,27 @@ async fn any_file_of_a_split_model_brings_the_others() {
     assert_eq!(std::fs::read(&paths[1]).unwrap(), second);
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn a_link_is_imported_under_the_name_it_has() {
+    // Download caches keep files by hash, with links that have the names.
+    let f = Fixture::new();
+    let first = gguf(&[LLAMA], &[("split.count", 2)], &[("token_embd.weight", 8)]);
+    let second = gguf(&[], &[("split.count", 2)], &[("blk.0.attn_q.weight", 8)]);
+    let link = |blob: &str, bytes: &[u8], name: &str| {
+        let path = f.dir.path().join(name);
+        std::os::unix::fs::symlink(f.write(blob, bytes), &path).unwrap();
+        path
+    };
+    let path = link("blob1", &first, "big-00001-of-00002.gguf");
+    link("blob2", &second, "big-00002-of-00002.gguf");
+    let model = f.import(&path).await.unwrap();
+    assert_eq!((model.name.as_str(), model.files.len()), ("big", 2));
+    let one = gguf(&[LLAMA], &[], &[("token_embd.weight", 8)]);
+    let model = f.import(&link("blob3", &one, "small.gguf")).await.unwrap();
+    assert_eq!(model.imported.unwrap().file_name, "small.gguf");
+}
+
 #[tokio::test]
 async fn a_catalogue_model_is_listed_as_itself() {
     let mut f = Fixture::new();
