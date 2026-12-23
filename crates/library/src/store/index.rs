@@ -16,6 +16,7 @@ use isonomic_inference_core::{ModelRef, WeightsId};
 use serde::{Deserialize, Serialize};
 use tokio::io::AsyncWriteExt;
 
+use super::header::Imported;
 use super::layout::blob_name;
 use super::StoreError;
 use crate::lock::{lock_file, FileGuard};
@@ -44,6 +45,10 @@ pub struct StoredModel {
     /// The catalogue entry these weights are, if they are one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub catalogue_id: Option<ModelRef>,
+    /// What the file says about itself, for a model the person imported
+    /// that is not in the catalogue.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub imported: Option<Imported>,
     /// The model's files, in order.
     pub files: Vec<StoredPart>,
     /// Never removed to make room.
@@ -55,6 +60,15 @@ pub struct StoredModel {
 }
 
 impl StoredModel {
+    /// How the model is named in a request: its catalogue id, or for an
+    /// import its id.
+    pub fn model_ref(&self) -> ModelRef {
+        match &self.catalogue_id {
+            Some(id) => id.clone(),
+            None => ModelRef::new(self.id.as_str()),
+        }
+    }
+
     /// What the model takes on disk.
     pub fn size_bytes(&self) -> u64 {
         self.files

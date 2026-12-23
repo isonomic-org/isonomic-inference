@@ -582,6 +582,7 @@ dependencies = [
  "bytes",
  "futures-util",
  "hex",
+ "isonomic-estimate",
  "isonomic-inference-core",
  "isonomic-inference-testkit",
  "libc",

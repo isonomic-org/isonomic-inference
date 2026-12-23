@@ -8,6 +8,24 @@ The spec is [spec.md](spec.md). Entries of 13 and 14 December 2026 are in
 [status-archive-2.md](status-archive-2.md), and earlier ones in
 [status-archive.md](status-archive.md).
 
+## 2026-12-23 · Importing a model file the person already has
+
+Spec: [spec-store.md](spec-store.md), "Importing a file the person has".
+
+- `ModelStore::import`, `StoredModel::imported`, `StoredModel::model_ref`,
+  `StoreUse::elsewhere`.
+- Tests: `crates/library/tests/import.rs`.
+
+Deviations and deferrals, stated plainly:
+
+- The file is read twice, once to hash it and once to copy it with the
+  hash checked again, and it is a full copy, also where the file system
+  could share the bytes. The person can delete the original afterwards.
+- An imported embedding model has no prefixes: its file does not say which
+  text it expects before a query or a document.
+- `isonomic-model-library` now depends on `isonomic-estimate`, which reads
+  the header.
+
 ## 2026-12-23 · The model store: files named by hash, an index, a limit
 
 Spec: [spec-store.md](spec-store.md).

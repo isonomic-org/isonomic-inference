@@ -8,10 +8,12 @@
 //! with every guarantee it gives; what the store adds is the name, the
 //! index ([`StoredModel`]), and room: a fetch that would pass the person's
 //! limit first removes the models used longest ago, never one that is
-//! pinned or loaded.
+//! pinned or loaded, or the last copy of one the person imported.
 //!
 //! Spec: docs/spec-store.md.
 
+mod header;
+mod import;
 mod index;
 mod layout;
 mod room;
@@ -31,6 +33,8 @@ use crate::source::WeightSource;
 use crate::store_limit::{NoRoom, StoreLimit};
 use index::OpenIndex;
 
+pub use header::Imported;
+pub use import::ImportError;
 pub use index::{StoredModel, StoredPart};
 pub use layout::blob_name;
 
@@ -60,6 +64,9 @@ pub struct StoreUse {
     pub limit: StoreLimit,
     /// Models loaded now or about to be: never removed.
     pub loaded: HashSet<WeightsId>,
+    /// Models known to be on another of the person's devices. An import
+    /// that is not among them is the last copy, and is never removed.
+    pub elsewhere: HashSet<WeightsId>,
 }
 
 /// The models directory of one engine. Clones share what is being fetched.
@@ -271,6 +278,7 @@ fn record(entry: &ModelEntry, id: WeightsId) -> StoredModel {
         id,
         name: entry.meta.name.clone(),
         catalogue_id: Some(entry.meta.id.clone()),
+        imported: None,
         files: entry.specs().iter().map(spec_part).collect(),
         pinned: false,
         last_used: 0,

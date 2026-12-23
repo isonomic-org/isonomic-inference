@@ -111,7 +111,7 @@ pub(crate) fn files_problem(entry: &ModelEntry) -> Option<String> {
 
 /// `(part, count)` from a name `<stem>-<part>-of-<count>.gguf`, both five
 /// digits, as the model server names split files.
-fn split_part(name: &str) -> Option<(usize, usize)> {
+pub(crate) fn split_part(name: &str) -> Option<(usize, usize)> {
     let rest = name.strip_suffix(".gguf")?;
     let (rest, count) = rest.rsplit_once("-of-")?;
     let (_, part) = rest.rsplit_once('-')?;
@@ -123,21 +123,27 @@ fn split_part(name: &str) -> Option<(usize, usize)> {
 }
 
 /// The name before `-<part>-of-<count>.gguf`.
-fn split_stem(name: &str) -> Option<&str> {
+pub(crate) fn split_stem(name: &str) -> Option<&str> {
     let rest = name.strip_suffix(".gguf")?;
     let (rest, _) = rest.rsplit_once("-of-")?;
     Some(rest.rsplit_once('-')?.0)
 }
 
+/// The name of file `part` of a model split into `count` files.
+pub(crate) fn split_name(stem: &str, part: usize, count: usize) -> String {
+    format!("{stem}-{part:05}-of-{count:05}.gguf")
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{split_part, split_stem};
+    use super::{split_name, split_part, split_stem};
 
     #[test]
     fn split_names_are_read_as_the_server_writes_them() {
         assert_eq!(split_part("m-q4-00001-of-00003.gguf"), Some((1, 3)));
         assert_eq!(split_part("m-q4-00003-of-00003.gguf"), Some((3, 3)));
         assert_eq!(split_stem("m-q4-00003-of-00003.gguf"), Some("m-q4"));
+        assert_eq!(split_name("m-q4", 3, 3), "m-q4-00003-of-00003.gguf");
         for name in [
             "m.gguf",
             "m-1-of-3.gguf",

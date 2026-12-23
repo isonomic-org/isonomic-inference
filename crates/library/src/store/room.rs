@@ -47,13 +47,15 @@ impl ModelStore {
         let mut files: Vec<StoredFile> = Vec::new();
         for model in &open.index.models {
             let loaded = in_use.loaded.contains(&model.id) || model.id == wanted.id;
+            // Nothing published has an import, so it cannot be fetched again.
+            let last_copy = model.imported.is_some() && !in_use.elsewhere.contains(&model.id);
             files.extend(model.files.iter().map(|f| StoredFile {
                 sha256: f.sha256.clone(),
                 bytes: f.size_bytes,
                 last_used: model.last_used,
                 pinned: model.pinned,
                 loaded,
-                last_copy: false,
+                last_copy,
             }));
         }
         let mut coming = 0u64;

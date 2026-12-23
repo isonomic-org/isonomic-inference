@@ -17,6 +17,7 @@ use super::index::StoredPart;
 use crate::download::ModelSpec;
 use crate::file_name::file_name_problem;
 use crate::lock::lock_file;
+use crate::model_files::split_name;
 use crate::part_file::is_part_of;
 
 /// The name of the weight file with SHA-256 `sha256` in a store.
@@ -51,7 +52,7 @@ pub(super) async fn paths(
     let count = files.len();
     let mut paths = Vec::with_capacity(count);
     for (i, file) in files.iter().enumerate() {
-        let path = links.join(format!("model-{:05}-of-{count:05}.gguf", i + 1));
+        let path = links.join(split_name("model", i + 1, count));
         link(dir, &blob_name(&file.sha256), &path).await?;
         paths.push(path);
     }

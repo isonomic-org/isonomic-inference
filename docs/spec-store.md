@@ -38,12 +38,32 @@ Nothing is fetched again, and a file is still hashed before every use.
 `weight_store` serves the catalogue's files to the person's other devices
 by hash.
 
+## Importing a file the person has
+
+`import` takes a GGUF file the catalogue may not know; for a split model, any
+of its files with the others next to it.
+
+- The header says what it is: name, architecture, context length,
+  quantisation, license, and whether it chats, embeds or reranks. The
+  file's own text is cleaned and bounded, and trusted for nothing. An
+  adapter, a projector, a file without weights, one cut short or one part of
+  a split model on its own is refused before anything is copied.
+- It is hashed and copied into the store through the downloader, with the
+  person's file as the source. The original is left as it is.
+- It is listed as imported (`StoredModel::imported`) and named in requests by
+  its id. When its hash is a catalogue model's, it is listed as that model.
+- It is never offered to another device: `weight_store` serves catalogue
+  files only.
+- The last copy of an import is never removed to make room. The engine names
+  the models it knows to be on another device (`StoreUse::elsewhere`).
+
 ## Room
 
 Before a fetch, `plan_eviction` ([spec-compute.md](spec-compute.md)) decides
 what has to go so that the missing files fit the person's limit and leave
 the free space they keep: least recently used first, never a pinned model,
-never one the engine names as loaded, and nothing at all when room cannot be
+never
+one the engine names as loaded, never the last copy of an import, and nothing at all when room cannot be
 made (`StoreError::NoRoom`). A model that loses a file goes whole; a file
 another model uses stays. Bytes of an unfinished download are counted once,
 and what other calls in this process are fetching counts as if it were here.

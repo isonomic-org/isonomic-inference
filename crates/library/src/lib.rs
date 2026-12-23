@@ -47,7 +47,9 @@ pub use options::{
 };
 pub use serve::{RangeRead, ServeError, StoreSource, WeightStore, WEIGHTS_FRAME_BYTES};
 pub use source::{ByteStream, PublishedSource, SourceReply, WeightSource};
-pub use store::{blob_name, ModelStore, StoreError, StoreUse, StoredModel, StoredPart};
+pub use store::{
+    blob_name, ImportError, Imported, ModelStore, StoreError, StoreUse, StoredModel, StoredPart,
+};
 pub use store_limit::{
     default_keep_free, plan_eviction, room, Eviction, NoRoom, StoreLimit, StoredFile,
 };
