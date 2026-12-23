@@ -167,8 +167,12 @@ impl Segmenter {
     }
 
     /// The sound is over: what is left of the open segment, if it holds
-    /// speech. Sound that was never scored is kept with it.
+    /// speech. When whole frames were never scored, because the scoring
+    /// failed, they count as speech, whether or not a segment was open.
     pub fn finish(mut self) -> Option<Segment> {
+        if self.total() - self.scored >= FRAME {
+            return self.finish_unscored();
+        }
         let open = self.open.take()?;
         let unscored = self.total() > self.scored;
         let end = if unscored {
@@ -177,6 +181,16 @@ impl Segmenter {
             self.tail_end(&open)
         };
         self.close(open, end)
+    }
+
+    fn finish_unscored(&mut self) -> Option<Segment> {
+        let start = self.open.take().map_or(self.base, |open| open.start);
+        let pcm = self.take(start, self.total());
+        Some(Segment {
+            pcm,
+            start,
+            cut: false,
+        })
     }
 
     fn total(&self) -> u64 {
@@ -197,10 +211,16 @@ impl Segmenter {
         }
         let window = samples_in(self.rules.cut_within_ms);
         open.recent.push_back(frame);
-        while open.recent.front().is_some_and(|f| f.start + window < end) {
+        while open
+            .recent
+            .front()
+            .is_some_and(|f| f.start.saturating_add(window) < end)
+        {
             open.recent.pop_front();
         }
-        if open.silent_frames * FRAME >= samples_in(self.rules.end_silence_ms) {
+        if open.silent_frames > 0
+            && open.silent_frames * FRAME >= samples_in(self.rules.end_silence_ms)
+        {
             let to = self.tail_end(&open);
             return self.close(open, to);
         }
@@ -237,7 +257,8 @@ impl Segmenter {
 
     /// Where a segment that ends in silence ends.
     fn tail_end(&self, open: &Open) -> u64 {
-        (open.last_speech + samples_in(self.rules.tail_ms)).min(self.scored)
+        let tail = samples_in(self.rules.tail_ms);
+        open.last_speech.saturating_add(tail).min(self.scored)
     }
 
     /// End the segment at `end`; `None` if it holds too little speech.
@@ -255,8 +276,11 @@ impl Segmenter {
     }
 
     /// Cut at the middle of the quietest recent frame; the rest stays open.
+    /// Never in the very last frame: it may be a partial one, and what
+    /// remains has to be long enough to transcribe if the sound ends here.
     fn cut(&mut self, open: Open) -> Segment {
-        let quietest = open.recent.iter().min_by(|a, b| {
+        let before_last = open.recent.iter().rev().skip(1);
+        let quietest = before_last.min_by(|a, b| {
             let loudness = a.loudness.total_cmp(&b.loudness);
             // Equally quiet: the least like speech, then the latest.
             loudness

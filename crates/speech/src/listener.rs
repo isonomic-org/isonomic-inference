@@ -154,6 +154,23 @@ mod tests {
     }
 
     #[test]
+    fn sound_a_failing_detector_never_scored_is_kept_too() {
+        // Nothing was scored; then too little for a segment of its own.
+        for scored in [0, 5] {
+            let mut l = listener(scored);
+            let mut fed = 0;
+            if scored > 0 {
+                fed = FRAME_SAMPLES * scored;
+                l.feed(&vec![0.5; fed]).unwrap();
+            }
+            assert!(l.feed(&vec![0.5; 32_000]).is_err());
+            let rest = l.finish();
+            assert_eq!(rest.len(), 1);
+            assert_eq!(rest[0].pcm.len(), fed + 32_000);
+        }
+    }
+
+    #[test]
     fn refused_sound_changes_nothing() {
         let mut l = listener(usize::MAX);
         let bad = [0.5, f32::NAN];

@@ -62,8 +62,8 @@ dictation is already text when it ends.
 - `Waiting` holds the segments of one source that are not transcribed yet,
   at most 60 s of sound. Past that the oldest are dropped and returned as
   `Lost`, for the caller to report.
-- If the detection model fails, `feed` returns the error and `finish` still
-  returns what was being said.
+- If the detection model fails, `feed` returns the error and `finish`
+  returns the sound that was not scored, as speech.
 
 ## Errors
 

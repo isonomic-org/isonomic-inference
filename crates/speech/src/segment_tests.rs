@@ -228,3 +228,55 @@ fn sound_without_a_score_is_kept_and_a_score_without_sound_ignored() {
     let last = segmenter.finish().unwrap();
     assert_eq!(last.pcm.len(), FRAME_SAMPLES * 10 + 300);
 }
+
+/// Whole frames of speech, then a quiet partial one, as `finish` gets it.
+fn ending_in_a_partial_frame(whole: usize, partial: usize) -> Vec<Segment> {
+    let mut segmenter = Segmenter::new(SegmentRules::dictation());
+    let pcm = vec![0.5; FRAME_SAMPLES * whole];
+    let mut out = segmenter.push(&pcm, &vec![0.9; whole]);
+    out.extend(segmenter.push(&vec![0.01; partial], &[0.6]));
+    out.extend(segmenter.finish());
+    out
+}
+
+#[test]
+fn sound_may_end_anywhere_near_a_cut() {
+    let step = 17;
+    for whole in (467..470).chain(934..937) {
+        for partial in (0..FRAME_SAMPLES).step_by(step) {
+            let got = ending_in_a_partial_frame(whole, partial);
+            let mut next = 0;
+            for segment in &got {
+                assert_eq!(segment.start, next, "{whole} frames and {partial}");
+                assert!(segment.pcm.len() >= crate::audio::MIN_SAMPLES);
+                next = segment.end();
+            }
+            let total = FRAME_SAMPLES * whole + partial;
+            assert_eq!(next, total as u64, "{whole} frames and {partial}");
+        }
+    }
+}
+
+#[test]
+fn unusual_rules_do_not_panic_or_lose_speech() {
+    let never = SegmentRules {
+        longest_ms: u64::MAX,
+        tail_ms: u64::MAX,
+        cut_within_ms: u64::MAX,
+        ..SegmentRules::dictation()
+    };
+    let got = segments(never, &[(1000, 0.9, 0.1), (30, 0.0, 0.0)]);
+    assert_eq!(got.len(), 1);
+    let at_once = SegmentRules {
+        end_silence_ms: 0,
+        ..SegmentRules::dictation()
+    };
+    let got = segments(at_once, &[(200, 0.9, 0.1), (1, 0.0, 0.0)]);
+    assert_eq!(got.len(), 1);
+    let nothing = SegmentRules {
+        longest_ms: 0,
+        cut_within_ms: 0,
+        ..SegmentRules::dictation()
+    };
+    segments(nothing, &[(50, 0.9, 0.1), (30, 0.0, 0.0)]);
+}

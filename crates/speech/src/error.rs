@@ -13,7 +13,7 @@ pub enum SpeechError {
     /// The loaded model does not know this language.
     #[error("the speech model does not know the language {0:?}")]
     Language(String),
-    #[error("the sound is shorter than 20 ms")]
+    #[error("the sound is too short")]
     TooShort,
     /// Longer than 30 minutes, or than the loaded model takes in one call.
     /// Cut it and try again.
