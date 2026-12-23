@@ -138,8 +138,28 @@ pub(crate) async fn take_stale_part(
     taken
 }
 
+/// The length of the longest part file of `file_name` in `dir`, which is
+/// what the next download resumes; 0 when there is none.
+pub(crate) async fn part_bytes(dir: &Path, file_name: &str) -> u64 {
+    let Ok(mut entries) = tokio::fs::read_dir(dir).await else {
+        return 0;
+    };
+    let mut longest = 0;
+    while let Ok(Some(entry)) = entries.next_entry().await {
+        let is_part = |name: &str| is_part_of(name, file_name);
+        if entry.file_name().to_str().is_some_and(is_part) {
+            if let Ok(meta) = tokio::fs::symlink_metadata(entry.path()).await {
+                if meta.is_file() {
+                    longest = longest.max(meta.len());
+                }
+            }
+        }
+    }
+    longest
+}
+
 /// Whether `name` is `<file_name>.<digits>-<digits>.part`.
-fn is_part_of(name: &str, file_name: &str) -> bool {
+pub(crate) fn is_part_of(name: &str, file_name: &str) -> bool {
     let Some(middle) = name
         .strip_prefix(file_name)
         .and_then(|rest| rest.strip_prefix('.'))

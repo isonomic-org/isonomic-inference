@@ -1,0 +1,148 @@
+// Copyright 2026 Anud Inc.
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Where the store keeps what.
+//!
+//! `<sha256>.gguf` is a weight file. A model of one file is loaded from
+//! there. The model server finds the other files of a split model by their
+//! names, which must follow its pattern, so a split model also gets a
+//! directory `split/<id>/` with one link per file, named the way the
+//! server expects. The links hold no bytes of their own.
+
+use std::path::{Path, PathBuf};
+
+use isonomic_inference_core::WeightsId;
+
+use super::index::StoredPart;
+use crate::download::ModelSpec;
+use crate::file_name::file_name_problem;
+use crate::lock::lock_file;
+use crate::part_file::is_part_of;
+
+/// The name of the weight file with SHA-256 `sha256` in a store.
+pub fn blob_name(sha256: &str) -> String {
+    format!("{}.gguf", sha256.to_ascii_lowercase())
+}
+
+/// `spec` under its name in a store.
+pub(super) fn by_hash(spec: &ModelSpec) -> ModelSpec {
+    ModelSpec {
+        file_name: blob_name(&spec.sha256_hex),
+        ..spec.clone()
+    }
+}
+
+fn split_dir(dir: &Path, id: &WeightsId) -> PathBuf {
+    dir.join("split").join(id.as_str())
+}
+
+/// The paths to start the model server with, first file first. For a split
+/// model this makes the links that are missing.
+pub(super) async fn paths(
+    dir: &Path,
+    id: &WeightsId,
+    files: &[StoredPart],
+) -> std::io::Result<Vec<PathBuf>> {
+    if let [only] = files {
+        return Ok(vec![dir.join(blob_name(&only.sha256))]);
+    }
+    let links = split_dir(dir, id);
+    tokio::fs::create_dir_all(&links).await?;
+    let count = files.len();
+    let mut paths = Vec::with_capacity(count);
+    for (i, file) in files.iter().enumerate() {
+        let path = links.join(format!("model-{:05}-of-{count:05}.gguf", i + 1));
+        link(dir, &blob_name(&file.sha256), &path).await?;
+        paths.push(path);
+    }
+    Ok(paths)
+}
+
+/// Make `path` a link to `blob` in the store, unless it is one already. The
+/// link is relative, so a store that is moved keeps working.
+#[cfg(unix)]
+async fn link(_dir: &Path, blob: &str, path: &Path) -> std::io::Result<()> {
+    let target = Path::new("../..").join(blob);
+    match tokio::fs::read_link(path).await {
+        Ok(existing) if existing == target => return Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        _ => tokio::fs::remove_file(path).await?,
+    }
+    match tokio::fs::symlink(&target, path).await {
+        // Another caller for the same model made it first.
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
+        other => other,
+    }
+}
+
+/// Where links need rights an ordinary program lacks: a second name for the
+/// same file, made anew each time so it never names an older one.
+#[cfg(not(unix))]
+async fn link(dir: &Path, blob: &str, path: &Path) -> std::io::Result<()> {
+    match tokio::fs::remove_file(path).await {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+        _ => {}
+    }
+    tokio::fs::hard_link(dir.join(blob), path).await
+}
+
+/// Remove a split model's links, if it has any.
+pub(super) async fn remove_links(dir: &Path, id: &WeightsId) -> std::io::Result<()> {
+    match tokio::fs::remove_dir_all(split_dir(dir, id)).await {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
+}
+
+/// Take over a file that an earlier version kept under its published name:
+/// rename it, and any part of an interrupted download, to the name by hash.
+/// Nothing is hashed here; a file is hashed before every use, as always.
+pub(super) async fn adopt(dir: &Path, spec: &ModelSpec) -> std::io::Result<()> {
+    let old = &spec.file_name;
+    let new = blob_name(&spec.sha256_hex);
+    if file_name_problem(old).is_some() || *old == new {
+        return Ok(());
+    }
+    let mut found = Vec::new();
+    let mut entries = tokio::fs::read_dir(dir).await?;
+    while let Some(entry) = entries.next_entry().await? {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else { continue };
+        if (name == old || is_part_of(name, old)) && entry.file_type().await?.is_file() {
+            found.push(name.to_string());
+        }
+    }
+    if found.is_empty() {
+        return Ok(());
+    }
+    let canonical = tokio::fs::canonicalize(dir).await?;
+    let old_lock = lock_file(&canonical.join(old)).await;
+    let _new_lock = lock_file(&canonical.join(&new)).await;
+    if !old_lock.across_processes() {
+        // Another process may be writing them.
+        return Ok(());
+    }
+    for name in found {
+        let rest = &name[old.len()..];
+        if rest.is_empty() {
+            let meta = match tokio::fs::symlink_metadata(dir.join(&name)).await {
+                Ok(meta) => meta,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(e) => return Err(e),
+            };
+            // Another file under that name is not this model.
+            if spec.size_bytes != 0 && meta.len() != spec.size_bytes {
+                continue;
+            }
+        }
+        let to = dir.join(format!("{new}{rest}"));
+        if tokio::fs::try_exists(&to).await? {
+            continue;
+        }
+        match tokio::fs::rename(dir.join(&name), &to).await {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
+    }
+    Ok(())
+}

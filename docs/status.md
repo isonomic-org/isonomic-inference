@@ -8,6 +8,28 @@ The spec is [spec.md](spec.md). Entries of 13 and 14 December 2026 are in
 [status-archive-2.md](status-archive-2.md), and earlier ones in
 [status-archive.md](status-archive.md).
 
+## 2026-12-23 · The model store: files named by hash, an index, a limit
+
+Spec: [spec-store.md](spec-store.md).
+
+- `WeightsId` (inference-core) and `weights_id`: one id for a model on every
+  device. `ModelEntry::weights_hash` gives the same text as before.
+- `ModelStore` (`crates/library/src/store/`): weight files under their
+  SHA-256, an index with pins and the order of use, links for split models,
+  and room made before a fetch by removing the models used longest ago.
+- `ModelStore::adopt` takes over a models directory of an earlier version by
+  renaming its files; unfinished downloads are resumed.
+- Tests: `crates/library/tests/store.rs`.
+
+Deviations and deferrals, stated plainly:
+
+- `ensure_model` and the rest of the downloader's interface are unchanged,
+  so nothing changes for the engine until it uses `ModelStore`.
+- Fetches in another process are not counted when room is made; the
+  downloader's own free-space check still stops one that does not fit.
+- A cached file is hashed on every `ensure`, as the spec says; skipping
+  that needs a spec change.
+- `<file>.lock` files stay after a model is removed. They are empty.
 ## 2026-12-25 · Speech to text: the models
 
 Spec: [spec-speech.md](spec-speech.md), "Models".

@@ -1,0 +1,213 @@
+// Copyright 2026 Anud Inc.
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The store's index: which models are here, which files each one is made
+//! of, what the person pinned, and the order they were last used in.
+//!
+//! One JSON file, `index.json`, next to the weight files. It is read and
+//! written under a lock across processes, and replaced whole by a rename.
+//! Files are the truth: a model whose files are gone is dropped when the
+//! index is read. "Last used" is a counter, not a time, so a clock set
+//! back never makes a model look unused.
+
+use std::path::{Path, PathBuf};
+
+use isonomic_inference_core::{ModelRef, WeightsId};
+use serde::{Deserialize, Serialize};
+use tokio::io::AsyncWriteExt;
+
+use super::layout::blob_name;
+use super::StoreError;
+use crate::lock::{lock_file, FileGuard};
+use crate::model_files::is_sha256_hex;
+
+const INDEX_NAME: &str = "index.json";
+/// The version written, and the only one read.
+const VERSION: u32 = 1;
+/// The largest index read: far more models than a disk holds.
+const MAX_INDEX_BYTES: u64 = 16 << 20;
+
+/// One file of a stored model.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StoredPart {
+    pub sha256: String,
+    pub size_bytes: u64,
+}
+
+/// One model in the store.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StoredModel {
+    /// The model's id on every device.
+    pub id: WeightsId,
+    /// Name shown to a person.
+    pub name: String,
+    /// The catalogue entry these weights are, if they are one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub catalogue_id: Option<ModelRef>,
+    /// The model's files, in order.
+    pub files: Vec<StoredPart>,
+    /// Never removed to make room.
+    #[serde(default)]
+    pub pinned: bool,
+    /// Higher is more recent; counted, not timed.
+    #[serde(default)]
+    pub last_used: u64,
+}
+
+impl StoredModel {
+    /// What the model takes on disk.
+    pub fn size_bytes(&self) -> u64 {
+        self.files
+            .iter()
+            .fold(0, |sum, f| sum.saturating_add(f.size_bytes))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct Index {
+    version: u32,
+    /// The highest `last_used` given out.
+    uses: u64,
+    pub(super) models: Vec<StoredModel>,
+}
+
+impl Default for Index {
+    fn default() -> Self {
+        Self {
+            version: VERSION,
+            uses: 0,
+            models: Vec::new(),
+        }
+    }
+}
+
+impl Index {
+    pub(super) fn get_mut(&mut self, id: &WeightsId) -> Option<&mut StoredModel> {
+        self.models.iter_mut().find(|m| &m.id == id)
+    }
+
+    /// Mark `id` as the most recently used.
+    pub(super) fn touch(&mut self, id: &WeightsId) -> bool {
+        let next = self.uses.saturating_add(1);
+        let Some(model) = self.get_mut(id) else {
+            return false;
+        };
+        model.last_used = next;
+        self.uses = next;
+        true
+    }
+
+    /// Add a model, or bring what is recorded about it up to date, keeping
+    /// its pin and its place in the order of use.
+    pub(super) fn upsert(&mut self, model: StoredModel) {
+        match self.get_mut(&model.id) {
+            Some(known) => {
+                *known = StoredModel {
+                    pinned: known.pinned,
+                    last_used: known.last_used,
+                    ..model
+                }
+            }
+            None => self.models.push(model),
+        }
+    }
+}
+
+/// The index, held under its lock until dropped.
+pub(super) struct OpenIndex {
+    dir: PathBuf,
+    pub(super) index: Index,
+    _guard: FileGuard,
+}
+
+impl OpenIndex {
+    /// Wait for the lock and read the index of the store in `dir`, which
+    /// must exist. No index file is an empty index.
+    pub(super) async fn open(dir: &Path) -> Result<Self, StoreError> {
+        let dir = tokio::fs::canonicalize(dir).await?;
+        let guard = lock_file(&dir.join(INDEX_NAME)).await;
+        let index = read(&dir).await?;
+        Ok(Self {
+            dir,
+            index,
+            _guard: guard,
+        })
+    }
+
+    /// Replace the index file with this index.
+    pub(super) async fn save(&self) -> Result<(), StoreError> {
+        let text = serde_json::to_vec_pretty(&self.index).map_err(std::io::Error::other)?;
+        // Only the holder of the lock writes, so one name is enough; what
+        // an interrupted write left is overwritten.
+        let temporary = self.dir.join("index.json.new");
+        let mut file = tokio::fs::File::create(&temporary).await?;
+        file.write_all(&text).await?;
+        file.sync_all().await?;
+        tokio::fs::rename(&temporary, self.dir.join(INDEX_NAME)).await?;
+        Ok(())
+    }
+}
+
+/// Read the index without waiting for the lock: the file is always whole.
+pub(super) async fn read(dir: &Path) -> Result<Index, StoreError> {
+    let path = dir.join(INDEX_NAME);
+    let damaged = |reason: String| StoreError::Index {
+        path: path.clone(),
+        reason,
+    };
+    match tokio::fs::symlink_metadata(&path).await {
+        Ok(meta) if !meta.is_file() => return Err(damaged("not a regular file".into())),
+        Ok(meta) if meta.len() > MAX_INDEX_BYTES => return Err(damaged("too large".into())),
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Index::default()),
+        Err(e) => return Err(e.into()),
+    }
+    let bytes = tokio::fs::read(&path).await?;
+    let mut index: Index = serde_json::from_slice(&bytes).map_err(|e| damaged(e.to_string()))?;
+    if index.version != VERSION {
+        return Err(damaged(format!("version {} is not known", index.version)));
+    }
+    // Hashes become file names, so nothing else may stand in their place.
+    let hashes = index.models.iter().flat_map(|m| &m.files);
+    if hashes.into_iter().any(|f| !is_sha256_hex(&f.sha256)) {
+        return Err(damaged("a file's hash is not a SHA-256".into()));
+    }
+    let mut present = Vec::with_capacity(index.models.len());
+    for model in index.models {
+        let mut here = !model.files.is_empty();
+        for file in &model.files {
+            here &= !is_gone(dir, file).await;
+        }
+        if here {
+            present.push(model);
+        }
+    }
+    index.models = present;
+    Ok(index)
+}
+
+/// Whether every file is in `dir` under its hash, with its size.
+pub(super) async fn all_present(dir: &Path, files: &[StoredPart]) -> bool {
+    for file in files {
+        if !is_present(dir, file).await {
+            return false;
+        }
+    }
+    true
+}
+
+/// Whether the file is known not to be there. One that is there but
+/// damaged keeps its model listed: the next use fetches it again.
+async fn is_gone(dir: &Path, file: &StoredPart) -> bool {
+    let path = dir.join(blob_name(&file.sha256));
+    let meta = tokio::fs::symlink_metadata(path).await;
+    meta.is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+}
+
+/// Whether the file is there with its size.
+pub(super) async fn is_present(dir: &Path, file: &StoredPart) -> bool {
+    match tokio::fs::symlink_metadata(dir.join(blob_name(&file.sha256))).await {
+        Ok(meta) => meta.is_file() && (file.size_bytes == 0 || meta.len() == file.size_bytes),
+        Err(_) => false,
+    }
+}

@@ -6,7 +6,7 @@
 //! quantisation, the hash that names them, and for an embedding model the
 //! text put before each kind of input.
 
-use isonomic_inference_core::Capability;
+use isonomic_inference_core::{Capability, WeightsId};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -22,21 +22,37 @@ pub enum ModelFormat {
 }
 
 impl ModelEntry {
-    /// The hash that names these weights: the file's SHA-256 for a model of
-    /// one file; for a split model, the SHA-256 of its files' hashes in
-    /// order, one per line. Two quantisations, or two formats, of one model
-    /// are two models with two hashes.
-    pub fn weights_hash(&self) -> String {
-        if self.files.is_empty() {
-            return self.sha256.clone();
-        }
-        let mut hasher = Sha256::new();
-        for file in &self.files {
-            hasher.update(file.sha256.as_bytes());
-            hasher.update(b"\n");
-        }
-        hex::encode(hasher.finalize())
+    /// The id of these weights on every device; see [`weights_id`]. Two
+    /// quantisations, or two formats, of one model are two models.
+    pub fn weights_id(&self) -> WeightsId {
+        let own = [self.sha256.as_str()];
+        let files: Vec<&str> = self.files.iter().map(|f| f.sha256.as_str()).collect();
+        weights_id(if files.is_empty() { &own } else { &files })
+            .expect("hashes are checked when the manifest is loaded")
     }
+
+    /// [`weights_id`](Self::weights_id) as text.
+    pub fn weights_hash(&self) -> String {
+        self.weights_id().into()
+    }
+}
+
+/// The id of a model made of files with these SHA-256 hashes, in order: the
+/// hash itself for a model of one file; for a split model, the SHA-256 of
+/// its files' hashes, one per line. `None` without a file, or when a hash
+/// is not one.
+pub fn weights_id(files: &[&str]) -> Option<WeightsId> {
+    let mut ids = files.iter().map(|h| WeightsId::parse(h));
+    let first = ids.next()?.ok()?;
+    if files.len() == 1 {
+        return Some(first);
+    }
+    let mut hasher = Sha256::new();
+    for id in std::iter::once(Ok(first)).chain(ids) {
+        hasher.update(id.ok()?.as_str().as_bytes());
+        hasher.update(b"\n");
+    }
+    WeightsId::parse(&hex::encode(hasher.finalize())).ok()
 }
 
 /// What is wrong with these fields of an entry, if anything.
@@ -186,5 +202,20 @@ mod tests {
         assert_ne!(hash, split.sha256);
         split.files.swap(0, 1);
         assert_ne!(split.weights_hash(), hash);
+        assert_eq!(weights_id(&[]), None);
+        assert_eq!(weights_id(&["ab"]), None);
+        assert_eq!(weights_id(&[&entry.sha256, "ab"]), None);
+    }
+
+    #[test]
+    fn every_builtin_model_has_its_own_id() {
+        let manifest = Manifest::builtin();
+        let ids: std::collections::HashSet<_> =
+            manifest.entries().iter().map(|e| e.weights_id()).collect();
+        assert_eq!(ids.len(), manifest.entries().len());
+        let entry = manifest.default_chat();
+        assert_eq!(manifest.by_weights(&entry.weights_id()), Some(entry));
+        let other = WeightsId::parse(&"0".repeat(64)).unwrap();
+        assert_eq!(manifest.by_weights(&other), None);
     }
 }

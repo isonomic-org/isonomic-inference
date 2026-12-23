@@ -3,14 +3,15 @@
 
 //! The Isonomic model library.
 //!
-//! Spec: docs/spec.md and docs/spec-compute.md. Status and deviations:
+//! Spec: docs/spec.md, docs/spec-store.md and docs/spec-compute.md. Status and deviations:
 //! docs/status.md.
 //!
-//! Three parts: a manifest of known models ([`Manifest`]); a download that
+//! Four parts: a manifest of known models ([`Manifest`]); a download that
 //! verifies what it fetched before anyone can use it ([`ensure_model`]),
 //! from the published address or another of the person's devices
-//! ([`WeightSource`]); and the holder's side of such a transfer with the
-//! store's limit ([`WeightStore`], [`plan_eviction`]).
+//! ([`WeightSource`]); the holder's side of such a transfer
+//! ([`WeightStore`]); and the store that names files by hash, keeps an index
+//! and makes room ([`ModelStore`], [`plan_eviction`]).
 
 mod describe;
 pub mod download;
@@ -25,17 +26,18 @@ pub mod serve;
 #[cfg(test)]
 mod serve_tests;
 pub mod source;
+pub mod store;
 pub mod store_limit;
 mod transfer;
 mod writer;
 
-pub use describe::ModelFormat;
+pub use describe::{weights_id, ModelFormat};
 pub use download::{
     ensure_model, ensure_model_from, ensure_model_from_any, ensure_model_using, ensure_model_with,
     DownloadProgress, ModelError, ModelSpec, MAX_DOWNLOAD_BYTES,
 };
 pub use file_name::{file_name_problem, MAX_FILE_NAME_BYTES};
-pub use isonomic_inference_core::{EmbedKind, EmbedPrefixes};
+pub use isonomic_inference_core::{EmbedKind, EmbedPrefixes, WeightsId};
 pub use manifest::{Manifest, ManifestError, ModelEntry};
 pub use model_files::ModelFile;
 pub use model_set::{ensure_model_files, ensure_model_files_from};
@@ -45,6 +47,7 @@ pub use options::{
 };
 pub use serve::{RangeRead, ServeError, StoreSource, WeightStore, WEIGHTS_FRAME_BYTES};
 pub use source::{ByteStream, PublishedSource, SourceReply, WeightSource};
+pub use store::{blob_name, ModelStore, StoreError, StoreUse, StoredModel, StoredPart};
 pub use store_limit::{
     default_keep_free, plan_eviction, room, Eviction, NoRoom, StoreLimit, StoredFile,
 };

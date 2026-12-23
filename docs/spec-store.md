@@ -1,0 +1,50 @@
+# Isonomic Inference: spec for the model store
+
+Part of [spec.md](spec.md): how weight files are named, listed and removed.
+What is built is in [status.md](status.md). `ensure_model` and its
+relatives, which keep a file under its published name, are unchanged; the
+store is built on them.
+
+## One id for a model
+
+A model is the list of its files' hashes. `WeightsId` is the file's SHA-256
+for a model of one file and, for a split model, the SHA-256 of its files'
+hashes in order, one per line (`weights_id`). Two quantisations are two
+models. The id is the same on every device: the catalogue
+(`ModelEntry::weights_id`, `Manifest::by_weights`), the store's index and
+the identity of embedding vectors use it. No two catalogue entries share
+one.
+
+## ModelStore
+
+One directory per engine:
+
+- `<sha256>.gguf`: a weight file. The same weights are stored once, also
+  when two models share a part.
+- `split/<id>/model-0000k-of-0000n.gguf`: for a split model, one link per
+  file, named the way the model server finds the parts. They hold no bytes.
+- `index.json`: each model's id, name, catalogue id, files, pin and place in
+  the order of use. It is changed under a lock across processes and
+  replaced whole. The order of use is a counter, not a time. A model with a
+  file missing is not listed. An index that cannot be read is a typed error
+  and is never overwritten.
+
+`ensure` fetches through the one downloader, with every check it makes, from
+any source, and returns the paths to start the model server with. `touch`
+marks a model as used, `set_pinned` keeps it, `remove` removes it because
+the person asked. `adopt` takes over files that earlier versions kept under
+their published names, unfinished downloads included, by renaming them.
+Nothing is fetched again, and a file is still hashed before every use.
+`weight_store` serves the catalogue's files to the person's other devices
+by hash.
+
+## Room
+
+Before a fetch, `plan_eviction` ([spec-compute.md](spec-compute.md)) decides
+what has to go so that the missing files fit the person's limit and leave
+the free space they keep: least recently used first, never a pinned model,
+never one the engine names as loaded, and nothing at all when room cannot be
+made (`StoreError::NoRoom`). A model that loses a file goes whole; a file
+another model uses stays. Bytes of an unfinished download are counted once,
+and what other calls in this process are fetching counts as if it were here.
+A model already here needs no room.

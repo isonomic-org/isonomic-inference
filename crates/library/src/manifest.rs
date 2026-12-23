@@ -11,7 +11,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use isonomic_inference_core::{Capability, EmbedPrefixes, ModelMetadata, ModelRef};
+use isonomic_inference_core::{Capability, EmbedPrefixes, ModelMetadata, ModelRef, WeightsId};
 use serde::{Deserialize, Serialize};
 
 use crate::describe::{description_problem, ModelFormat};
@@ -252,6 +252,11 @@ impl Manifest {
 
     pub fn get(&self, id: &ModelRef) -> Option<&ModelEntry> {
         self.entries.iter().find(|e| &e.meta.id == id)
+    }
+
+    /// The entry whose weights have this id.
+    pub fn by_weights(&self, id: &WeightsId) -> Option<&ModelEntry> {
+        self.entries.iter().find(|e| &e.weights_id() == id)
     }
 
     /// Every model that can do `capability`.

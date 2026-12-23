@@ -17,7 +17,7 @@ pub fn default_keep_free(disk_bytes: u64) -> u64 {
 }
 
 /// What the person set for the store.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct StoreLimit {
     /// The most bytes of weight files kept; `None` for no limit but free
     /// space.

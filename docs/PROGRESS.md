@@ -90,7 +90,8 @@ computers. Spec: [spec-compute.md](spec-compute.md).
 | Device list | Accelerator memory from the model server itself | done |
 | Placement fit | Reserve on a lending device, budget with what is loaded counted once, fit with need and available | done; first accelerator only |
 | Weight sources | One downloader for the published address and another device; holder side by hash | done |
-| Store limit | Keep-free default, eviction choice, removal under the lock | done; files are not yet named by hash |
+| Store limit | Keep-free default, eviction choice, removal under the lock | done |
+| Store by hash | One id per model, files named by hash, an index, room made before a fetch ([spec-store.md](spec-store.md)) | done |
 | Server builds | CUDA and Vulkan | open: packaged with the engine |
 | Rates | Benchmark table and self-calibration | open: needs the reference devices |
 | Per-chunk check | A bad chunk refused before it is written | open: second release |
