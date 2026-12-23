@@ -8,6 +8,28 @@ The spec is [spec.md](spec.md). Entries of 13 and 14 December 2026 are in
 [status-archive-2.md](status-archive-2.md), and earlier ones in
 [status-archive.md](status-archive.md).
 
+## 2026-12-23 · How fast a model runs: a table, a calibration, real replies
+
+Spec: [spec-rates.md](spec-rates.md).
+
+- `isonomic-rates` (new crate): `table_rate`, `RateBook`, `Load`, `RunsOn`.
+- `LocalLlama::calibrate`; `WorkerSupervisor::in_flight` and `clock`.
+- `cargo xtask bench` measures a model and prints a line for the table.
+- Tests: `crates/rates/tests/book.rs`, `crates/provider/tests/calibrate.rs`.
+
+Deviations and deferrals, stated plainly:
+
+- The table has one machine: the Intel test machine's runs of 14 and 15
+  November, all lower bounds because the machine was busy. The reference
+  devices, and every accelerator, are still to be measured.
+- Nothing calls `calibrate` or keeps a `RateBook` yet; both are for the
+  engine, which knows when a first load is done and where its files are.
+- The bench and the calibration were tried on the tested server build with
+  a small generated model only.
+- A calibration writes after a short prompt, and a model writes more slowly
+  the longer the conversation: in that trial 239 tokens per second against
+  144 after a prompt of some 900 tokens. Real replies correct the figure.
+
 ## 2026-12-23 · Launch tuning: whole inputs for embeddings, a bounded cache
 
 Spec: [spec-local.md](spec-local.md), "Tuning from the probe".

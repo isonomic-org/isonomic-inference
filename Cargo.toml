@@ -8,6 +8,7 @@ members = [
     "crates/estimate",
     "crates/protocol",
     "crates/provider",
+    "crates/rates",
     "crates/speech",
     "crates/speech-client",
     "crates/testkit",

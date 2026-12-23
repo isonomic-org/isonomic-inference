@@ -4,6 +4,7 @@
 //! Repository tasks. Run with `cargo xtask <task>`.
 
 mod args;
+mod bench;
 mod catalogue;
 mod models;
 mod smoke;
@@ -63,6 +64,11 @@ tasks:
       reranking model, one rerank against a real model server, and print a
       report to paste back.
 
+  bench --server <path> --model <gguf> [--id <model-id>] [--rounds <n>]
+        [--on processor]
+      Measure how fast a model reads and writes on this machine, and with
+      --id print a line for the table of rates.
+
   models
       List the models in the library manifest.
 
@@ -88,6 +94,7 @@ fn main() -> ExitCode {
             return ExitCode::SUCCESS;
         }
         Some("smoke") => smoke::run(&rest),
+        Some("bench") => bench::run(&rest),
         Some("models") => models::list(),
         Some("fetch") => models::fetch(&rest),
         Some("check-catalogue") => catalogue::check(&rest),

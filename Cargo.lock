@@ -633,6 +633,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "isonomic-rates"
+version = "0.1.0"
+dependencies = [
+ "isonomic-inference-core",
+ "isonomic-model-library",
+ "isonomic-probe",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "isonomic-speech"
 version = "0.1.0"
 dependencies = [
@@ -1639,6 +1651,7 @@ dependencies = [
  "isonomic-model-library",
  "isonomic-probe",
  "isonomic-provider",
+ "isonomic-rates",
  "reqwest",
  "serde_json",
  "tokio",

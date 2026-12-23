@@ -93,7 +93,7 @@ computers. Spec: [spec-compute.md](spec-compute.md).
 | Store limit | Keep-free default, eviction choice, removal under the lock | done |
 | Store by hash | One id per model, files named by hash, an index, room made before a fetch ([spec-store.md](spec-store.md)) | done |
 | Server builds | CUDA and Vulkan | open: packaged with the engine |
-| Rates | Benchmark table and self-calibration | open: needs the reference devices |
+| Rates | Table of rates, self-calibration, `cargo xtask bench` ([spec-rates.md](spec-rates.md)) | done; the table has one processor so far, the reference devices are to be measured |
 | Per-chunk check | A bad chunk refused before it is written | open: second release |
 | Split models | Stage server | open: not offered; the flag stays reserved |
 
@@ -154,7 +154,9 @@ Nothing here can be finished inside this repository alone.
    a tool call and a rerank, is to run on a Mac (Metal, the macOS probe)
    and the estimate to be compared with more models; the fuzz targets are to run under the address sanitizer once a
    nightly toolchain is available; the Intel benchmark (#39) is to be run
-   again after a restart, with swap empty, to replace its lower bounds.
+   again after a restart, with swap empty, to replace its lower bounds;
+   `cargo xtask bench` is to fill the table of rates on the reference
+   devices.
 3. The engine's side: it takes launch tuning from the probe and the plan,
    offers reranking and embeddings by kind on its wire; its model gateway
    calls models through the protocol crate (`Messages`/`Chat::emit`, `StreamDecoder`, `parse_body`,

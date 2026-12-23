@@ -14,6 +14,7 @@ isonomic-llama = { path = "../crates/llama" }
 isonomic-model-library = { path = "../crates/library" }
 isonomic-probe = { path = "../crates/probe" }
 isonomic-provider = { path = "../crates/provider" }
+isonomic-rates = { path = "../crates/rates" }
 futures-util = { workspace = true }
 reqwest = { workspace = true }
 serde_json = { workspace = true }

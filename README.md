@@ -64,6 +64,13 @@ cargo xtask smoke --server /path/to/llama-server --model /path/to/model.gguf
 Add `--embedding-model /path/to/embed.gguf` to use a dedicated embedding
 model. Without it, the chat model is reused with mean pooling.
 
+To measure how fast a model runs on this machine, for the table of rates
+([docs/spec-rates.md](docs/spec-rates.md)):
+
+```sh
+cargo xtask bench --server /path/to/llama-server --model /path/to/model.gguf --id <model-id>
+```
+
 To get a model from the manifest, hash-verified:
 
 ```sh

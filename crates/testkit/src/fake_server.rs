@@ -14,7 +14,9 @@
 //! [`FAKE_EMBED_INPUT_LIMIT`] bytes is refused as too large, like the real
 //! server refuses an input over its batch size. A rerank request
 //! (`/v1/rerank`) gets one score per document (see [`fake_rerank_score`]),
-//! best first with each item's `index`, as the real server sorts them.
+//! best first with each item's `index`, as the real server sorts them. A
+//! plain completion (`/completion`) writes a token whenever the test says so
+//! ([`FakeModelServer::next_token`]).
 
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -144,6 +146,12 @@ impl FakeModelServer {
 
     pub fn release_embeddings(&self) {
         self.state.hold_embeddings.store(false, Ordering::SeqCst);
+        self.state.release.send_modify(|n| *n += 1);
+    }
+
+    /// Let every running plain completion (`/completion`) write one more
+    /// token.
+    pub fn next_token(&self) {
         self.state.release.send_modify(|n| *n += 1);
     }
 
@@ -294,6 +302,25 @@ async fn serve(mut sock: TcpStream, state: Arc<State>) {
             wait_clear(&state, &state.hold_stream).await;
             let _ = sock.write_all(SSE_REST.as_bytes()).await;
         }
+        "POST /completion" => {
+            let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\
+                        Connection: close\r\n\r\n";
+            let _ = sock.write_all(head.as_bytes()).await;
+            let mut released = state.release.subscribe();
+            // One token, then one more for every release, 100 ms apart by
+            // the server's own account, until the caller hangs up.
+            for n in 1u32.. {
+                let event = completion_event(n);
+                if sock.write_all(event.as_bytes()).await.is_err() {
+                    return;
+                }
+                let _ = sock.flush().await;
+                tokio::select! {
+                    changed = released.changed() => if changed.is_err() { return },
+                    read = sock.read(&mut tmp) => if read.unwrap_or(0) == 0 { return },
+                }
+            }
+        }
         "POST /v1/embeddings" => {
             if state.embeddings_seen.fetch_add(1, Ordering::SeqCst) > 0 {
                 wait_clear(&state, &state.hold_embeddings).await;
@@ -317,6 +344,16 @@ async fn serve(mut sock: TcpStream, state: Arc<State>) {
                 .await;
         }
     }
+}
+
+/// The `n`th event of a plain completion that reports its timings with
+/// every token. The clock starts at the first token, as the real server's.
+fn completion_event(n: u32) -> String {
+    let ms = (n - 1) * 100;
+    format!(
+        "data: {{\"content\":\"x\",\"stop\":false,\"timings\":{{\"cache_n\":0,\"prompt_n\":9,\
+         \"prompt_ms\":90.0,\"predicted_n\":{n},\"predicted_ms\":{ms}.0}}}}\n\n"
+    )
 }
 
 /// The status and body for an embeddings request body.

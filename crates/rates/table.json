@@ -1,0 +1,10 @@
+{
+  "figures": [
+    {"processor": "i7-8850H", "runs_on": "processor", "model": "qwen3.5-0.8b-q4-k-m", "weights": "bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517", "prompt": 51.3, "generation": 16.0, "at_least": true, "server_build": 12387, "measured": "2026-11-15"},
+    {"processor": "i7-8850H", "runs_on": "processor", "model": "qwen3.5-2b-q4-k-m", "weights": "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223", "prompt": 39.9, "generation": 4.2, "at_least": true, "server_build": 12387, "measured": "2026-11-15"},
+    {"processor": "i7-8850H", "runs_on": "processor", "model": "smollm3-3b-q4-k-m", "weights": "8334b850b7bd46238c16b0c550df2138f0889bf433809008cc17a8b05761863e", "prompt": 22.5, "generation": 4.1, "at_least": true, "server_build": 12387, "measured": "2026-11-15"},
+    {"processor": "i7-8850H", "runs_on": "processor", "model": "qwen3.5-4b-q4-k-m", "weights": "217002fa8008ef4fc6d548353a3aebef055a96e6ff8e0e2c0953ef8254a89c14", "prompt": 12.6, "generation": 3.2, "at_least": true, "server_build": 12387, "measured": "2026-11-14"},
+    {"processor": "i7-8850H", "runs_on": "processor", "model": "gemma-4-e4b-it-qat-q4-0", "weights": "676c35070db6dbe52f93e9c864ee0fba4eddea94b9c875d9cb10daff453fbaee", "prompt": 6.6, "generation": 1.9, "at_least": true, "server_build": 12387, "measured": "2026-11-15"},
+    {"processor": "i7-8850H", "runs_on": "processor", "model": "qwen3.5-9b-q4-k-m", "weights": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8", "prompt": 2.5, "generation": 1.5, "at_least": true, "server_build": 12387, "measured": "2026-11-15"}
+  ]
+}
