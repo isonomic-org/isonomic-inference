@@ -50,7 +50,19 @@ fn embedding_mode_adds_its_flag_and_extra_args_come_last() {
     let args = strings(cfg.server_args(addr));
     assert_eq!(
         &args[6..],
-        ["--embeddings", "-c", "8192", "-np", "1", "--threads", "4"]
+        [
+            "--embeddings",
+            "-c",
+            "8192",
+            "-np",
+            "1",
+            "-b",
+            "8192",
+            "-ub",
+            "8192",
+            "--threads",
+            "4"
+        ]
     );
 }
 
@@ -62,7 +74,20 @@ fn rerank_mode_adds_its_flag_and_nothing_of_the_other_modes() {
     // Pooling is the reranking switch's own: the typed field is ignored.
     cfg.pooling = Some(Pooling::Mean);
     let args = strings(cfg.server_args(addr));
-    assert_eq!(&args[6..], ["--reranking", "-c", "8192", "-np", "1"]);
+    assert_eq!(
+        &args[6..],
+        [
+            "--reranking",
+            "-c",
+            "8192",
+            "-np",
+            "1",
+            "-b",
+            "8192",
+            "-ub",
+            "8192"
+        ]
+    );
     assert_eq!(strings((cfg.to_spec().args)(addr)), args);
     // Only the mode can turn reranking on.
     for arg in ["--rerank", "--reranking"] {

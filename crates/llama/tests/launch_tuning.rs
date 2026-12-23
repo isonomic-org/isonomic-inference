@@ -49,7 +49,7 @@ fn n(value: u32) -> Option<NonZeroU32> {
     NonZeroU32::new(value)
 }
 
-const TUNING_FLAGS: &[&str] = &["-ngl", "-t", "-b", "--load-mode"];
+const TUNING_FLAGS: &[&str] = &["-ngl", "-t", "-b", "-ub", "--cache-ram", "--load-mode"];
 
 #[test]
 fn unset_tuning_sends_nothing() {
@@ -113,10 +113,12 @@ fn every_field_together_in_a_fixed_order_before_extra_args() {
         gpu_layers: Some(GpuLayers::All),
         threads: n(4),
         batch_size: n(2048),
+        micro_batch: n(1024),
+        prompt_cache_mib: Some(0),
         memory_lock: Some(true),
     };
     cfg.pooling = Some(Pooling::Mean);
-    cfg.extra_args = vec!["-ub".to_string(), "256".to_string()];
+    cfg.extra_args = vec!["--threads-http".to_string(), "2".to_string()];
     assert!(cfg.validate().is_ok());
     let args = strings(cfg.server_args(addr()));
     assert_eq!(
@@ -135,12 +137,50 @@ fn every_field_together_in_a_fixed_order_before_extra_args() {
             "4",
             "-b",
             "2048",
+            "-ub",
+            "1024",
             "--load-mode",
             "mmap+mlock",
-            "-ub",
-            "256"
+            "--threads-http",
+            "2"
         ]
     );
+    // Only a chat launch has conversations to set aside.
+    cfg.mode = ServerMode::Chat;
+    let args = strings(cfg.server_args(addr()));
+    let at = args.iter().position(|a| a == "--cache-ram").unwrap();
+    assert_eq!(args[at + 1], "0");
+}
+
+#[test]
+fn embedding_and_reranking_read_a_whole_input_in_one_step() {
+    let batches = |cfg: &LlamaConfig| {
+        let args = strings(cfg.server_args(addr()));
+        ["-b", "-ub"].map(|flag| {
+            let at = args.iter().position(|a| a == flag)?;
+            args[at + 1].parse::<u32>().ok()
+        })
+    };
+    let mut cfg = config();
+    cfg.context_size = 4096;
+    cfg.parallel = 2;
+    assert_eq!(batches(&cfg), [None, None]);
+    assert_eq!(cfg.micro_batch(), None);
+    for mode in [ServerMode::Embedding, ServerMode::Rerank] {
+        cfg.mode = mode;
+        cfg.tuning = LaunchTuning::default();
+        // One slot has half the context, so no input is longer.
+        assert_eq!(batches(&cfg), [Some(2048), Some(2048)]);
+        assert_eq!(cfg.micro_batch(), n(2048));
+        // Setting either one sets the other.
+        cfg.tuning.micro_batch = n(1024);
+        assert_eq!(batches(&cfg), [Some(1024), Some(1024)]);
+        cfg.tuning = LaunchTuning {
+            batch_size: n(512),
+            ..LaunchTuning::default()
+        };
+        assert_eq!(batches(&cfg), [Some(512), Some(512)]);
+    }
 }
 
 #[test]
@@ -245,7 +285,7 @@ fn every_reserved_argument_is_refused_and_listed_once() {
 #[test]
 fn other_tuning_stays_open_to_extra_args() {
     let mut cfg = config();
-    cfg.extra_args = ["-tb", "4", "-ub", "256", "--offline"]
+    cfg.extra_args = ["-tb", "4", "--offline"]
         .iter()
         .map(|a| a.to_string())
         .collect();
@@ -271,8 +311,9 @@ async fn a_launch_passes_the_tuning_to_the_server() {
     cfg.tuning = LaunchTuning {
         gpu_layers: Some(GpuLayers::Count(20)),
         threads: n(2),
-        batch_size: None,
+        prompt_cache_mib: Some(1024),
         memory_lock: Some(false),
+        ..LaunchTuning::default()
     };
     let sup = rig.supervisor(cfg);
     sup.ensure_running().await.unwrap();
@@ -282,6 +323,15 @@ async fn a_launch_passes_the_tuning_to_the_server() {
     let after = args.iter().position(|a| a == "--jinja").unwrap() + 1;
     assert_eq!(
         &args[after..],
-        ["-ngl", "20", "-t", "2", "--load-mode", "auto"]
+        [
+            "-ngl",
+            "20",
+            "-t",
+            "2",
+            "--cache-ram",
+            "1024",
+            "--load-mode",
+            "auto"
+        ]
     );
 }

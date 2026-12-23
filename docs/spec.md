@@ -212,8 +212,9 @@ request slots (`-np 1`) and, for chat, whether the model thinks before it
 answers (`-rea`, off by default). That is the launch default; a request can
 override it (see provider). Launch tuning, chosen by the engine's hardware
 profile or taken from the probe (spec-local.md): GPU layers (`-ngl`),
-CPU threads (`-t`), batch size (`-b`) and memory locking (`--load-mode`);
-unset, nothing is sent.
+CPU threads (`-t`), batch sizes (`-b`, `-ub`), memory for set-aside
+conversations (`--cache-ram`) and memory locking (`--load-mode`); unset,
+nothing is sent, except batch sizes for embedding and reranking.
 
 **No fetching, no other machines.** The server's own arguments for
 downloading a model (from an address, a model repository or a built-in

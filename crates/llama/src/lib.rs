@@ -34,7 +34,7 @@ pub use isonomic_worker::{
     BREAKER_WINDOW, LOG_RING_CAPACITY,
 };
 pub use reserved::RESERVED_ARGS;
-pub use tuning::{GpuLayers, LaunchTuning};
+pub use tuning::{GpuLayers, LaunchTuning, MOST_PROMPT_CACHE_MIB, PROMPT_CACHE_SHARE};
 
 /// Errors from starting or running the server. The same type every worker
 /// uses.

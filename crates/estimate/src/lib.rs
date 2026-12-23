@@ -24,7 +24,8 @@ pub use estimate::{estimate, Estimate, LoadShape, Offload, FIXED_OVERHEAD_BYTES,
 pub use fit::{Fit, Reserve};
 pub use gguf::{GgufError, GgufHeader, Tensor, Value};
 pub use plan::{
-    default_working_set, plan, Budget, Plan, ACCELERATOR_SHARE_PERCENT, SYSTEM_RESERVE_BYTES,
+    default_working_set, plan, plan_with_batch, Budget, Plan, ACCELERATOR_SHARE_PERCENT,
+    SYSTEM_RESERVE_BYTES,
 };
 pub use shape::{LayerCache, ModelShape, ShapeError};
 

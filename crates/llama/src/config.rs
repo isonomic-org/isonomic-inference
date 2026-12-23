@@ -6,6 +6,7 @@
 
 use std::ffi::OsString;
 use std::net::SocketAddr;
+use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -139,8 +140,10 @@ pub struct LlamaConfig {
     pub parallel: u32,
     /// Thinking before answering, for chat launches (`-rea`).
     pub reasoning: Reasoning,
-    /// GPU layers, threads, batch size and memory locking. Unset by
-    /// default: the server's own defaults apply and nothing is sent.
+    /// GPU layers, threads, batch sizes, set-aside conversations and memory
+    /// locking. Unset by default: the server's own defaults apply and
+    /// nothing is sent, except that an embedding or reranking launch always
+    /// gets batch sizes that take a whole input.
     pub tuning: LaunchTuning,
     /// Pooling for embedding launches (`--pooling`); `None` keeps the
     /// model's own. Ignored for chat and reranking launches.
@@ -294,7 +297,31 @@ struct ServerOptions {
     pooling: Option<Pooling>,
 }
 
+impl ServerOptions {
+    /// The tuning as this mode sends it. Embedding and reranking read each
+    /// input in one step, so both batch sizes are the context one slot has
+    /// unless set: at the server's defaults an input over 512 tokens is
+    /// refused, and raising the physical size alone stops at 2,048. They
+    /// keep no conversations, so nothing is said about setting those aside.
+    fn launch_tuning(&self) -> LaunchTuning {
+        let mut tuning = self.tuning;
+        if self.mode != ServerMode::Chat {
+            let whole = NonZeroU32::new(self.context_size / self.parallel.max(1));
+            tuning.micro_batch = tuning.micro_batch.or(tuning.batch_size).or(whole);
+            tuning.batch_size = tuning.batch_size.or(tuning.micro_batch);
+            tuning.prompt_cache_mib = None;
+        }
+        tuning
+    }
+}
+
 impl LlamaConfig {
+    /// The tokens a launch of this configuration reads in one step, for its
+    /// memory estimate; `None` is the server's default.
+    pub fn micro_batch(&self) -> Option<NonZeroU32> {
+        self.server_options().launch_tuning().micro_batch
+    }
+
     fn server_options(&self) -> ServerOptions {
         ServerOptions {
             mode: self.mode,
@@ -345,7 +372,7 @@ fn owned_args(addr: SocketAddr, model: &Path, options: &ServerOptions) -> Vec<Os
         // does not.
         args.push("--jinja".into());
     }
-    options.tuning.push_args(&mut args);
+    options.launch_tuning().push_args(&mut args);
     args
 }
 
