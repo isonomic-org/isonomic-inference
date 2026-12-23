@@ -181,7 +181,8 @@ impl SpeechStream {
     /// come before the text of what was said earlier: sort by `start_ms`.
     ///
     /// When this future is dropped before it is done, no result is lost,
-    /// the next call returns it; but how much of `pcm` arrived is unknown.
+    /// the next call returns it. How much of `pcm` arrives is unknown, and it
+    /// can arrive after the sound of the next call.
     pub async fn feed(&mut self, pcm: &[i16]) -> Result<Vec<Heard>, SpeechFailure> {
         let mut pieces = pcm.chunks(MAX_AUDIO_BYTES / 2);
         let mut next = Some(pieces.next().unwrap_or_default());
@@ -216,6 +217,9 @@ impl SpeechStream {
     }
 
     /// The sound is over: wait for the text of all that is left.
+    /// After a [`feed`](Self::feed) that failed or was dropped, call
+    /// [`take_heard`](Self::take_heard) first: when this fails, what was
+    /// received is gone too.
     pub async fn finish(mut self) -> Result<Vec<Heard>, SpeechFailure> {
         let request = self
             .client
