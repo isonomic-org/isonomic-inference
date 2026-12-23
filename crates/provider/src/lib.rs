@@ -12,6 +12,7 @@
 pub mod local;
 pub mod provider;
 mod sse;
+mod timings;
 
 pub use isonomic_inference_core::{
     ChatChunk, ChatMessage, ChatRequest, ChatTool, ChatToolCall, CostEstimate, EmbedRequest,

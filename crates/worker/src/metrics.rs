@@ -8,7 +8,7 @@
 use std::process::ExitStatus;
 use std::time::{Duration, Instant};
 
-use isonomic_inference_core::RamDenial;
+use isonomic_inference_core::{RamDenial, ReplyTimings};
 
 use crate::state::ServiceState;
 
@@ -94,6 +94,10 @@ pub struct WorkerMetrics {
     /// request whose first chunk arrived last (recorded by the provider).
     /// With overlapping requests that need not be the last one sent.
     pub last_first_chunk: Option<Duration>,
+    /// What the last chat reply that ran to its end cost, as the server
+    /// reports it: prompt tokens reused and read, tokens written, and the
+    /// time each took. `None` until a server that reports it has answered.
+    pub last_reply: Option<ReplyTimings>,
 }
 
 /// What the actor and the provider record between snapshots.
@@ -106,4 +110,5 @@ pub(crate) struct Recorded {
     pub last_exit: Option<ExitStatus>,
     pub last_refusal: Option<RamDenial>,
     pub last_first_chunk: Option<Duration>,
+    pub last_reply: Option<ReplyTimings>,
 }

@@ -11,7 +11,7 @@ use std::sync::atomic::{fence, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
-use isonomic_inference_core::{Clock, RamGate, SystemClock};
+use isonomic_inference_core::{Clock, RamGate, ReplyTimings, SystemClock};
 use tokio::sync::{mpsc, oneshot, watch, Notify};
 
 use crate::actor::{self, Command};
@@ -198,6 +198,7 @@ impl WorkerSupervisor {
             last_refusal: recorded.last_refusal.clone(),
             since_activity: now.saturating_duration_since(last_used),
             last_first_chunk: recorded.last_first_chunk,
+            last_reply: recorded.last_reply,
         }
     }
 
@@ -217,6 +218,12 @@ impl WorkerSupervisor {
             .expect("recorded lock")
             .last_first_chunk = Some(took);
         took
+    }
+
+    /// Record what the server says its last finished reply cost.
+    pub fn record_reply(&self, timings: ReplyTimings) {
+        let mut recorded = self.shared.recorded.lock().expect("recorded lock");
+        recorded.last_reply = Some(timings);
     }
 
     pub fn spec(&self) -> &WorkerSpec {

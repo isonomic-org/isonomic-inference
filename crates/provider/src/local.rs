@@ -296,6 +296,11 @@ impl InferenceProvider for LocalLlama {
                     Some(read) => (decoder.push(&read?), false),
                     None => (decoder.finish(), true),
                 };
+                // Before the chunk goes out: a caller may drop the stream
+                // once it has the finish reason.
+                if let Some(timings) = decoder.take_timings() {
+                    supervisor.record_reply(timings);
+                }
                 for item in items {
                     let chunk = item?;
                     // Active streams count as activity for idle unload.

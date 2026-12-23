@@ -5,7 +5,8 @@
 //! workspace uses (`/health`, `/v1/chat/completions` as an event stream,
 //! `/v1/embeddings`), running in the test process on a loopback port. A chat
 //! request that turns reasoning on (`chat_template_kwargs.enable_thinking`)
-//! is answered with a reasoning delta first. A chat request that offers
+//! is answered with a reasoning delta first; the last chunk of a text reply
+//! carries fixed `timings` ([`FAKE_TIMINGS`]). A chat request that offers
 //! tools is answered with two tool calls, their argument fragments
 //! interleaved, ending with `finish_reason: "tool_calls"`. An embeddings
 //! request gets one vector per input (see [`fake_embedding`]), listed last
@@ -25,6 +26,11 @@ use tokio::sync::watch;
 
 /// The longest embeddings input, in bytes, the fake server accepts.
 pub const FAKE_EMBED_INPUT_LIMIT: usize = 256;
+
+/// What the fake server says every text reply cost, as the numbers of its
+/// `timings`: prompt tokens reused and read, tokens written, and the two
+/// times in milliseconds.
+pub const FAKE_TIMINGS: (u32, u32, u32, u64, u64) = (30, 10, 2, 50, 100);
 
 /// The fake server's vector for an embeddings input: its length in bytes
 /// over ten, then 0.2. For `"x"` that is `[0.1, 0.2]`.
@@ -164,7 +170,9 @@ const SSE_FIRST: &str =
     "data: {\"choices\":[{\"delta\":{\"content\":\"Hello\"},\"finish_reason\":null}]}\n\n";
 const SSE_REST: &str = concat!(
     "data: {\"choices\":[{\"delta\":{\"content\":\" world\"},\"finish_reason\":null}]}\n\n",
-    "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
+    "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],",
+    "\"timings\":{\"cache_n\":30,\"prompt_n\":10,\"prompt_ms\":50.0,",
+    "\"predicted_n\":2,\"predicted_ms\":100.0}}\n\n",
     "data: [DONE]\n\n",
 );
 

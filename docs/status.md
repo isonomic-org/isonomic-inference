@@ -8,6 +8,26 @@ The spec is [spec.md](spec.md). Entries of 13 and 14 December 2026 are in
 [status-archive-2.md](status-archive-2.md), and earlier ones in
 [status-archive.md](status-archive.md).
 
+## 2026-12-23 · What a reply cost, and reuse of the prompt between turns
+
+Spec: [spec.md](spec.md), "provider".
+
+- `ReplyTimings` (inference-core): prompt tokens reused and read, tokens
+  written, and the time each took, as the server reports them with a
+  reply's last chunk. `WorkerMetrics::last_reply` has the last one.
+- `cargo xtask smoke` has a second-turn step: it fails when a follow-up
+  question makes the server read most of the conversation again.
+- Tests: `crates/provider/src/timings.rs`,
+  `crates/provider/tests/first_chunk.rs`.
+
+Deviations and deferrals, stated plainly:
+
+- `ChatChunk` is unchanged: the figures are in the worker's metrics, not in
+  the stream. With overlapping requests they are the last finished one's.
+- Reuse was measured on the tested server build with a small generated
+  model that has plain attention (507 tokens reused, 44 read). It has not
+  been measured on every catalogue model; the smoke step is how to do it.
+
 ## 2026-12-23 · Importing a model file the person already has
 
 Spec: [spec-store.md](spec-store.md), "Importing a file the person has".

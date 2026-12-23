@@ -2,15 +2,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The local provider records, per chat request, how long the first
-//! streamed chunk took, in the supervisor's metrics and on its clock.
+//! streamed chunk took, in the supervisor's metrics and on its clock, and
+//! what the server says the reply cost.
 #![cfg(unix)]
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::StreamExt;
-use isonomic_inference_core::{FixedGate, ManualClock};
-use isonomic_inference_testkit::{write_model, write_script, FakeModelServer};
+use isonomic_inference_core::{FixedGate, ManualClock, ReplyTimings};
+use isonomic_inference_testkit::{write_model, write_script, FakeModelServer, FAKE_TIMINGS};
 use isonomic_llama::{LlamaConfig, LlamaSupervisor};
 use isonomic_provider::{ChatMessage, ChatRequest, InferenceProvider, LocalLlama};
 
@@ -36,6 +37,7 @@ async fn a_chat_request_records_its_time_to_first_chunk() {
     ));
     let provider = LocalLlama::new(Arc::clone(&supervisor), "model");
     assert_eq!(supervisor.metrics().last_first_chunk, None);
+    assert_eq!(supervisor.metrics().last_reply, None);
 
     let request = ChatRequest {
         messages: vec![ChatMessage::text("user", "hi")],
@@ -59,5 +61,16 @@ async fn a_chat_request_records_its_time_to_first_chunk() {
     assert_eq!(
         supervisor.metrics().last_first_chunk,
         Some(Duration::from_millis(250))
+    );
+    let (cached, prompt, generated, prompt_ms, generation_ms) = FAKE_TIMINGS;
+    assert_eq!(
+        supervisor.metrics().last_reply,
+        Some(ReplyTimings {
+            cached_tokens: cached,
+            prompt_tokens: prompt,
+            prompt_time: Duration::from_millis(prompt_ms),
+            generated_tokens: generated,
+            generation_time: Duration::from_millis(generation_ms),
+        })
     );
 }
