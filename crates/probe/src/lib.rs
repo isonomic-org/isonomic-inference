@@ -4,9 +4,9 @@
 //! What this machine has for running models.
 //!
 //! Two halves: a [`ProbeRecord`] that does not change while the program runs
-//! (operating system, processor, memory, accelerators), and a [`Sample`]
-//! taken on demand (memory available, load, power source, free accelerator
-//! memory). Every field the platform does not report is `None` or empty,
+//! (operating system, processor, memory, accelerators, the kind of computer),
+//! and a [`Sample`] taken on demand (memory available, load, power source,
+//! thermal state, free accelerator memory). Every field the platform does not report is `None` or empty,
 //! never a guess.
 //!
 //! [`ProbeSource`] is the seam: [`SystemSource`] reads the machine,
@@ -15,6 +15,7 @@
 //! Spec: docs/spec-local.md, "probe"; what the model server adds and
 //! [`Sampler`]: docs/spec-compute.md.
 
+mod device;
 mod linux;
 mod macos;
 mod record;
@@ -23,9 +24,11 @@ mod runtime;
 mod runtime_tests;
 mod sampler;
 mod system;
+mod thermal;
 
 pub use record::{
-    Accelerator, AcceleratorApi, AcceleratorMemory, Arch, Cpu, Os, PowerSource, ProbeRecord, Sample,
+    Accelerator, AcceleratorApi, AcceleratorMemory, Arch, Cpu, DeviceForm, Os, PowerSource,
+    ProbeRecord, Sample, ThermalState,
 };
 pub use sampler::Sampler;
 pub use system::{MacCommands, SystemSource, COMMAND_LIMIT};

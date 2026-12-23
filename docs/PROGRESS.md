@@ -86,7 +86,7 @@ computers. Spec: [spec-compute.md](spec-compute.md).
 | Step | Task | State |
 | --- | --- | --- |
 | Loopback only | The spec says the model server is reached by other devices only through the engine | done |
-| Probe | The model server's device figures added to the record; the last live sample kept | done; device class and thermal state open |
+| Probe | The model server's device figures added to the record; the last live sample kept | done |
 | Device list | Accelerator memory from the model server itself | done |
 | Placement fit | Reserve on a lending device, budget with what is loaded counted once, fit with need and available | done; first accelerator only |
 | Weight sources | One downloader for the published address and another device; holder side by hash | done |

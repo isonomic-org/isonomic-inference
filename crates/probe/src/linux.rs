@@ -120,8 +120,15 @@ pub(crate) fn parse_nvidia_table(text: &str) -> Vec<(Accelerator, Option<u64>)> 
         .collect()
 }
 
+/// Free memory of an AMD GPU, from its driver's total and used figures.
+pub(crate) fn vram_free(total: Option<&str>, used: Option<&str>) -> Option<u64> {
+    let bytes = |t: Option<&str>| t.and_then(|t| t.trim().parse::<u64>().ok());
+    bytes(total)?.checked_sub(bytes(used)?)
+}
+
 /// The power source from `/sys/class/power_supply`: each supply's `type`
-/// and `online` files. Mains online means external power; otherwise a
+/// and `online` files, for the supplies of the machine itself (not those of
+/// a mouse or a headset, whose `scope` is `Device`). Mains online means external power; otherwise a
 /// battery means battery power; no supply at all says nothing.
 pub(crate) fn power_source(supplies: &[(String, Option<String>)]) -> Option<PowerSource> {
     let online = |o: &Option<String>| o.as_deref().map(str::trim) == Some("1");
@@ -210,6 +217,14 @@ processor\t: 3\nmodel name\t: Test CPU 9000\nphysical id\t: 0\ncore id\t\t: 1\n"
         assert_eq!(nvidia.api, AcceleratorApi::Cuda);
         assert_eq!(drm_accelerator("0x1af4", None), None);
         assert!(rank(&nvidia) < rank(&amd) && rank(&amd) < rank(&intel));
+    }
+
+    #[test]
+    fn free_gpu_memory_is_total_less_used() {
+        assert_eq!(vram_free(Some("100\n"), Some("30\n")), Some(70));
+        assert_eq!(vram_free(Some("100"), None), None);
+        assert_eq!(vram_free(None, Some("30")), None);
+        assert_eq!(vram_free(Some("30"), Some("100")), None);
     }
 
     #[test]

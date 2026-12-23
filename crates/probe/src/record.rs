@@ -102,6 +102,17 @@ pub struct Accelerator {
     pub memory: AcceleratorMemory,
 }
 
+/// What kind of computer the machine is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DeviceForm {
+    /// It runs on its own battery and is carried around.
+    Laptop,
+    Desktop,
+    /// A server chassis.
+    Server,
+}
+
 /// The fixed half of the probe: what does not change while the program
 /// runs.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -113,6 +124,13 @@ pub struct ProbeRecord {
     pub memory_total_bytes: Option<u64>,
     /// Accelerators a model server could offload to, best first.
     pub accelerators: Vec<Accelerator>,
+    /// What kind of computer this is, where the system says.
+    #[serde(default)]
+    pub form: Option<DeviceForm>,
+    /// What the maker calls this model of computer (`MacBookPro18,3`), for
+    /// a name or a picture only: nothing is decided by it.
+    #[serde(default)]
+    pub hardware_model: Option<String>,
 }
 
 impl ProbeRecord {
@@ -145,6 +163,19 @@ pub enum PowerSource {
     External,
 }
 
+/// How hot the machine is, coolest first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ThermalState {
+    Nominal,
+    /// Warm: fans run.
+    Fair,
+    /// Hot: the system slows the processor down.
+    Serious,
+    /// The system is about to protect itself by stopping.
+    Critical,
+}
+
 /// The live half of the probe, read on demand.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Sample {
@@ -153,6 +184,8 @@ pub struct Sample {
     /// The one-minute load average, where the system has one.
     pub load_average: Option<f64>,
     pub power: Option<PowerSource>,
+    #[serde(default)]
+    pub thermal: Option<ThermalState>,
     /// Free memory of each accelerator of the record, in its order; `None`
     /// where the system does not say. Empty when nothing was read.
     pub accelerator_free_bytes: Vec<Option<u64>>,
@@ -206,12 +239,21 @@ mod tests {
                     total_bytes: Some(12 << 30),
                 },
             }],
+            form: Some(DeviceForm::Laptop),
+            hardware_model: Some("Test Book".into()),
         };
         let json = serde_json::to_string(&record).unwrap();
         assert!(json.contains(r#""api":"cuda""#), "{json}");
         assert!(json.contains(r#""kind":"dedicated""#), "{json}");
         let back: ProbeRecord = serde_json::from_str(&json).unwrap();
         assert_eq!(back, record);
+        // A record written before these fields existed is still read.
+        let mut old: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let fields = old.as_object_mut().unwrap();
+        fields.remove("form");
+        fields.remove("hardware_model");
+        let old: ProbeRecord = serde_json::from_value(old).unwrap();
+        assert_eq!((old.form, old.hardware_model), (None, None));
     }
 
     #[test]

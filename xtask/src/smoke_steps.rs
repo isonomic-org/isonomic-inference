@@ -27,6 +27,20 @@ pub(crate) fn machine(out: &mut String) -> (ProbeRecord, LaunchTuning) {
             format!("{:.1} GB", b as f64 / 1e9)
         })
     };
+    let form = record.form.map_or("unknown".into(), |f| format!("{f:?}"));
+    let model = record.hardware_model.as_deref().unwrap_or("unnamed");
+    row(out, "computer", &format!("{form}, {model}"));
+    let live = source.sample();
+    row(
+        out,
+        "live",
+        &format!(
+            "{} available, power {:?}, thermal {:?}",
+            gb(live.memory_available_bytes),
+            live.power,
+            live.thermal
+        ),
+    );
     let cpu = &record.cpu;
     let cores = |n: Option<u32>| n.map_or("?".to_string(), |n| n.to_string());
     row(
