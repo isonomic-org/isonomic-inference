@@ -109,6 +109,32 @@ fn free_memory_follows_the_order_of_the_accelerators() {
 }
 
 #[test]
+fn a_silent_nvidia_tool_leaves_no_figure_on_the_wrong_gpu() {
+    let dir = tempfile::tempdir().unwrap();
+    linux_tree(dir.path());
+    let used = "sys/class/drm/card1/device/mem_info_vram_used";
+    write(dir.path(), used, "1073741824\n");
+    let source = SystemSource::linux_at(dir.path(), Some("/nonexistent/tool".into()));
+    assert!(source.sample().accelerator_free_bytes.is_empty());
+}
+
+#[test]
+fn zones_that_only_notify_are_not_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let zone = "sys/class/thermal/thermal_zone0";
+    write(dir.path(), &format!("{zone}/type"), "x86_pkg_temp\n");
+    write(dir.path(), &format!("{zone}/temp"), "50000\n");
+    write(
+        dir.path(),
+        &format!("{zone}/trip_point_0_type"),
+        "passive\n",
+    );
+    write(dir.path(), &format!("{zone}/trip_point_0_temp"), "40000\n");
+    let source = SystemSource::linux_at(dir.path(), None);
+    assert_eq!(source.sample().thermal, None);
+}
+
+#[test]
 fn the_battery_of_a_mouse_is_not_the_machines() {
     let dir = tempfile::tempdir().unwrap();
     let mouse = "sys/class/power_supply/hidpp_battery_0";

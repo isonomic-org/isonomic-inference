@@ -210,9 +210,13 @@ impl SystemSource {
             sample.power = linux::power_source(&supplies);
         }
         sample.thermal = thermal::from_zones(&self.thermal_zones());
-        let free: Vec<_> = self.linux_gpus().into_iter().map(|(_, f)| f).collect();
-        if free.iter().any(Option::is_some) {
-            sample.accelerator_free_bytes = free;
+        let gpus = self.linux_gpus();
+        // Without the NVIDIA tool's answer this list may lack cards the
+        // record has, and a figure would land on the wrong one.
+        let same_list =
+            self.nvidia_tool.is_none() || gpus.iter().any(|(gpu, _)| gpu.name.is_some());
+        if same_list && gpus.iter().any(|(_, free)| free.is_some()) {
+            sample.accelerator_free_bytes = gpus.into_iter().map(|(_, free)| free).collect();
         }
         sample
     }
@@ -231,6 +235,10 @@ impl SystemSource {
             .filter(|e| e.file_name().to_string_lossy().starts_with("thermal_zone"))
             .filter_map(|e| {
                 let zone = e.path();
+                let kind = std::fs::read_to_string(zone.join("type")).unwrap_or_default();
+                if thermal::only_notifies(&kind) {
+                    return None;
+                }
                 let trips = (0..MAX_TRIPS)
                     .filter_map(|n| {
                         let kind = zone.join(format!("trip_point_{n}_type"));

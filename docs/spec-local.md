@@ -31,8 +31,10 @@ catalogue's descriptive fields must do. What is built is in
   product name, or the device tree's model, and the NVIDIA tool where it is
   installed at a fixed path (never looked up on `PATH`). The thermal state
   is the worst zone's, by the trip points the system itself acts on: past an
-  active one fair, a passive one serious, a hot or critical one critical.
-  Free memory is known for NVIDIA and AMD GPUs. macOS: `sysctl`,
+  active one fair, the highest passive one serious, a hot or critical one
+  critical; zones whose trip points only notify programs are left out.
+  Free memory is known for NVIDIA and AMD GPUs; when the NVIDIA tool is
+  installed and does not answer, no free figure is given. macOS: `sysctl`,
   `vm_stat`, `pmset` and `notifyutil` (the system's thermal pressure
   level); a Mac with an internal battery is a laptop. Apple silicon lists its GPU as Metal with unified
   memory; an Intel Mac lists none, because the server's builds for it

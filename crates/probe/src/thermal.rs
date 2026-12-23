@@ -24,9 +24,16 @@ pub(crate) struct Zone {
     pub(crate) trips: Vec<Trip>,
 }
 
+/// Whether a zone of this `type` has trip points that programs set to be
+/// told about a temperature, on which the system does nothing.
+pub(crate) fn only_notifies(kind: &str) -> bool {
+    kind.trim() == "x86_pkg_temp"
+}
+
 /// The state of the hottest zone, by the trip points the system itself acts
-/// on: past an active one a fan runs (fair), past a passive one the
-/// processor is slowed (serious), past a hot or critical one the system is
+/// on: past an active one a fan runs (fair), past the highest passive one
+/// the processor is slowed (serious; a lower one only starts the control
+/// that keeps it below the higher), past a hot or critical one the system is
 /// about to shut down (critical). A trip point at or below zero is a
 /// placeholder. A zone with no usable trip point says nothing, and when no
 /// zone says anything the state is not known.
@@ -35,13 +42,17 @@ pub(crate) fn from_zones(zones: &[Zone]) -> Option<ThermalState> {
 }
 
 fn zone_state(zone: &Zone) -> Option<ThermalState> {
+    let is_passive = |t: &&Trip| t.kind.trim() == "passive";
+    let slowed_from = zone.trips.iter().filter(is_passive);
+    let slowed_from = slowed_from.map(|t| t.millidegrees).max();
     zone.trips
         .iter()
         .filter(|t| t.millidegrees > 0)
         .filter_map(|trip| {
             let past = match trip.kind.trim() {
                 "active" => ThermalState::Fair,
-                "passive" => ThermalState::Serious,
+                "passive" if Some(trip.millidegrees) == slowed_from => ThermalState::Serious,
+                "passive" => ThermalState::Fair,
                 "hot" | "critical" => ThermalState::Critical,
                 _ => return None,
             };
@@ -105,6 +116,15 @@ mod tests {
             let zones = [zone(20, &trips), zone(degrees, &trips)];
             assert_eq!(from_zones(&zones), Some(state), "{degrees}");
         }
+    }
+
+    #[test]
+    fn a_lower_passive_trip_point_is_not_yet_slowing_down() {
+        let trips = [("passive", 60), ("passive", 85)];
+        assert_eq!(from_zones(&[zone(65, &trips)]), Some(ThermalState::Fair));
+        assert_eq!(from_zones(&[zone(86, &trips)]), Some(ThermalState::Serious));
+        assert!(only_notifies("x86_pkg_temp\n"));
+        assert!(!only_notifies("acpitz\n"));
     }
 
     #[test]
