@@ -103,7 +103,7 @@ Spec: [spec-speech.md](spec-speech.md).
 | Step | Task | State |
 | --- | --- | --- |
 | 1 | Runner: text from recorded sound | done; not yet run with a real model |
-| 2 | Speech or silence, and cutting into segments | open |
+| 2 | Speech or silence, and cutting into segments | done; not yet run with a real model |
 | 3 | The runner as a supervised worker | open |
 | 4 | Catalogue entries for the speech models | open: the files are to be fetched and hashed |
 

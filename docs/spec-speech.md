@@ -32,6 +32,39 @@ let text = speech.transcribe(&pcm, "en")?;
   the end of the sound. The text so far is returned, never dropped.
 - `transcribe_until` stops when its `Cancel` is used from another thread.
 
+## Segments
+
+```rust
+let speech = Speech::load(&SpeechModels::new(text).with_detection(detection))?;
+let mut listener = speech.listen(SegmentRules::dictation())?;
+for segment in listener.feed(&pcm)? { /* transcribe segment.pcm */ }
+for segment in listener.finish() { /* the key was let go */ }
+```
+
+A second, small model gives one probability of speech per frame of 32 ms.
+`Listener` feeds it and cuts by these rules, so that most of a long
+dictation is already text when it ends.
+
+| Rule | Value |
+| --- | --- |
+| Speech starts | 0.5 or more for 3 frames; the segment begins 200 ms before them |
+| Speech ends, dictation | under 0.35 for 800 ms, or the sound is over |
+| Speech ends, meeting | under 0.35 for 600 ms |
+| Silence kept at the end | 200 ms |
+| Longest segment | 15 s, cut in the quietest frame of its last 3 s |
+| Shortest kept | 250 ms of speech, lead and tail not counted |
+
+- Segments never overlap. A segment that goes on from a cut begins where
+  the cut was; it is kept however short its speech is, since it may be the
+  end of a word, and dropped if it holds none.
+- How the sound is divided into calls does not change the segments.
+- The rules are pure (`Segmenter`): no model and no clock.
+- `Waiting` holds the segments of one source that are not transcribed yet,
+  at most 60 s of sound. Past that the oldest are dropped and returned as
+  `Lost`, for the caller to report.
+- If the detection model fails, `feed` returns the error and `finish` still
+  returns what was being said.
+
 ## Errors
 
 `SpeechError::code` is stable:

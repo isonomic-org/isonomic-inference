@@ -7,6 +7,26 @@ The spec is [spec.md](spec.md). Entries of 9 December 2026 are in
 [status-archive-2.md](status-archive-2.md), and earlier ones in
 [status-archive.md](status-archive.md).
 
+## 2026-12-23 · Speech to text: speech or silence, and segments
+
+Spec: [spec-speech.md](spec-speech.md), "Segments".
+
+- `Speech::listen` returns a `Listener`: sound in, segments out, by the
+  rules for dictation or for a meeting. `Segmenter` holds the rules and is
+  pure; `Waiting` holds up to 60 s of segments and reports what it drops.
+- The detection model runs on the processor and is loaded beside the text
+  model (`SpeechModels::with_detection`).
+- Tests: `crates/speech/src/segment_tests.rs` (tables of made-up
+  probabilities; five minutes without a pause, cut with no gap and no
+  overlap), `listener.rs` (pieces of any size give the same segments; a
+  detector that fails loses nothing) and `waiting.rs`.
+
+Deviations and deferrals, stated plainly:
+
+- Not yet run with a real detection model.
+- Decided here: 200 ms of the closing silence stay in a segment, and the
+  shortest-segment rule counts speech only, not the lead and the tail.
+
 ## 2026-12-23 · Speech to text: the runner
 
 Spec: [spec-speech.md](spec-speech.md).
