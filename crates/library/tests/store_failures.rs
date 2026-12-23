@@ -110,17 +110,34 @@ async fn without_locks_across_processes_nothing_goes_for_room() {
     f.store.remove(&f.id("a")).await.unwrap();
     assert!(f.blobs().is_empty());
 
-    // Nor is another process known to have given up a fetch.
+    // Nor is another process known to have given up a fetch, unless it
+    // said so when it failed.
     let f = Fixture::new(&[("ab", &[A, B]), ("c", &[C])]);
+    std::fs::create_dir(f.store.dir()).unwrap();
+    without_lock(&f, &format!("{}.fetch", f.id("ab")));
     let half = Memory::new(&[A]);
     let opts = options(1 << 40);
+    let in_use = limit(250);
+    let held = Held::new(&half);
+    let sources: [&dyn WeightSource; 1] = [&held];
+    {
+        let fetch = f
+            .store
+            .ensure(f.entry("ab"), &sources, &opts, &in_use, |_| {});
+        tokio::select! {
+            _ = fetch => panic!("the source is held"),
+            _ = held.reached.notified() => {}
+        }
+        // Dropped here, without a word.
+    }
+    let refused = f.ensure("c", &limit(150)).await.unwrap_err();
+    assert!(matches!(refused, StoreError::NoRoom(_)), "{refused}");
     f.store
-        .ensure(f.entry("ab"), &[&half], &opts, &limit(250), |_| {})
+        .ensure(f.entry("ab"), &[&half], &opts, &in_use, |_| {})
         .await
         .unwrap_err();
-    without_lock(&f, &format!("{}.fetch", f.id("ab")));
-    f.ensure("c", &limit(150)).await.unwrap_err();
-    assert_eq!(f.blobs(), [blob_name(&sha(A))]);
+    f.ensure("c", &limit(150)).await.unwrap();
+    assert_eq!(f.blobs(), [blob_name(&sha(C))]);
 }
 
 /// Every write of the index fails as on a full disk.

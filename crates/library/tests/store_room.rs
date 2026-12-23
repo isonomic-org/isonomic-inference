@@ -167,11 +167,24 @@ async fn the_parts_another_process_has_fetched_so_far_stay() {
     let f = Fixture::new(&[("ab", &[A, B]), ("c", &[C])]);
     // It has the first part, and is still at the second.
     let half = Memory::new(&[A]);
+    let held = Held::new(&half);
     let opts = options(1 << 40);
-    f.store
-        .ensure(f.entry("ab"), &[&half], &opts, &limit(250), |_| {})
-        .await
-        .unwrap_err();
+    let in_use = limit(250);
+    let sources: [&dyn WeightSource; 1] = [&held];
+    {
+        let fetch = f
+            .store
+            .ensure(f.entry("ab"), &sources, &opts, &in_use, |_| {});
+        let first = async {
+            held.reached.notified().await;
+            held.go.notify_one();
+            held.reached.notified().await;
+        };
+        tokio::select! {
+            _ = fetch => panic!("the second part is held"),
+            () = first => {}
+        }
+    }
     let other = hold(&f, &format!("{}.fetch", f.id("ab")));
     let refused = f.ensure("c", &limit(250)).await.unwrap_err();
     assert!(matches!(refused, StoreError::NoRoom(_)), "{refused}");

@@ -193,7 +193,13 @@ impl ModelStore {
                 }
             }
         };
-        let files = ensure_model_files_from(sources, &specs, &self.dir, options, progress).await?;
+        let fetched = ensure_model_files_from(sources, &specs, &self.dir, options, progress).await;
+        if fetched.is_err() {
+            // Others see that it ended by its lock; without locks across
+            // processes, only by the note.
+            self.forget_fetch(&model.id).await;
+        }
+        let files = fetched?;
         for (part, path) in model.files.iter_mut().zip(&files) {
             // A catalogue entry may not know its size.
             part.size_bytes = tokio::fs::metadata(path).await?.len();
@@ -214,6 +220,14 @@ impl ModelStore {
             other => other?,
         }
         Ok(paths)
+    }
+
+    /// Drop the note of a fetch that failed, if that can be written.
+    async fn forget_fetch(&self, id: &WeightsId) {
+        if let Ok(mut open) = OpenIndex::open(&self.dir).await {
+            open.index.fetching.retain(|note| note.id != *id);
+            let _ = open.save().await;
+        }
     }
 
     /// Mark a model as used now, as each load of it should.
