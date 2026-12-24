@@ -162,9 +162,9 @@ Nothing here can be finished inside this repository alone.
 
 ## How to resume
 
-1. Read `CLAUDE.md`, then `docs/spec.md`, then the newest entry in
+1. Read `CONTRIBUTING.md`, then `docs/spec.md`, then the newest entry in
    `docs/status.md`.
-2. Run the three commands under "Before pushing" in `CLAUDE.md`. They must
+2. Run the three commands in `CONTRIBUTING.md`. They must
    pass before any change.
-3. Handle any open issue labelled `master`, then the first item under
+3. Take the first item under
    "What remains" that has its decision.

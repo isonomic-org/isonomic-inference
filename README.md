@@ -105,5 +105,4 @@ address in place of a branch name, and run the check on it.
 
 ## Working here
 
-The rules for working in this repository are in [CLAUDE.md](CLAUDE.md).
-Read them first; they are binding.
+See [CONTRIBUTING.md](CONTRIBUTING.md).
