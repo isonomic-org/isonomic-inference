@@ -251,7 +251,7 @@ Fixes #84 (F1), #86 (F3), #85 (F2), #61, #62, #63, #64, #66, #67 and #83.
 
 ## 2026-12-08 · Docs wording
 
-- The docs, `CLAUDE.md` and the README describe the product and the
+- The docs and the README describe the product and the
   contribution rules only; the protocol crate's two scopes are named the
   client direction and the server direction throughout. No behavior, API
   or test changed.

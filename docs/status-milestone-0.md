@@ -242,7 +242,7 @@ Decisions:
 ## Workspace scaffold, docs and CI (#1)
 
 - A Cargo workspace with shared dependency versions, `cargo xtask` wired as
-  an alias, and the docs this repo is worked from: `README.md`, `CLAUDE.md`,
+  an alias, and the docs this repo is worked from: `README.md`,
   `docs/spec.md`, this file and `docs/PROGRESS.md`.
 - CI on every pull request and on `main`: format, clippy with warnings
   denied, and the tests, on Linux and on macOS; a scan that fails if an
