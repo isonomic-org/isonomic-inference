@@ -31,7 +31,8 @@ impl fmt::Display for ModelRef {
 }
 
 /// What a model can be asked to do. One running model server serves exactly
-/// one of these (see docs/spec.md, "One server, one job").
+/// one of chat, embeddings and rerank (see docs/spec.md, "One server, one
+/// job"); the speech worker serves the speech ones.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Capability {
