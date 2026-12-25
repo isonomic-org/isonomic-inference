@@ -58,7 +58,7 @@ catalogue's descriptive fields must do. What is built is in
   layer keeps: a cache per token (full attention, or a sliding window where
   the file says which layers use one), a state per slot (recurrent layers),
   or nothing (encoders, which embedding and reranking models are).
-- `estimate(shape, LoadShape { context, slots, offload })`: weights, cache
+- `estimate(shape, LoadShape { context, slots, micro_batch, offload })`: weights, cache
   (16-bit elements over the launch's context; a window at most its width
   per slot plus one batch), and scratch for one batch, with the part held
   by the accelerator when layers are offloaded. The token table stays in
@@ -83,6 +83,17 @@ can use one (Metal; CUDA; a Vulkan GPU with its own memory), none where
 there is none; generation on the performance cores where the processor has
 two kinds. `LaunchTuning::from_plan` takes the layer count from a plan. The
 engine chooses whether to use them; unset tuning still sends nothing.
+
+- Conversations a chat launch sets aside to come back to may take a
+  sixteenth of the machine's memory, at most 8,192 MiB, which is what the
+  server allows itself on any machine. The estimate does not count them.
+- An embedding or reranking launch reads each input in one step, so it is
+  always sent both batch sizes: the context one slot has, unless set. An
+  input up to the context is then accepted. `LlamaConfig::micro_batch` is
+  the figure, and `plan_with_batch` prices a load with it.
+- Memory locking stays unset: locked memory cannot be given back when the
+  person opens something else, and most systems limit it far below a
+  model's size.
 
 ## Reranking
 

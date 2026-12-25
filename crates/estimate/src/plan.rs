@@ -6,7 +6,7 @@
 
 use isonomic_probe::{AcceleratorApi, AcceleratorMemory, ProbeRecord, Sample};
 
-use crate::estimate::{estimate, Estimate, LoadShape, Offload};
+use crate::estimate::{estimate, Estimate, LoadShape, Offload, MICRO_BATCH};
 use crate::shape::ModelShape;
 
 /// System memory left to everything else.
@@ -109,12 +109,25 @@ pub struct Plan {
 /// count whose accelerator part fits, the rest on the processor. With
 /// unified memory the whole load must also fit system memory.
 pub fn plan(model: &ModelShape, context: u32, slots: u32, budget: Budget) -> Plan {
+    plan_with_batch(model, context, slots, MICRO_BATCH, budget)
+}
+
+/// [`plan`] for a launch that reads `micro_batch` tokens in one step, as an
+/// embedding or reranking launch does with a whole input.
+pub fn plan_with_batch(
+    model: &ModelShape,
+    context: u32,
+    slots: u32,
+    micro_batch: u32,
+    budget: Budget,
+) -> Plan {
     let at = |offload| {
         estimate(
             model,
             LoadShape {
                 context,
                 slots,
+                micro_batch,
                 offload,
             },
         )

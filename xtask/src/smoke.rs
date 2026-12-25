@@ -230,6 +230,10 @@ async fn chat_phase(
     let provider = LocalLlama::new(Arc::clone(&supervisor), "smoke");
     let mut result = chat(options, &supervisor, &provider, out).await;
     if result.is_ok() {
+        let _ = writeln!(out, "\nsecond turn");
+        result = crate::smoke_steps::second_turn(&supervisor, &provider, out).await;
+    }
+    if result.is_ok() {
         let _ = writeln!(out, "\ntool call");
         result = crate::smoke_steps::tool_call(&provider, out).await;
     }

@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The smoke test's other steps: what the probe sees, the memory estimate
-//! for the chat model, one tool call round trip, and one rerank.
+//! for the chat model, a second turn that must reuse the first, one tool
+//! call round trip, and one rerank.
 
 use std::path::Path;
 use std::time::Instant;
@@ -102,6 +103,68 @@ pub(crate) fn estimate(out: &mut String, record: &ProbeRecord, model: &Path, con
         None => "fit unknown",
     };
     row(out, "plan", &format!("{layers}; {fits}"));
+}
+
+/// Two turns of one conversation: the second must reuse what the server
+/// already read of the first, not read it all again.
+pub(crate) async fn second_turn(
+    supervisor: &LlamaSupervisor,
+    provider: &LocalLlama,
+    out: &mut String,
+) -> Result<(), String> {
+    let notes = "The lighthouse keeper wrote down the wind, the tide and the ships. ".repeat(30);
+    let mut messages = vec![ChatMessage::text(
+        "user",
+        format!("{notes}\nWho wrote things down? Answer in one short sentence."),
+    )];
+    let mut last = None;
+    for follow_up in [Some("What did they write down?"), None] {
+        let request = ChatRequest {
+            messages: messages.clone(),
+            temperature: Some(0.0),
+            max_tokens: Some(48),
+            reasoning: Some(ReasoningChoice::Off),
+            ..ChatRequest::default()
+        };
+        let mut stream = provider.chat(request).await.map_err(|e| e.to_string())?;
+        let mut text = String::new();
+        while let Some(item) = stream.next().await {
+            text.push_str(&item.map_err(|e| e.to_string())?.delta);
+        }
+        last = supervisor.metrics().last_reply;
+        if let Some(question) = follow_up {
+            messages.push(ChatMessage::text("assistant", text));
+            messages.push(ChatMessage::text("user", question));
+        }
+    }
+    let Some(reply) = last else {
+        return Err("the server reported no timings".to_string());
+    };
+    row(
+        out,
+        "prompt",
+        &format!(
+            "{} tokens reused, {} read",
+            reply.cached_tokens, reply.prompt_tokens
+        ),
+    );
+    let rate = |r: Option<f64>| r.map_or("n/a".to_string(), |r| format!("{r:.1}"));
+    row(
+        out,
+        "tokens per second",
+        &format!(
+            "{} reading, {} writing",
+            rate(reply.prompt_rate()),
+            rate(reply.generation_rate())
+        ),
+    );
+    // The first turn's prompt is hundreds of tokens; the second adds its
+    // answer and one question.
+    if reply.reused_share().unwrap_or(0.0) < 0.5 {
+        return Err("the second turn read most of the first one again".to_string());
+    }
+    row(out, "result", "ok");
+    Ok(())
 }
 
 fn weather_tool() -> ChatTool {

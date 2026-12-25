@@ -174,6 +174,7 @@ fn an_estimate_adds_weights_cache_and_scratch() {
     let load = |offload| LoadShape {
         context: 1000,
         slots: 2,
+        micro_batch: MICRO_BATCH,
         offload,
     };
     let cpu = estimate(&s, load(Offload::None));
@@ -224,6 +225,7 @@ fn hybrid_and_windowed_layers_keep_less() {
         LoadShape {
             context: 100,
             slots: 2,
+            micro_batch: MICRO_BATCH,
             offload: Offload::None,
         },
     );
@@ -257,6 +259,7 @@ fn hybrid_and_windowed_layers_keep_less() {
         LoadShape {
             context: 4096,
             slots: 1,
+            micro_batch: MICRO_BATCH,
             offload: Offload::None,
         },
     );
@@ -273,6 +276,34 @@ fn hybrid_and_windowed_layers_keep_less() {
         shape(&g).layer_cache,
         vec![LayerCache::Full { per_token: 128 }]
     );
+}
+
+#[test]
+fn reading_a_whole_input_in_one_step_takes_more_scratch() {
+    let s = shape(&small());
+    let load = |micro_batch| LoadShape {
+        context: 4096,
+        slots: 1,
+        micro_batch,
+        offload: Offload::None,
+    };
+    let per_token = 4 * (4 * 64 + 2 * 128);
+    let usual = estimate(&s, load(MICRO_BATCH));
+    let whole = estimate(&s, load(4096));
+    assert_eq!(
+        whole.compute_bytes - usual.compute_bytes,
+        (4096 - 512) * per_token
+    );
+    // A step is never longer than the context.
+    assert_eq!(estimate(&s, load(100_000)), whole);
+    let budget = Budget {
+        accelerator_bytes: None,
+        system_bytes: Some(usual.total_bytes()),
+        unified: false,
+    };
+    assert_eq!(plan(&s, 4096, 1, budget).fits, Some(true));
+    let fitted = plan_with_batch(&s, 4096, 1, 4096, budget);
+    assert_eq!((fitted.estimate, fitted.fits), (whole, Some(false)));
 }
 
 #[test]
@@ -375,6 +406,7 @@ fn a_plan_puts_as_many_layers_on_the_accelerator_as_fit() {
         LoadShape {
             context: 1000,
             slots: 1,
+            micro_batch: MICRO_BATCH,
             offload: Offload::All,
         },
     );

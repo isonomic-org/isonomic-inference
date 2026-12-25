@@ -9,7 +9,7 @@ use crate::shape::{LayerCache, ModelShape};
 
 /// Tokens the server works through in one step of prompt reading. Its
 /// default.
-pub const MICRO_BATCH: u64 = 512;
+pub const MICRO_BATCH: u32 = 512;
 
 /// Scratch the server keeps besides the per-batch buffers.
 pub const FIXED_OVERHEAD_BYTES: u64 = 32 << 20;
@@ -33,6 +33,9 @@ pub struct LoadShape {
     pub context: u32,
     /// Request slots (`-np`).
     pub slots: u32,
+    /// Tokens read in one step (`-ub`); [`MICRO_BATCH`] unless the launch
+    /// says otherwise, as embedding and reranking launches do.
+    pub micro_batch: u32,
     pub offload: Offload,
 }
 
@@ -83,12 +86,13 @@ pub fn estimate(model: &ModelShape, load: LoadShape) -> Estimate {
     let first_offloaded = layers - on_accelerator;
     let context = u64::from(load.context.max(1));
     let slots = u64::from(load.slots.max(1));
+    let batch = u64::from(load.micro_batch.max(1)).min(context);
 
     let mut cache = 0u64;
     let mut accelerator = 0u64;
     for (i, (&weights, cache_kind)) in model.layer_bytes.iter().zip(&model.layer_cache).enumerate()
     {
-        let layer_cache = layer_cache_bytes(*cache_kind, context, slots);
+        let layer_cache = layer_cache_bytes(*cache_kind, context, slots, batch);
         cache = cache.saturating_add(layer_cache);
         if i >= first_offloaded {
             accelerator = accelerator
@@ -102,7 +106,7 @@ pub fn estimate(model: &ModelShape, load: LoadShape) -> Estimate {
         .embedding_length
         .saturating_mul(4)
         .saturating_add(model.feed_forward_length.saturating_mul(2));
-    let compute = MICRO_BATCH
+    let compute = batch
         .saturating_mul(4)
         .saturating_mul(activations)
         .saturating_add(model.vocabulary.saturating_mul(4))
@@ -121,7 +125,7 @@ pub fn estimate(model: &ModelShape, load: LoadShape) -> Estimate {
     }
 }
 
-fn layer_cache_bytes(kind: LayerCache, context: u64, slots: u64) -> u64 {
+fn layer_cache_bytes(kind: LayerCache, context: u64, slots: u64, batch: u64) -> u64 {
     match kind {
         LayerCache::Full { per_token } => per_token
             .saturating_mul(context)
@@ -129,7 +133,7 @@ fn layer_cache_bytes(kind: LayerCache, context: u64, slots: u64) -> u64 {
         LayerCache::Window { per_token, window } => {
             let cells = window
                 .saturating_mul(slots)
-                .saturating_add(MICRO_BATCH)
+                .saturating_add(batch)
                 .min(context);
             per_token
                 .saturating_mul(cells)

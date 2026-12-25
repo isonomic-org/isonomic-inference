@@ -8,12 +8,13 @@
 //! This crate has no process, network or file-system code. It holds the types
 //! every other crate in the workspace agrees on: model references and
 //! metadata, the chat and embedding wire types, the memory gate trait and its
-//! denial type, and injectable clocks.
+//! denial type, what a reply cost the server, and injectable clocks.
 
 pub mod chat;
 pub mod clock;
 pub mod gate;
 pub mod model;
+pub mod timings;
 pub mod tools;
 pub mod weights;
 
@@ -24,5 +25,6 @@ pub use chat::{
 pub use clock::{timeout, Clock, ManualClock, Sleep, SystemClock};
 pub use gate::{FixedGate, RamDenial, RamGate, Reservation, ReservingGate};
 pub use model::{Capability, EmbedKind, EmbedPrefixes, License, ModelMetadata, ModelRef};
+pub use timings::ReplyTimings;
 pub use tools::{ChatTool, ChatToolCall, ToolCallAssembler, ToolCallDelta};
 pub use weights::{NotAWeightsId, WeightsId};

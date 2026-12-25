@@ -16,6 +16,7 @@ pub mod wait;
 
 pub use fake_server::{
     fake_embedding, fake_rerank_score, FakeModelServer, Recorded, FAKE_EMBED_INPUT_LIMIT,
+    FAKE_TIMINGS,
 };
 #[cfg(unix)]
 pub use launches::Launches;

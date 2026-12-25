@@ -8,6 +8,51 @@ The spec is [spec.md](spec.md). Entries of 13 and 14 December 2026 are in
 [status-archive-2.md](status-archive-2.md), and earlier ones in
 [status-archive.md](status-archive.md).
 
+## 2026-12-23 · Launch tuning: whole inputs for embeddings, a bounded cache
+
+Spec: [spec-local.md](spec-local.md), "Tuning from the probe".
+
+- Fixed: an embedding or reranking launch refused every input over 512
+  tokens, whatever its context. It is now sent `-b` and `-ub` for the
+  context of one slot. On the tested server build `-ub` alone still stopped
+  at 2,048 tokens, so both are sent.
+- `LaunchTuning::micro_batch` and `prompt_cache_mib`; `from_probe` fills the
+  second. `-ub` and `--cache-ram` are reserved: `extra_args` can no longer
+  set them.
+- `LoadShape::micro_batch`, `plan_with_batch`: the larger step is priced.
+- Tests: `crates/llama/tests/launch_tuning.rs`,
+  `crates/estimate/src/tests.rs`.
+
+Deviations and deferrals, stated plainly:
+
+- The memory gate and `plan` do not count set-aside conversations.
+- An embedding launch with a large context now takes more scratch memory.
+  The engine should ask for the context its inputs need.
+- For large steps the estimate is somewhat low: with a small generated
+  model and a step of 4,096 tokens the server reserved 76 MiB of scratch
+  where the formula gives 64. It has not been measured on a real embedding
+  model.
+
+## 2026-12-23 · What a reply cost, and reuse of the prompt between turns
+
+Spec: [spec.md](spec.md), "provider".
+
+- `ReplyTimings` (inference-core): prompt tokens reused and read, tokens
+  written, and the time each took, as the server reports them with a
+  reply's last chunk. `WorkerMetrics::last_reply` has the last one.
+- `cargo xtask smoke` has a second-turn step: it fails when a follow-up
+  question makes the server read most of the conversation again.
+- Tests: `crates/provider/src/timings.rs`,
+  `crates/provider/tests/first_chunk.rs`.
+
+Deviations and deferrals, stated plainly:
+
+- `ChatChunk` is unchanged: the figures are in the worker's metrics, not in
+  the stream. With overlapping requests they are the last finished one's.
+- Reuse was measured on the tested server build with a small generated
+  model that has plain attention (507 tokens reused, 44 read). It has not
+  been measured on every catalogue model; the smoke step is how to do it.
+
 ## 2026-12-23 · Importing a model file the person already has
 
 Spec: [spec-store.md](spec-store.md), "Importing a file the person has".

@@ -7,7 +7,7 @@
 //! their id (`ToolIndexer`), a last line without an ending still counts,
 //! and an error in the stream ends it with `GatewayError::Protocol`.
 
-use isonomic_inference_core::{ChatChunk, ToolCallDelta};
+use isonomic_inference_core::{ChatChunk, ReplyTimings, ToolCallDelta};
 use isonomic_model_protocol::sse::{SseFrame, SseParser};
 use isonomic_model_protocol::wire::chat::types::Event;
 use isonomic_model_protocol::wire::chat::ChatDecoder;
@@ -15,6 +15,7 @@ use isonomic_model_protocol::{Chat, Decoder, Delta, Limits, ProtocolError, WireC
 use serde_json::Value;
 
 use crate::provider::GatewayError;
+use crate::timings::read_timings;
 
 /// One stream's decoder: bytes in, chunks out.
 pub(crate) struct ChatStreamDecoder {
@@ -22,6 +23,7 @@ pub(crate) struct ChatStreamDecoder {
     decoder: ChatDecoder,
     limits: Limits,
     indexer: ToolIndexer,
+    timings: Option<ReplyTimings>,
 }
 
 impl ChatStreamDecoder {
@@ -31,6 +33,7 @@ impl ChatStreamDecoder {
             decoder: Chat::decoder(limits),
             limits,
             indexer: ToolIndexer::default(),
+            timings: None,
         }
     }
 
@@ -88,6 +91,12 @@ impl ChatStreamDecoder {
         out
     }
 
+    /// What the server says the reply cost, once: it comes with the last
+    /// chunk of the reply.
+    pub(crate) fn take_timings(&mut self) -> Option<ReplyTimings> {
+        self.timings.take()
+    }
+
     /// Whether the end marker (or an error in the stream) has arrived.
     pub(crate) fn is_done(&self) -> bool {
         self.decoder.is_done()
@@ -108,6 +117,7 @@ impl ChatStreamDecoder {
         match &event {
             Event::Chunk(chunk) => {
                 is_chunk = true;
+                self.timings = read_timings(&frame.data).or(self.timings);
                 if let Some(first) = chunk.choices.iter().find(|c| c.index == 0) {
                     finish_reason = first.finish_reason.clone();
                     // Learn every id a fragment with an index carries, so a

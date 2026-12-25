@@ -42,6 +42,10 @@ pub const RESERVED_ARGS: &[&str] = &[
     "--threads",
     "-b",
     "--batch-size",
+    "-ub",
+    "--ubatch-size",
+    "-cram",
+    "--cache-ram",
     "-lm",
     "--load-mode",
     // Memory locking and mapping as older builds spell them.

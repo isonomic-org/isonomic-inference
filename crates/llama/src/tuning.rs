@@ -36,6 +36,14 @@ impl GpuLayers {
     }
 }
 
+/// Set-aside conversations may take one part in this many of the machine's
+/// memory.
+pub const PROMPT_CACHE_SHARE: u64 = 16;
+
+/// The most memory for set-aside conversations, in MiB: the server's own
+/// default.
+pub const MOST_PROMPT_CACHE_MIB: u32 = 8192;
+
 /// Launch tuning set per hardware profile. The flags it sends are reserved:
 /// `extra_args` cannot set them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -45,10 +53,19 @@ pub struct LaunchTuning {
     /// CPU threads for generation (`-t`). Prompt processing uses the same
     /// number unless the server is told otherwise.
     pub threads: Option<NonZeroU32>,
-    /// Logical batch size in tokens (`-b`). An embedding instance processes
-    /// a whole input at once, so the server lowers it there to the physical
-    /// batch size (512 unless `-ub` says otherwise).
+    /// Logical batch size in tokens (`-b`).
     pub batch_size: Option<NonZeroU32>,
+    /// Physical batch size in tokens (`-ub`): how much of a prompt is read
+    /// in one step. An embedding or reranking launch reads a whole input in
+    /// one step and refuses a longer one, so while this is unset such a
+    /// launch sends its context per slot for both batch sizes
+    /// ([`LlamaConfig::micro_batch`](crate::LlamaConfig::micro_batch)).
+    pub micro_batch: Option<NonZeroU32>,
+    /// System memory, in MiB, a chat launch may fill with conversations it
+    /// has set aside to come back to (`--cache-ram`); 0 keeps none. Unset,
+    /// the server allows itself 8,192 whatever the machine has. The memory
+    /// estimate does not count it: it fills as conversations change.
+    pub prompt_cache_mib: Option<u32>,
     /// Keep the model in memory instead of letting the system swap or
     /// compress it. `Some(true)` maps and locks the model
     /// (`--load-mode mmap+mlock`); `Some(false)` asks for the server's
@@ -62,7 +79,12 @@ impl LaunchTuning {
     /// (Metal; CUDA; a GPU with its own memory through Vulkan), none where
     /// there is none, so the server does not probe for one. On a processor
     /// with performance and efficiency cores, generation runs on the
-    /// performance cores only. Batch size and memory locking stay unset.
+    /// performance cores only. Set-aside conversations may take a sixteenth
+    /// of the machine's memory ([`PROMPT_CACHE_SHARE`]), at most what the
+    /// server would allow itself. Batch sizes stay unset. So does memory
+    /// locking: locked memory cannot be given back when the person opens
+    /// something else, and most systems limit it far below a model's size,
+    /// where the server only warns.
     pub fn from_probe(record: &ProbeRecord) -> Self {
         let offloads = record.accelerator().is_some_and(|a| {
             matches!(
@@ -80,6 +102,11 @@ impl LaunchTuning {
             }),
             threads: record.cpu.performance_cores.and_then(NonZeroU32::new),
             batch_size: None,
+            micro_batch: None,
+            prompt_cache_mib: record.memory_total_bytes.map(|total| {
+                let share = (total / PROMPT_CACHE_SHARE) >> 20;
+                share.min(MOST_PROMPT_CACHE_MIB.into()) as u32
+            }),
             memory_lock: None,
         }
     }
@@ -112,6 +139,14 @@ impl LaunchTuning {
         if let Some(batch) = self.batch_size {
             args.push("-b".into());
             args.push(batch.to_string().into());
+        }
+        if let Some(batch) = self.micro_batch {
+            args.push("-ub".into());
+            args.push(batch.to_string().into());
+        }
+        if let Some(mib) = self.prompt_cache_mib {
+            args.push("--cache-ram".into());
+            args.push(mib.to_string().into());
         }
         if let Some(lock) = self.memory_lock {
             args.push("--load-mode".into());
@@ -163,6 +198,7 @@ mod tests {
             assert_eq!(tuning.gpu_layers, Some(layers), "{accelerator:?}");
             assert_eq!(tuning.threads, None);
             assert_eq!(tuning.batch_size, None);
+            assert_eq!(tuning.micro_batch, None);
             assert_eq!(tuning.memory_lock, None);
         }
     }
@@ -175,7 +211,24 @@ mod tests {
         assert_eq!(tuning.threads, NonZeroU32::new(8));
         let mut args = Vec::new();
         tuning.push_args(&mut args);
-        assert_eq!(args, ["-ngl", "all", "-t", "8"].map(OsString::from));
+        assert_eq!(
+            args,
+            ["-ngl", "all", "-t", "8", "--cache-ram", "1024"].map(OsString::from)
+        );
+    }
+
+    #[test]
+    fn set_aside_conversations_get_a_share_of_the_memory() {
+        for (total, mib) in [
+            (Some(8 << 30), Some(512)),
+            (Some(64 << 30), Some(4096)),
+            (Some(512 << 30), Some(MOST_PROMPT_CACHE_MIB)),
+            (None, None),
+        ] {
+            let mut r = record(None);
+            r.memory_total_bytes = total;
+            assert_eq!(LaunchTuning::from_probe(&r).prompt_cache_mib, mib);
+        }
     }
 
     #[test]
