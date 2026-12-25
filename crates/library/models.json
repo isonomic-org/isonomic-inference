@@ -45,7 +45,7 @@
       "capabilities": ["embeddings"],
       "tags": [],
       "license": {"name": "Apache-2.0", "commercial_use": true, "url": "https://huggingface.co/nomic-ai/nomic-embed-text-v2-moe-GGUF"},
-      "draft": true
+      "draft": false
     },
     {
       "id": "qwen3-embedding-0.6b-q8",
@@ -83,7 +83,7 @@
       "capabilities": ["embeddings"],
       "tags": [],
       "license": {"name": "Apache-2.0", "commercial_use": true, "url": "https://huggingface.co/Qwen/Qwen3-Embedding-4B-GGUF"},
-      "draft": true
+      "draft": false
     },
     {
       "id": "embeddinggemma-2-q8",
@@ -101,7 +101,7 @@
       "capabilities": ["embeddings"],
       "tags": [],
       "license": {"name": "Apache-2.0", "commercial_use": true, "url": "https://huggingface.co/google/embeddinggemma-2"},
-      "draft": true
+      "draft": false
     },
     {
       "id": "bge-m3-q8",
@@ -119,7 +119,7 @@
       "capabilities": ["embeddings"],
       "tags": [],
       "license": {"name": "MIT", "commercial_use": true, "url": "https://huggingface.co/BAAI/bge-m3"},
-      "draft": true
+      "draft": false
     },
     {
       "id": "qwen3-reranker-0.6b-q8",
