@@ -7,6 +7,39 @@ The spec is [spec.md](spec.md). Entries of 9 December 2026 are in
 [status-archive-2.md](status-archive-2.md), and earlier ones in
 [status-archive.md](status-archive.md).
 
+## 2026-12-25 · Speech to text: the models
+
+Spec: [spec-speech.md](spec-speech.md), "Models".
+
+- Catalogue entries for Cohere Transcribe 2.0 Nano (Q8_0 and Q4_K_M) and
+  Silero VAD v6.2, in `crates/library/models/speech.json`. Each address is
+  pinned to a commit; each SHA-256 was computed from the downloaded file
+  and matches the hash the host records. Licences checked on the model
+  cards: Apache-2.0 for Nano, inherited from its base model; MIT for Silero.
+- New capabilities `transcription` and `speech_detection`.
+- New example `dictate`: a WAV file through the worker, 20 ms at a time
+  at the speed it was spoken.
+- Run on Linux (4 cores, Xeon at 2.1 GHz, release build) with an 11 s
+  recording of a speech in English: the text is right word for word,
+  with Q8 and with Q4, whole and in segments, directly and through the
+  worker.
+
+| | Q8_0 | Q4_K_M |
+| --- | --- | --- |
+| Load | 31 ms | 28 ms |
+| 11 s of sound at once | 755 ms | 561 ms |
+| Most memory in use | 610 MB | 428 MB |
+
+  Through the worker with Q8, the worker is ready in about 100 ms and the
+  last text arrives about 480 ms after the sound ends.
+
+Deviations and deferrals, stated plainly:
+
+- Not run on a Mac yet.
+- One recording in one language. The 13 other languages are not checked.
+- Adding capabilities to `Capability` breaks an exhaustive `match` on it
+  in another crate.
+
 ## 2026-12-23 · Probe: thermal state, kind of computer, free memory of AMD GPUs
 
 Spec: [spec-local.md](spec-local.md), "probe".
@@ -30,6 +63,73 @@ Deviations and deferrals, stated plainly:
 - For the engine: the two records have new public fields, so struct
   literals need them (or `..Default::default()`). Records serialized
   before this change are still read.
+## 2026-12-23 · Speech to text: the worker
+
+Spec: [spec-speech.md](spec-speech.md), "The worker".
+
+- `isonomic-speech-worker`, a binary of `crates/speech`: streams of sound
+  over HTTP on loopback, cut and transcribed, behind the existing
+  supervisor, which is unchanged.
+- New crate `isonomic-speech-client` for the engine: `SpeechWorker`,
+  `SpeechStream`, the worker's `WorkerSpec` and the messages. It does not
+  link the speech library. `isonomic-speech` without its `worker` feature
+  is a plain library without an async runtime.
+- Tests (`crates/speech/src/worker/tests.rs`) run the real server as a real
+  process behind the real supervisor, with a stand-in for the models: a
+  worker killed while it transcribes is restarted once and the caller gets
+  `speech.failed`; sound past a minute of waiting is reported lost;
+  abandoned streams are dropped.
+
+Deviations and deferrals, stated plainly:
+
+- Not yet run with real models; no figures for load time or speed.
+- A crash loses the sound the worker held. It is not kept elsewhere, by
+  design: the caller has `speech.failed` and the text it was given before.
+- Words are not sent while they are spoken, only whole segments.
+
+## 2026-12-23 · Speech to text: speech or silence, and segments
+
+Spec: [spec-speech.md](spec-speech.md), "Segments".
+
+- `Speech::listen` returns a `Listener`: sound in, segments out, by the
+  rules for dictation or for a meeting. `Segmenter` holds the rules and is
+  pure; `Waiting` holds up to 60 s of segments and reports what it drops.
+- The detection model runs on the processor and is loaded beside the text
+  model (`SpeechModels::with_detection`).
+- Tests: `crates/speech/src/segment_tests.rs` (tables of made-up
+  probabilities; five minutes without a pause, cut with no gap and no
+  overlap), `listener.rs` (pieces of any size give the same segments; a
+  detector that fails loses nothing) and `waiting.rs`.
+
+Deviations and deferrals, stated plainly:
+
+- Not yet run with a real detection model.
+- Decided here: 200 ms of the closing silence stay in a segment, and the
+  shortest-segment rule counts speech only, not the lead and the tail.
+
+## 2026-12-23 · Speech to text: the runner
+
+Spec: [spec-speech.md](spec-speech.md).
+
+- New crate `isonomic-speech`. `Speech::load` loads a speech model once and
+  keeps one session; `transcribe` turns 16 kHz mono sound in memory into
+  text, and `transcribe_until` can be stopped from another thread.
+- It wraps `transcribe-cpp` 0.6.0 (MIT, pinned exactly), which builds its
+  own C++ sources with CMake and contains its own copy of ggml.
+- The language is always passed. `en-US` finds `en`; a language the model
+  does not know is refused with `speech.language` before the model runs.
+- A model that stops before the end of the sound returns the text so far
+  with `complete: false`, instead of an error that would lose it.
+- `examples/transcribe.rs` runs a real model on a WAV file.
+
+Deviations and deferrals, stated plainly:
+
+- Not yet run with a real model, on Linux or on a Mac. The tests use a
+  stand-in for the model.
+- `complete` repeats what the library reports. Its Whisper decoder does not
+  report a window it cut short, so there `complete` can be true wrongly.
+- The speech models are not in the catalogue yet: an entry needs the hash
+  of a file that was fetched and loaded.
 
 ## 2026-12-14 · Models on the person's other devices: device list, placement fit, transfer
 

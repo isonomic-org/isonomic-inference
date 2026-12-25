@@ -31,7 +31,8 @@ impl fmt::Display for ModelRef {
 }
 
 /// What a model can be asked to do. One running model server serves exactly
-/// one of these (see docs/spec.md, "One server, one job").
+/// one of chat, embeddings and rerank (see docs/spec.md, "One server, one
+/// job"); the speech worker serves the speech ones.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Capability {
@@ -39,6 +40,12 @@ pub enum Capability {
     Embeddings,
     /// Scores passages against a query, for re-ordering search results.
     Rerank,
+    /// Turns speech into text. Run by the speech worker, not the model
+    /// server.
+    Transcription,
+    /// Tells speech from silence, for the speech worker.
+    #[serde(rename = "speech_detection")]
+    SpeechDetection,
 }
 
 impl Capability {
@@ -48,6 +55,8 @@ impl Capability {
             Capability::Chat => "chat",
             Capability::Embeddings => "embeddings",
             Capability::Rerank => "rerank",
+            Capability::Transcription => "transcription",
+            Capability::SpeechDetection => "speech_detection",
         }
     }
 }

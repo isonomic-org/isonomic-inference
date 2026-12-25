@@ -118,6 +118,25 @@ mod tests {
     }
 
     #[test]
+    fn speech_models_do_one_thing_and_are_proven() {
+        let manifest = Manifest::builtin();
+        let text: Vec<_> = manifest
+            .with_capability(Capability::Transcription)
+            .collect();
+        let detection: Vec<_> = manifest
+            .with_capability(Capability::SpeechDetection)
+            .collect();
+        assert_eq!((text.len(), detection.len()), (2, 1));
+        for entry in text.iter().chain(&detection) {
+            assert_eq!(entry.meta.capabilities.len(), 1, "{}", entry.meta.id);
+            assert!(!entry.draft && entry.source_revision().is_some());
+        }
+        let caps = serde_json::to_string(&detection[0].meta.capabilities).unwrap();
+        assert_eq!(caps, r#"["speech_detection"]"#);
+        assert_eq!(Capability::SpeechDetection.as_str(), "speech_detection");
+    }
+
+    #[test]
     fn the_default_reranker_reranks_and_nothing_else_does() {
         let manifest = Manifest::builtin();
         let entry = manifest.default_rerank().unwrap();

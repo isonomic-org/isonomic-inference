@@ -19,11 +19,13 @@ depends on nothing else in Isonomic.
 | `crates/estimate` | `isonomic-estimate` | The memory a model load needs, from the model file's header, and how many layers fit the accelerator |
 | `crates/protocol` | `isonomic-model-protocol` | One vocabulary for a conversation with a model, and pure translation to and from the messages and chat wire formats (client direction); the server direction and the responses format behind the `server` feature |
 | `crates/provider` | `isonomic-provider` | The frozen provider trait and the local provider |
+| `crates/speech` | `isonomic-speech` | Speech to text on the person's own computer, as a library and as the worker `isonomic-speech-worker` |
+| `crates/speech-client` | `isonomic-speech-client` | The speech worker behind the supervisor, for the engine, and the messages it speaks |
 | `crates/testkit` | `isonomic-inference-testkit` | Test support: a fake model server, stand-in binaries, clock helpers |
 | `xtask` | `xtask` | Repository tasks, including the smoke test |
 
-Reserved crate names, not built yet: `speech` and `image`. Both will be
-workers on top of `crates/worker`.
+Reserved crate name, not built yet: `image`. It will be a worker on top of
+`crates/worker`.
 
 What exists today is in [docs/status.md](docs/status.md). What the repo is
 meant to do is in [docs/spec.md](docs/spec.md) and
@@ -35,7 +37,8 @@ repository.
 
 ## Verify
 
-Everything is testable without a Mac, a GPU or the network.
+Everything is testable without a Mac, a GPU or the network. Building
+`crates/speech` needs CMake and a C++ compiler.
 
 ```sh
 cargo fmt --all
@@ -103,5 +106,4 @@ address in place of a branch name, and run the check on it.
 
 ## Working here
 
-The rules for working in this repository are in [CLAUDE.md](CLAUDE.md).
-Read them first; they are binding.
+See [CONTRIBUTING.md](CONTRIBUTING.md).

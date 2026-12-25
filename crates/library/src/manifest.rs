@@ -26,11 +26,12 @@ pub const DEFAULT_MODEL_MAX_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 const BUILTIN: &str = include_str!("../models.json");
 
 /// The other built-in files: `models` lists only, no defaults.
-const BUILTIN_MORE: [&str; 4] = [
+const BUILTIN_MORE: [&str; 5] = [
     include_str!("../models/google.json"),
     include_str!("../models/mistral.json"),
     include_str!("../models/more.json"),
     include_str!("../models/qwen.json"),
+    include_str!("../models/speech.json"),
 ];
 
 /// One known model.

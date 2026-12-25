@@ -29,8 +29,8 @@ loopback only; another device reaches a model only through the engine.
 
 Types every other crate agrees on. No process, network or file-system code.
 
-- `ModelRef`, `ModelMetadata`, `License`, `Capability` (chat, embeddings
-  or rerank), `EmbedKind` and `EmbedPrefixes`.
+- `ModelRef`, `ModelMetadata`, `License`, `Capability` (chat, embeddings,
+  rerank, transcription or speech detection), `EmbedKind` and `EmbedPrefixes`.
 - The chat and embedding wire types: `ChatRequest`, `ChatMessage`,
   `ChatChunk`, `EmbedRequest`, `Embeddings`, `ModelInfo`, `ProviderHealth`,
   `ProviderId`, `CostEstimate`. Their shape is frozen.
@@ -308,7 +308,8 @@ outside the workspace.
 
 ### Reserved
 
-`speech` and `image` will be workers on top of `worker`. They are not built.
+`image` will be a worker on top of `worker`. It is not built. Speech to
+text is specified in [spec-speech.md](spec-speech.md).
 
 ## Verification
 
@@ -349,5 +350,5 @@ The router, remote providers, API keys for remote services, the HTTP
 endpoint (the protocol crate translates; the engine serves and calls), the
 hardware profile on the wire (the engine derives it; the probe it reads
 is here), placement across devices, the device network, the real memory
-gate, binary bundling, speech, image and video models, and anything with a
+gate, binary bundling, image and video models, and anything with a
 UI.
