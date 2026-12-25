@@ -18,6 +18,7 @@ pub(crate) const SYSCTL_NAMES: &[&str] = &[
     "hw.perflevel0.physicalcpu",
     "machdep.cpu.brand_string",
     "iogpu.wired_limit_mb",
+    "hw.model",
 ];
 
 /// `name: value` lines, as `sysctl` prints them without `-n`.
@@ -37,6 +38,11 @@ fn number(values: &HashMap<String, String>, name: &str) -> Option<u64> {
 /// Memory, in bytes.
 pub(crate) fn memory_total(values: &HashMap<String, String>) -> Option<u64> {
     number(values, "hw.memsize").filter(|&n| n > 0)
+}
+
+/// The maker's name for this model of Mac.
+pub(crate) fn hardware_model(values: &HashMap<String, String>) -> Option<String> {
+    crate::device::hardware_model(values.get("hw.model")?)
 }
 
 /// The processor. Performance cores are reported only on a processor with

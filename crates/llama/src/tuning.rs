@@ -140,6 +140,7 @@ mod tests {
                 })
                 .into_iter()
                 .collect(),
+            ..ProbeRecord::default()
         }
     }
 

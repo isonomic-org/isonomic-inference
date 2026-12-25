@@ -40,6 +40,29 @@ Deviations and deferrals, stated plainly:
 - Adding capabilities to `Capability` breaks an exhaustive `match` on it
   in another crate.
 
+## 2026-12-23 · Probe: thermal state, kind of computer, free memory of AMD GPUs
+
+Spec: [spec-local.md](spec-local.md), "probe".
+
+- `Sample::thermal`: four levels, from the trip points of Linux's thermal
+  zones and from the thermal pressure level macOS publishes.
+- `ProbeRecord::form` (laptop, desktop, server) and `hardware_model`, from
+  the firmware's tables or the device tree on Linux, and from `pmset` and
+  `sysctl` on macOS. Placeholders firmware ships with count as nothing.
+- Free memory of AMD GPUs, from the driver's total and used figures.
+  `accelerator_free_bytes` now has one entry per accelerator of the
+  record, `None` where the system does not say; it was the NVIDIA GPUs
+  only.
+- Fixed: the battery of a mouse or a headset made a desktop report that it
+  ran on battery.
+- `cargo xtask smoke` prints the new figures.
+
+Deviations and deferrals, stated plainly:
+
+- The macOS readings are tested with stand-in commands, not on a Mac.
+- For the engine: the two records have new public fields, so struct
+  literals need them (or `..Default::default()`). Records serialized
+  before this change are still read.
 ## 2026-12-23 · Speech to text: the worker
 
 Spec: [spec-speech.md](spec-speech.md), "The worker".
@@ -162,8 +185,6 @@ Deviations and deferrals, stated plainly:
   with the engine), the benchmark table and self-calibration, files named
   by hash with an index, a check per chunk before it is written, and
   splitting a model across devices (the server's flag stays reserved).
-  Device class, the maker's model identifier and thermal state are not in
-  the record yet.
 - The `weights` stream's framing belongs to the SDK and the role check and
   priority to the engine. Neither exists yet. The interfaces they must match
   are in the spec.

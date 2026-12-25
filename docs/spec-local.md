@@ -13,8 +13,11 @@ catalogue's descriptive fields must do. What is built is in
   processor has more than one kind), total memory, and accelerators best
   first, each with its interface (Metal, CUDA, Vulkan) and its memory
   (unified with an optional working-set limit, or its own with an optional
-  size). `Sample`, read on demand: memory available, one-minute load,
-  power source, free memory of each accelerator.
+  size), the kind of computer (laptop, desktop, server) and the maker's
+  name for the model, which is for a name or a picture only. `Sample`, read
+  on demand: memory available, one-minute load, power source, thermal state
+  (nominal, fair, serious, critical), free memory of each accelerator in the
+  record's order.
 - Every field the platform does not report is `None` or empty, never a
   guess. `ProbeRecord::machine_noun` gives "Mac" on macOS and "computer"
   elsewhere, for sentences about the machine.
@@ -23,9 +26,17 @@ catalogue's descriptive fields must do. What is built is in
 - Linux: `/proc/cpuinfo`, `/proc/meminfo`, `/proc/loadavg`, GPU devices
   under `/sys/class/drm` by PCI vendor (NVIDIA as CUDA, AMD as Vulkan with
   its own memory, Intel as Vulkan sharing system memory), power supplies
-  under `/sys/class/power_supply`, and the NVIDIA tool where it is
-  installed at a fixed path (never looked up on `PATH`). macOS: `sysctl`,
-  `vm_stat` and `pmset`. Apple silicon lists its GPU as Metal with unified
+  under `/sys/class/power_supply` (not those of a mouse or a headset),
+  thermal zones under `/sys/class/thermal`, the firmware's chassis type and
+  product name, or the device tree's model, and the NVIDIA tool where it is
+  installed at a fixed path (never looked up on `PATH`). The thermal state
+  is the worst zone's, by the trip points the system itself acts on: past an
+  active one fair, the highest passive one serious, a hot or critical one
+  critical; zones whose trip points only notify programs are left out.
+  Free memory is known for NVIDIA and AMD GPUs; when the NVIDIA tool is
+  installed and does not answer, no free figure is given. macOS: `sysctl`,
+  `vm_stat`, `pmset` and `notifyutil` (the system's thermal pressure
+  level); a Mac with an internal battery is a laptop. Apple silicon lists its GPU as Metal with unified
   memory; an Intel Mac lists none, because the server's builds for it
   leave the GPU out.
 - Commands run by absolute path, with an empty environment, and get

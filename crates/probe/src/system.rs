@@ -5,8 +5,9 @@
 //!
 //! Linux: `/proc/cpuinfo`, `/proc/meminfo`, `/proc/loadavg`, GPU devices
 //! under `/sys/class/drm`, power supplies under `/sys/class/power_supply`,
-//! and the NVIDIA tool where it is installed. macOS: `sysctl`, `vm_stat`
-//! and `pmset`. Commands are run by absolute path, with an empty
+//! thermal zones under `/sys/class/thermal`, the firmware's description of
+//! the machine, and the NVIDIA tool where it is installed. macOS: `sysctl`,
+//! `vm_stat`, `pmset` and `notifyutil`. Commands are run by absolute path, with an empty
 //! environment, and given [`COMMAND_LIMIT`] to answer; one that does not is
 //! killed and counts as saying nothing. Elsewhere only the operating system
 //! and architecture are known.
@@ -18,7 +19,8 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use crate::record::{Arch, Os, ProbeRecord, Sample};
-use crate::{linux, macos, ProbeSource};
+use crate::thermal::{self, Trip, Zone};
+use crate::{device, linux, macos, Accelerator, ProbeSource};
 
 /// How long a command the probe runs has to answer. A safety limit on
 /// waiting for the system, not a policy.
@@ -31,12 +33,17 @@ const NVIDIA_QUERY: &[&str] = &[
     "--format=csv,noheader,nounits",
 ];
 
+/// The most trip points read of one thermal zone; the kernel allows no
+/// more than this.
+const MAX_TRIPS: usize = 12;
+
 /// The commands read on macOS.
 #[derive(Debug, Clone)]
 pub struct MacCommands {
     pub sysctl: PathBuf,
     pub vm_stat: PathBuf,
     pub pmset: PathBuf,
+    pub notifyutil: PathBuf,
 }
 
 impl Default for MacCommands {
@@ -45,6 +52,7 @@ impl Default for MacCommands {
             sysctl: "/usr/sbin/sysctl".into(),
             vm_stat: "/usr/bin/vm_stat".into(),
             pmset: "/usr/bin/pmset".into(),
+            notifyutil: "/usr/bin/notifyutil".into(),
         }
     }
 }
@@ -112,23 +120,40 @@ impl SystemSource {
         if let Some(text) = self.read("proc/meminfo") {
             record.memory_total_bytes = linux::parse_meminfo(&text).0;
         }
-        let nvidia = self.nvidia();
-        let have_nvidia = !nvidia.is_empty();
-        record.accelerators = nvidia.into_iter().map(|(gpu, _)| gpu).collect();
+        record.accelerators = self.linux_gpus().into_iter().map(|(gpu, _)| gpu).collect();
+        record.form = self
+            .read("sys/class/dmi/id/chassis_type")
+            .and_then(|t| device::form_from_chassis(&t));
+        // Machines with firmware tables have the first; boards described by
+        // a device tree the second.
+        record.hardware_model = ["sys/class/dmi/id/product_name", "proc/device-tree/model"]
+            .iter()
+            .filter_map(|path| self.read(path))
+            .find_map(|t| device::hardware_model(&t));
+    }
+
+    /// Every GPU, best first, with its free memory where it is known.
+    fn linux_gpus(&self) -> Vec<(Accelerator, Option<u64>)> {
+        let mut gpus = self.nvidia();
+        let have_nvidia = !gpus.is_empty();
         for device in self.drm_devices() {
-            let vendor = std::fs::read_to_string(device.join("vendor")).ok();
-            let vram = std::fs::read_to_string(device.join("mem_info_vram_total")).ok();
-            let Some(vendor) = vendor else { continue };
+            let read = |name: &str| std::fs::read_to_string(device.join(name)).ok();
+            let Some(vendor) = read("vendor") else {
+                continue;
+            };
             // The NVIDIA tool names its GPUs and their memory; the device
             // list only says they exist.
             if have_nvidia && vendor.trim() == linux::VENDOR_NVIDIA {
                 continue;
             }
-            if let Some(gpu) = linux::drm_accelerator(&vendor, vram.as_deref()) {
-                record.accelerators.push(gpu);
+            let total = read("mem_info_vram_total");
+            let used = read("mem_info_vram_used");
+            if let Some(gpu) = linux::drm_accelerator(&vendor, total.as_deref()) {
+                gpus.push((gpu, linux::vram_free(total.as_deref(), used.as_deref())));
             }
         }
-        record.accelerators.sort_by_key(linux::rank);
+        gpus.sort_by_key(|(gpu, _)| linux::rank(gpu));
+        gpus
     }
 
     /// The device directory of every `cardN` under `/sys/class/drm`, in
@@ -151,7 +176,7 @@ impl SystemSource {
         cards
     }
 
-    fn nvidia(&self) -> Vec<(crate::Accelerator, Option<u64>)> {
+    fn nvidia(&self) -> Vec<(Accelerator, Option<u64>)> {
         self.nvidia_tool
             .as_deref()
             .and_then(|tool| run(tool, NVIDIA_QUERY))
@@ -173,6 +198,10 @@ impl SystemSource {
             let mut supplies = Vec::new();
             for entry in entries.flatten() {
                 let path = entry.path();
+                let scope = std::fs::read_to_string(path.join("scope")).ok();
+                if scope.is_some_and(|s| s.trim() == "Device") {
+                    continue;
+                }
                 if let Ok(kind) = std::fs::read_to_string(path.join("type")) {
                     let online = std::fs::read_to_string(path.join("online")).ok();
                     supplies.push((kind, online));
@@ -180,21 +209,63 @@ impl SystemSource {
             }
             sample.power = linux::power_source(&supplies);
         }
-        // Free memory is known for NVIDIA GPUs only, which come first.
-        let nvidia = self.nvidia();
-        if !nvidia.is_empty() {
-            sample.accelerator_free_bytes = nvidia.into_iter().map(|(_, free)| free).collect();
+        sample.thermal = thermal::from_zones(&self.thermal_zones());
+        let gpus = self.linux_gpus();
+        // Without the NVIDIA tool's answer this list may lack cards the
+        // record has, and a figure would land on the wrong one.
+        let same_list =
+            self.nvidia_tool.is_none() || gpus.iter().any(|(gpu, _)| gpu.name.is_some());
+        if same_list && gpus.iter().any(|(_, free)| free.is_some()) {
+            sample.accelerator_free_bytes = gpus.into_iter().map(|(_, free)| free).collect();
         }
         sample
     }
 
+    /// Every zone under `/sys/class/thermal` whose temperature can be read,
+    /// with its trip points.
+    fn thermal_zones(&self) -> Vec<Zone> {
+        let Ok(entries) = std::fs::read_dir(self.root.join("sys/class/thermal")) else {
+            return Vec::new();
+        };
+        let number = |path: &Path| -> Option<i64> {
+            std::fs::read_to_string(path).ok()?.trim().parse().ok()
+        };
+        entries
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().starts_with("thermal_zone"))
+            .filter_map(|e| {
+                let zone = e.path();
+                let kind = std::fs::read_to_string(zone.join("type")).unwrap_or_default();
+                if thermal::only_notifies(&kind) {
+                    return None;
+                }
+                let trips = (0..MAX_TRIPS)
+                    .filter_map(|n| {
+                        let kind = zone.join(format!("trip_point_{n}_type"));
+                        Some(Trip {
+                            kind: std::fs::read_to_string(kind).ok()?,
+                            millidegrees: number(&zone.join(format!("trip_point_{n}_temp")))?,
+                        })
+                    })
+                    .collect();
+                Some(Zone {
+                    millidegrees: number(&zone.join("temp"))?,
+                    trips,
+                })
+            })
+            .collect()
+    }
+
     fn mac_record(&self, record: &mut ProbeRecord) {
+        record.form =
+            run(&self.mac.pmset, &["-g", "batt"]).and_then(|t| device::form_from_pmset(&t));
         let Some(text) = run(&self.mac.sysctl, macos::SYSCTL_NAMES) else {
             return;
         };
         let values = macos::parse_sysctl(&text);
         record.cpu = macos::cpu(&values);
         record.memory_total_bytes = macos::memory_total(&values);
+        record.hardware_model = macos::hardware_model(&values);
         // Intel Macs run models on the processor: the server's builds for
         // them leave the GPU out.
         if self.arch == Arch::Aarch64 {
@@ -209,6 +280,8 @@ impl SystemSource {
             load_average: run(&self.mac.sysctl, &["-n", "vm.loadavg"])
                 .and_then(|t| macos::load_average(&t)),
             power: run(&self.mac.pmset, &["-g", "batt"]).and_then(|t| macos::power_source(&t)),
+            thermal: run(&self.mac.notifyutil, &["-g", thermal::MAC_THERMAL_KEY])
+                .and_then(|t| thermal::from_notifyutil(&t)),
             accelerator_free_bytes: Vec::new(),
         }
     }
