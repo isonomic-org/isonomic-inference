@@ -7,6 +7,39 @@ The spec is [spec.md](spec.md). Entries of 9 December 2026 are in
 [status-archive-2.md](status-archive-2.md), and earlier ones in
 [status-archive.md](status-archive.md).
 
+## 2026-12-25 · Speech to text: the models
+
+Spec: [spec-speech.md](spec-speech.md), "Models".
+
+- Catalogue entries for Cohere Transcribe 2.0 Nano (Q8_0 and Q4_K_M) and
+  Silero VAD v6.2, in `crates/library/models/speech.json`. Each address is
+  pinned to a commit; each SHA-256 was computed from the downloaded file
+  and matches the hash the host records. Licences checked on the model
+  cards: Apache-2.0 for Nano, inherited from its base model; MIT for Silero.
+- New capabilities `transcription` and `speech_detection`.
+- New example `dictate`: a WAV file through the worker, 20 ms at a time
+  at the speed it was spoken.
+- Run on Linux (4 cores, Xeon at 2.1 GHz, release build) with an 11 s
+  recording of a speech in English: the text is right word for word,
+  with Q8 and with Q4, whole and in segments, directly and through the
+  worker.
+
+| | Q8_0 | Q4_K_M |
+| --- | --- | --- |
+| Load | 31 ms | 28 ms |
+| 11 s of sound at once | 755 ms | 561 ms |
+| Most memory in use | 610 MB | 428 MB |
+
+  Through the worker with Q8, the worker is ready in about 100 ms and the
+  last text arrives about 480 ms after the sound ends.
+
+Deviations and deferrals, stated plainly:
+
+- Not run on a Mac yet.
+- One recording in one language. The 13 other languages are not checked.
+- Adding capabilities to `Capability` breaks an exhaustive `match` on it
+  in another crate.
+
 ## 2026-12-23 · Speech to text: the worker
 
 Spec: [spec-speech.md](spec-speech.md), "The worker".

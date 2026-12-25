@@ -29,8 +29,8 @@ loopback only; another device reaches a model only through the engine.
 
 Types every other crate agrees on. No process, network or file-system code.
 
-- `ModelRef`, `ModelMetadata`, `License`, `Capability` (chat, embeddings
-  or rerank), `EmbedKind` and `EmbedPrefixes`.
+- `ModelRef`, `ModelMetadata`, `License`, `Capability` (chat, embeddings,
+  rerank, transcription or speech detection), `EmbedKind` and `EmbedPrefixes`.
 - The chat and embedding wire types: `ChatRequest`, `ChatMessage`,
   `ChatChunk`, `EmbedRequest`, `Embeddings`, `ModelInfo`, `ProviderHealth`,
   `ProviderId`, `CostEstimate`. Their shape is frozen.
