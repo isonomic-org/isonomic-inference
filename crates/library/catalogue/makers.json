@@ -1,0 +1,18 @@
+{
+  "makers": [
+    {"id": "alibaba", "name": "Alibaba", "github": "https://github.com/alibaba"},
+    {"id": "baai", "name": "BAAI", "github": "https://github.com/FlagOpen", "hugging_face": "https://huggingface.co/BAAI"},
+    {"id": "cohere", "name": "Cohere", "website": "https://cohere.com", "hugging_face": "https://huggingface.co/CohereLabs"},
+    {"id": "deepseek", "name": "DeepSeek", "github": "https://github.com/deepseek-ai", "hugging_face": "https://huggingface.co/deepseek-ai"},
+    {"id": "google", "name": "Google", "github": "https://github.com/google", "hugging_face": "https://huggingface.co/google"},
+    {"id": "hugging-face", "name": "Hugging Face", "github": "https://github.com/huggingface", "hugging_face": "https://huggingface.co/HuggingFaceTB"},
+    {"id": "ibm", "name": "IBM", "github": "https://github.com/ibm-granite", "hugging_face": "https://huggingface.co/ibm-granite"},
+    {"id": "microsoft", "name": "Microsoft", "github": "https://github.com/microsoft", "hugging_face": "https://huggingface.co/microsoft"},
+    {"id": "mistral", "name": "Mistral AI", "website": "https://mistral.ai", "github": "https://github.com/mistralai", "hugging_face": "https://huggingface.co/mistralai"},
+    {"id": "nomic", "name": "Nomic", "website": "https://nomic.ai", "github": "https://github.com/nomic-ai", "hugging_face": "https://huggingface.co/nomic-ai"},
+    {"id": "openai", "name": "OpenAI", "website": "https://openai.com", "github": "https://github.com/openai", "hugging_face": "https://huggingface.co/openai"},
+    {"id": "qwen", "name": "Qwen", "parent": "alibaba", "website": "https://qwen.ai", "github": "https://github.com/QwenLM", "hugging_face": "https://huggingface.co/Qwen"},
+    {"id": "silero", "name": "Silero", "github": "https://github.com/snakers4"},
+    {"id": "z-ai", "name": "Z.ai", "website": "https://z.ai", "github": "https://github.com/zai-org", "hugging_face": "https://huggingface.co/zai-org"}
+  ]
+}

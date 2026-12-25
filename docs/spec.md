@@ -18,7 +18,9 @@ the real memory gate, and the directory models are stored in.
 ## Crates
 
 The probe, the memory estimate, reranking and the catalogue's descriptive
-fields are specified in [spec-local.md](spec-local.md).
+fields are specified in [spec-local.md](spec-local.md). Makers, families,
+licences, engines and one record for each model are specified in
+[spec-catalogue.md](spec-catalogue.md).
 
 Running a model on another of the person's devices (the server's device
 list and the transfer of model files between devices) is specified in

@@ -17,6 +17,7 @@ pub mod download;
 pub mod file_name;
 mod lock;
 pub mod manifest;
+pub mod model_catalogue;
 pub mod model_files;
 mod model_set;
 pub mod options;
@@ -37,6 +38,7 @@ pub use download::{
 pub use file_name::{file_name_problem, MAX_FILE_NAME_BYTES};
 pub use isonomic_inference_core::{EmbedKind, EmbedPrefixes};
 pub use manifest::{Manifest, ManifestError, ModelEntry};
+pub use model_catalogue::{Catalogue, CatalogueError, CatalogueRecord, Package};
 pub use model_files::ModelFile;
 pub use model_set::{ensure_model_files, ensure_model_files_from};
 pub use options::{
