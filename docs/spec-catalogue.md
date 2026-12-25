@@ -35,7 +35,9 @@ Maker ──makes──► Family ──has──► Model ──comes as──�
 - Until the duplicated fields leave the manifest entries, a package must
   agree with its model: its capabilities are the model's jobs, its
   licence name is the licence's name, its publisher is the maker's name,
-  and every ability of the model is among its tags.
+  and every ability of the model is among its tags. The record leads: a
+  tag the record leaves out was disproved by a real run (Phi-4 mini makes
+  no tool calls) or does not work yet (`vision`).
 
 ## A model record
 

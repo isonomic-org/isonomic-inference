@@ -364,6 +364,10 @@ impl Catalogue {
         if !engine.formats.contains(&entry.format) {
             return Err(fail(format!("engine {} cannot read its format", engine.id)));
         }
+        // One way only: the record leads. A tag the record lacks is one a
+        // real run disproved (Phi-4 mini makes no tool calls) or one not yet
+        // working (`vision`); the entry's tag follows when the tags leave
+        // the manifest entries.
         if let Some(ability) = model
             .abilities
             .iter()
