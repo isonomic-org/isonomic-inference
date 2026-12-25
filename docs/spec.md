@@ -25,7 +25,8 @@ licences, engines and one record for each model are specified in
 Running a model on another of the person's devices (the server's device
 list and the transfer of model files between devices) is specified in
 [spec-compute.md](spec-compute.md); the store that names files by hash is
-in [spec-store.md](spec-store.md). The model server stays reachable on
+in [spec-store.md](spec-store.md); how fast each model runs is in
+[spec-rates.md](spec-rates.md). The model server stays reachable on
 loopback only; another device reaches a model only through the engine.
 
 ### inference-core

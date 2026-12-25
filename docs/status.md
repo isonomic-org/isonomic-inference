@@ -8,6 +8,68 @@ The spec is [spec.md](spec.md). Entries of 13 and 14 December 2026 are in
 [status-archive-2.md](status-archive-2.md), and earlier ones in
 [status-archive.md](status-archive.md).
 
+## 2026-12-25 · Draft catalogue models downloaded and tried
+
+Every entry still marked as a draft was downloaded with `cargo xtask fetch`
+on a Linux x86_64 machine (4 Xeon threads at 2.1 GHz, 16 GB, no GPU), and
+each of the 25 files matched its recorded size and SHA-256. Those that fit
+the machine's memory were then run with `cargo xtask smoke` on the tested
+server build 12387 (embedding models with Qwen3.5 0.8B as the chat model).
+Speeds are from the second turn, reading and writing tokens per second.
+
+| Model | Load | Speed | Result |
+| --- | --- | --- | --- |
+| Gemma 4 E2B | 1.9 s | 152 / 21.8 | PASS |
+| Gemma 4 12B | 4.7 s | 13.3 / 5.9 | PASS |
+| Ministral 3 3B | 3.1 s | 27.9 / 10.5 | PASS |
+| Ministral 3 8B | 3.6 s | 14.7 / 4.9 | PASS |
+| Ministral 3 14B | 6.3 s | 8.4 / 2.7 | PASS |
+| Granite 4.2 3B | 2.2 s | 53.8 / 10.0 | PASS |
+| Granite 4.2 8B | 3.0 s | 17.8 / 3.6 | PASS |
+| DeepSeek R1 0528 Qwen3 8B | 3.9 s | 15.8 / 4.3 | PASS |
+| Phi-4 mini | 2.6 s | 27.8 / 5.4 | chat ok, no tool call |
+| Phi-4 | 6.7 s | 13.3 / 2.3 | chat ok, no tool call |
+
+Embedding models, one vector each: EmbeddingGemma 2 (768), Nomic Embed
+Text v2 MoE (768), BGE-M3 (1024), Qwen3 Embedding 4B (2560). All PASS.
+
+- These 14 entries are no longer drafts.
+- Phi-4 mini answered but made no tool call in two runs, so it loses its
+  `tools` tag. Phi-4 never had one.
+- Still drafts, with their hashes now confirmed: Gemma 4 26B-A4B and 31B,
+  Mistral Small 3.2 24B, Devstral Small 2 24B, gpt-oss 20B, Granite 4.2
+  30B, GLM 4.7 Flash, Qwen3.6 27B and 35B-A3B, Qwen3.8 27B, Qwen3 Coder
+  30B-A3B. They need 12 GB or more and did not fit this machine's memory,
+  and an entry joins the catalogue only once it has been loaded and has
+  answered.
+- Two runs failed on a request timeout while the machine ran a second
+  model at the same time. Run alone, both passed.
+- `cargo xtask check-catalogue` was refused by the model host (HTTP 429
+  for every HEAD request) from this machine; the downloads themselves were
+  not.
+
+## 2026-12-23 · How fast a model runs: a table, a calibration, real replies
+
+Spec: [spec-rates.md](spec-rates.md).
+
+- `isonomic-rates` (new crate): `table_rate`, `RateBook`, `Load`, `RunsOn`.
+- `LocalLlama::calibrate`; `WorkerSupervisor::in_flight` and `clock`.
+- `cargo xtask bench` measures a model and prints a line for the table.
+- Tests: `crates/rates/tests/book.rs`, `crates/provider/tests/calibrate.rs`.
+
+Deviations and deferrals, stated plainly:
+
+- The table has one machine: the Intel test machine's runs of 14 and 15
+  November, all lower bounds because the machine was busy. The reference
+  devices, and every accelerator, are still to be measured.
+- Nothing calls `calibrate` or keeps a `RateBook` yet; both are for the
+  engine, which knows when a first load is done and where its files are.
+- The bench and the calibration were tried on the tested server build with
+  a small generated model only.
+- A calibration writes after a short prompt, and a model writes more slowly
+  the longer the conversation: in that trial 239 tokens per second against
+  144 after a prompt of some 900 tokens. Real replies correct the figure.
+
 ## 2026-12-23 · Launch tuning: whole inputs for embeddings, a bounded cache
 
 Spec: [spec-local.md](spec-local.md), "Tuning from the probe".

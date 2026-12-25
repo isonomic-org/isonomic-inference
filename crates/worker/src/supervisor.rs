@@ -202,6 +202,16 @@ impl WorkerSupervisor {
         }
     }
 
+    /// Requests in flight now, the caller's own guard included.
+    pub fn in_flight(&self) -> usize {
+        self.shared.active.load(Ordering::SeqCst)
+    }
+
+    /// The clock every wait about this worker goes through.
+    pub fn clock(&self) -> &Arc<dyn Clock> {
+        &self.shared.clock
+    }
+
     /// The supervisor's clock. A caller that times a request against the
     /// worker reads it here, so its timings move with the clock tests move.
     pub fn now(&self) -> Instant {

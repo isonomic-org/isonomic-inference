@@ -14,9 +14,9 @@
       "context_length": 131072,
       "min_ram_gb": 8,
       "capabilities": ["chat"],
-      "tags": ["tools"],
+      "tags": [],
       "license": {"name": "MIT", "commercial_use": true, "url": "https://huggingface.co/microsoft/Phi-4-mini-instruct"},
-      "draft": true
+      "draft": false
     },
     {
       "id": "phi-4-q4-k",
@@ -34,7 +34,7 @@
       "capabilities": ["chat"],
       "tags": [],
       "license": {"name": "MIT", "commercial_use": true, "url": "https://huggingface.co/microsoft/phi-4"},
-      "draft": true
+      "draft": false
     },
     {
       "id": "deepseek-r1-0528-qwen3-8b-q4-k-m",
@@ -53,7 +53,7 @@
       "tags": ["tools", "reasoning"],
       "always_reasons": true,
       "license": {"name": "MIT", "commercial_use": true, "url": "https://huggingface.co/deepseek-ai/DeepSeek-R1-0528-Qwen3-8B"},
-      "draft": true
+      "draft": false
     },
     {
       "id": "gpt-oss-20b-mxfp4",
@@ -89,7 +89,7 @@
       "capabilities": ["chat"],
       "tags": ["tools"],
       "license": {"name": "Apache-2.0", "commercial_use": true, "url": "https://huggingface.co/ibm-granite/granite-4.2-3b"},
-      "draft": true
+      "draft": false
     },
     {
       "id": "granite-4.2-8b-q4-k-m",
@@ -107,7 +107,7 @@
       "capabilities": ["chat"],
       "tags": ["tools"],
       "license": {"name": "Apache-2.0", "commercial_use": true, "url": "https://huggingface.co/ibm-granite/granite-4.2-8b"},
-      "draft": true
+      "draft": false
     },
     {
       "id": "granite-4.2-30b-q4-k-m",

@@ -23,10 +23,12 @@ use isonomic_model_protocol::Limits;
 use crate::provider::{ChatStream, GatewayError, InferenceProvider};
 use crate::sse::ChatStreamDecoder;
 
+mod calibrate;
 mod embed;
 mod identity;
 mod rerank;
 
+pub use calibrate::{CALIBRATION_TIME, FIRST_TOKEN_LIMIT};
 pub use embed::DEFAULT_EMBEDDING_BATCH;
 pub use identity::{EmbeddingIdentity, IdentifiedEmbeddings};
 

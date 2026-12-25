@@ -148,6 +148,6 @@ processors, memory and volume bytes, from one function.
   it stays reserved.
 - Builds of the model server for CUDA and Vulkan: packaged with the
   engine's bundle.
-- A benchmark table and the self-calibration run (measured rates).
-- Files named by hash with an index, and a check per chunk before it is
-  written.
+- Benchmark figures for the reference devices ([spec-rates.md](spec-rates.md)
+  has the table and the calibration run).
+- A check per chunk before it is written.
