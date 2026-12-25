@@ -5,11 +5,12 @@
 
 use std::fmt;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use transcribe_cpp::CancelToken;
 
 use crate::audio;
-use crate::engine::{NativeDetection, NativeRecogniser, Recogniser};
+use crate::engine::{Detection, NativeDetection, NativeRecogniser, Recogniser};
 use crate::error::SpeechError;
 use crate::language;
 use crate::listener::Listener;
@@ -80,7 +81,7 @@ impl Cancel {
 /// block, so make them off an async runtime's own threads.
 pub struct Speech {
     recogniser: Box<dyn Recogniser>,
-    detection: Option<NativeDetection>,
+    detection: Option<Arc<dyn Detection>>,
 }
 
 impl fmt::Debug for Speech {
@@ -99,7 +100,7 @@ impl Speech {
         let detection = detection.map(NativeDetection::load).transpose()?;
         Ok(Self {
             recogniser: Box::new(NativeRecogniser::load(&models.text)?),
-            detection,
+            detection: detection.map(|d| Arc::new(d) as Arc<dyn Detection>),
         })
     }
 
@@ -109,6 +110,18 @@ impl Speech {
             recogniser: Box::new(recogniser),
             detection: None,
         }
+    }
+
+    #[cfg(all(test, feature = "worker"))]
+    pub(crate) fn and_detection(mut self, detection: impl Detection + 'static) -> Self {
+        self.detection = Some(Arc::new(detection));
+        self
+    }
+
+    pub(crate) fn detection(&self) -> Result<Arc<dyn Detection>, SpeechError> {
+        self.detection.clone().ok_or_else(|| {
+            SpeechError::Model("no model that tells speech from silence was loaded".into())
+        })
     }
 
     /// The languages the model knows; empty when it does not say.
@@ -125,10 +138,7 @@ impl Speech {
     /// the segments it returns. Listeners are independent of each other and
     /// of `transcribe`, and may run on other threads.
     pub fn listen(&self, rules: SegmentRules) -> Result<Listener, SpeechError> {
-        let detection = self.detection.as_ref().ok_or_else(|| {
-            SpeechError::Model("no model that tells speech from silence was loaded".into())
-        })?;
-        Ok(Listener::new(detection.detector()?, rules))
+        Ok(Listener::new(self.detection()?.detector()?, rules))
     }
 
     /// The words in `pcm`: 16 kHz mono, -1 to 1, from 20 ms to 30 minutes

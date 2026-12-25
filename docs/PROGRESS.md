@@ -63,7 +63,7 @@ alone.
 | F20 · No worker where there is no guardian | #111 | done |
 | F21 · Verification on real hardware | none | open: needs the test machine and the network (below) |
 | F22 · A start whose port was taken goes on on a new port | #104 | done |
-| F23 · Speech and image workers | none | speech: in progress ([spec-speech.md](spec-speech.md)); image: open, needs a spec |
+| F23 · Speech and image workers | none | speech: built, to be run with real models ([spec-speech.md](spec-speech.md)); image: open, needs a spec |
 
 ## Local inference: the machine, memory and reranking
 
@@ -104,7 +104,7 @@ Spec: [spec-speech.md](spec-speech.md).
 | --- | --- | --- |
 | 1 | Runner: text from recorded sound | done; not yet run with a real model |
 | 2 | Speech or silence, and cutting into segments | done; not yet run with a real model |
-| 3 | The runner as a supervised worker | open |
+| 3 | The runner as a supervised worker | done; not yet run with real models |
 | 4 | Catalogue entries for the speech models | open: the files are to be fetched and hashed |
 
 ## State on 13 December 2026

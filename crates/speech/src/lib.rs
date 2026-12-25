@@ -22,7 +22,10 @@ mod listener;
 mod segment;
 mod speech;
 mod waiting;
+#[cfg(feature = "worker")]
+pub mod worker;
 
+pub use engine::silence_library_log;
 pub use error::SpeechError;
 pub use listener::Listener;
 pub use segment::{Segment, SegmentRules, Segmenter, FRAME_SAMPLES};

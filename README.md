@@ -19,7 +19,8 @@ depends on nothing else in Isonomic.
 | `crates/estimate` | `isonomic-estimate` | The memory a model load needs, from the model file's header, and how many layers fit the accelerator |
 | `crates/protocol` | `isonomic-model-protocol` | One vocabulary for a conversation with a model, and pure translation to and from the messages and chat wire formats (client direction); the server direction and the responses format behind the `server` feature |
 | `crates/provider` | `isonomic-provider` | The frozen provider trait and the local provider |
-| `crates/speech` | `isonomic-speech` | Speech to text on the person's own computer |
+| `crates/speech` | `isonomic-speech` | Speech to text on the person's own computer, as a library and as the worker `isonomic-speech-worker` |
+| `crates/speech-client` | `isonomic-speech-client` | The speech worker behind the supervisor, for the engine, and the messages it speaks |
 | `crates/testkit` | `isonomic-inference-testkit` | Test support: a fake model server, stand-in binaries, clock helpers |
 | `xtask` | `xtask` | Repository tasks, including the smoke test |
 

@@ -29,7 +29,8 @@ pub struct SegmentRules {
     pub end_silence_ms: u64,
     /// How much of that silence stays in the segment.
     pub tail_ms: u64,
-    /// No segment is longer; a longer one is cut.
+    /// No segment is longer; a longer one is cut. Only sound that was
+    /// never scored, because the scoring failed, may come out longer.
     pub longest_ms: u64,
     /// The cut is at the quietest frame of the last part, this long.
     pub cut_within_ms: u64,
@@ -288,15 +289,23 @@ impl Segmenter {
                 .then(b.start.cmp(&a.start))
         });
         let at = quietest.map_or(self.scored, |f| f.start + FRAME / 2);
+        // The second half of the cut frame is the first sound of the rest.
+        let in_speech = quietest.is_some_and(|f| f.probability >= self.rules.end_probability);
         let pcm = self.take(open.start, at);
         let recent: VecDeque<Frame> = open.recent.into_iter().filter(|f| f.start >= at).collect();
         let is_speech = |f: &&Frame| f.probability >= self.rules.end_probability;
-        let first_speech = recent.iter().find(is_speech).map(|f| f.start);
+        let first_speech = if in_speech {
+            Some(at)
+        } else {
+            recent.iter().find(is_speech).map(|f| f.start)
+        };
         let last = recent.iter().rev().find(is_speech);
         self.open = Some(Open {
             start: at,
             first_speech,
-            last_speech: last.map_or(at, |f| f.start + FRAME),
+            last_speech: last.map_or(at + if in_speech { FRAME / 2 } else { 0 }, |f| {
+                f.start + FRAME
+            }),
             silent_frames: open.silent_frames,
             continued: true,
             recent,
