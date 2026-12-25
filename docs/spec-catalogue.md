@@ -1,0 +1,88 @@
+# Isonomic Inference: spec, the catalogue
+
+Part of [spec.md](spec.md): who made each model, what it is, where to read
+about it and what one may do with it. What is built is in
+[status.md](status.md).
+
+## The things and how they link
+
+```
+Maker ──makes──► Family ──has──► Model ──comes as──► Package
+                                  │  ├─ under ► Licence
+                                  │  └─ runs on ► Engine
+                                  └─ links: model card, website, GitHub, paper, announcement
+```
+
+| Thing | What it is | Where it lives |
+| --- | --- | --- |
+| Maker | Who trained it; may have a parent (Qwen, parent Alibaba) | `crates/library/catalogue/makers.json` |
+| Family | A name shared by sizes and releases (Qwen3.5) | `catalogue/families.json` |
+| Model | One trained model; every fact about it, once | `catalogue/models/{text,search,speech}.json` |
+| Package | One way to install it: a quantisation and its files | the manifest's entries, as before |
+| Licence | What anyone may do with it | `catalogue/licences.json` |
+| Engine | The program that runs a package | `catalogue/engines.json` |
+
+- A package is a manifest entry. Its `family` field names its model
+  record. Package ids are unchanged, so installed models, presets and
+  settings keep working.
+- `Catalogue::builtin()` (module `model_catalogue`) loads the files over `Manifest::builtin()` and
+  checks every link. It refuses: an id listed twice; a model, family or
+  maker that names an unknown maker, family, licence, engine, parent or
+  replaced model; a family and its model from different makers; a licence
+  that refuses commercial use; an engine that cannot do one of its model's
+  jobs or read its package's format; a model with no package; a package
+  with no model.
+- Until the duplicated fields leave the manifest entries, a package must
+  agree with its model: its capabilities are the model's jobs, its
+  licence name is the licence's name, its publisher is the maker's name,
+  and every ability of the model is among its tags. The record leads: a
+  tag the record leaves out was disproved by a real run (Phi-4 mini makes
+  no tool calls) or does not work yet (`vision`).
+
+## A model record
+
+R is required. A value we do not have is left out, never guessed.
+
+| Field | | Notes |
+| --- | --- | --- |
+| `id`, `name`, `family`, `maker` | R | `id` is the packages' `family` |
+| `about` | R | One line of ours, at most 80 characters |
+| `jobs` | R | The capabilities: `chat`, `embeddings`, `rerank`, `transcription`, `speech_detection` |
+| `engine`, `licence` | R | Ids in their files |
+| `links.model_card` | R | The maker's own page for the weights |
+| `links.website`, `github`, `paper`, `announcement` | | From the model card. A paper is the maker's own, as the card asks to cite it, never a method the model builds on |
+| `released` | | `YYYY-MM-DD`, the day the maker published the weights on Hugging Face |
+| `parameters` | | All weights, every expert counted, from Hugging Face |
+| `languages` | | ISO 639-1 codes the model card names |
+| `abilities` | | `tools`, `reasoning`, `code`, `word-times`; `vision` stays off until reading pictures works |
+| `replaces` | | The record this release follows |
+
+From the jobs follow, in code: the **kind** (`text` for chat, `search` for
+embeddings and rerank, `speech` for transcription and speech detection),
+what it **accepts** and **makes** (`text`, `image`, `audio`, `vectors`,
+`scores`, `segments`), and Hugging Face's task name.
+
+A maker has at least one of `website`, `github`, `hugging_face`. A `logo`
+is optional, with a `permission` of `granted`, `open-terms`, `not-asked` or
+`refused`; a public build shows it only for the first two, and otherwise
+draws the name's first letter. No maker has a logo yet.
+
+A licence has `name` (SPDX), `url`, `commercial` (`yes`, `limits`, `no`),
+and optionally `conditions` and `excluded_regions`.
+
+## The record an engine sends
+
+`Package::record()` gives a `CatalogueRecord`, flat, for apps: `id` (the
+package), `model`, `name`, `kind`, `jobs`, `accepts`, `makes`, `about`,
+`maker` (the whole maker), `family` (`id`, `name`), `links`, `licence` (the
+whole licence), `released`, `parameters`, `languages`, `abilities`,
+`engine`, `quantisation`, `download_bytes` (all its files), `min_ram_gb`,
+`proven` (our engine has loaded it and had an answer: the entry is not a
+draft) and `published_by` (the Hugging Face account that put the files up,
+when it is not the model card's, such as `unsloth`).
+
+## What is in it
+
+36 models from 13 makers: 27 for chat, 6 for embeddings and 1 for reranking
+(the 34 local models of before), and two for speech: Cohere Transcribe 2.0
+Nano (two packages) and Silero VAD v6.2.

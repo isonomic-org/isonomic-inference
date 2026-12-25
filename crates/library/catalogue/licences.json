@@ -1,0 +1,6 @@
+{
+  "licences": [
+    {"id": "apache-2.0", "name": "Apache-2.0", "url": "https://www.apache.org/licenses/LICENSE-2.0", "commercial": "yes", "conditions": "Keep the licence and notices; state changes you made."},
+    {"id": "mit", "name": "MIT", "url": "https://opensource.org/license/mit", "commercial": "yes", "conditions": "Keep the copyright and licence notice."}
+  ]
+}

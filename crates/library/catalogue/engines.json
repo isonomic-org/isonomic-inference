@@ -1,0 +1,6 @@
+{
+  "engines": [
+    {"id": "llama-server", "name": "llama.cpp server", "github": "https://github.com/ggml-org/llama.cpp", "jobs": ["chat", "embeddings", "rerank"], "formats": ["gguf"]},
+    {"id": "transcribe-cpp", "name": "transcribe.cpp", "github": "https://github.com/handy-computer/transcribe.cpp", "jobs": ["transcription", "speech_detection"], "formats": ["gguf"]}
+  ]
+}
