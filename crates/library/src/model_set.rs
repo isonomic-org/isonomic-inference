@@ -37,15 +37,8 @@ pub async fn ensure_model_files(
     ensure_model_files_from(&[&source], specs, cache_dir, options, progress).await
 }
 
-/// [`ensure_model_files`] reading each file from the sources in order, as
-/// [`crate::ensure_model_from_any`] does.
-pub async fn ensure_model_files_from(
-    sources: &[&dyn WeightSource],
-    specs: &[ModelSpec],
-    cache_dir: &Path,
-    options: &DownloadOptions,
-    mut progress: impl FnMut(DownloadProgress),
-) -> Result<Vec<PathBuf>, ModelError> {
+/// Refuse a set that could not be fetched whatever is on the disk.
+pub(crate) fn check_specs(specs: &[ModelSpec]) -> Result<(), ModelError> {
     if specs.is_empty() {
         return Err(ModelError::InvalidFileName {
             name: String::new(),
@@ -67,6 +60,19 @@ pub async fn ensure_model_files_from(
         }
         download_limit(spec)?;
     }
+    Ok(())
+}
+
+/// [`ensure_model_files`] reading each file from the sources in order, as
+/// [`crate::ensure_model_from_any`] does.
+pub async fn ensure_model_files_from(
+    sources: &[&dyn WeightSource],
+    specs: &[ModelSpec],
+    cache_dir: &Path,
+    options: &DownloadOptions,
+    mut progress: impl FnMut(DownloadProgress),
+) -> Result<Vec<PathBuf>, ModelError> {
+    check_specs(specs)?;
     let total_bytes = specs
         .iter()
         .fold(0u64, |sum, spec| sum.saturating_add(spec.size_bytes));

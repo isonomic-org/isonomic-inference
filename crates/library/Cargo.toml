@@ -8,6 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+isonomic-estimate = { path = "../estimate" }
 isonomic-inference-core = { path = "../inference-core" }
 async-trait = { workspace = true }
 bytes = { workspace = true }

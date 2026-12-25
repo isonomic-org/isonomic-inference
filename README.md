@@ -29,7 +29,8 @@ Reserved crate name, not built yet: `image`. It will be a worker on top of
 
 What exists today is in [docs/status.md](docs/status.md). What the repo is
 meant to do is in [docs/spec.md](docs/spec.md) and
-[docs/spec-compute.md](docs/spec-compute.md). Where work stands, issue by
+[docs/spec-compute.md](docs/spec-compute.md) and
+[docs/spec-store.md](docs/spec-store.md). Where work stands, issue by
 issue, and which features remain, is in [docs/PROGRESS.md](docs/PROGRESS.md).
 
 The architecture documentation of this project is maintained outside this

@@ -139,7 +139,7 @@ pub(crate) async fn take_stale_part(
 }
 
 /// Whether `name` is `<file_name>.<digits>-<digits>.part`.
-fn is_part_of(name: &str, file_name: &str) -> bool {
+pub(crate) fn is_part_of(name: &str, file_name: &str) -> bool {
     let Some(middle) = name
         .strip_prefix(file_name)
         .and_then(|rest| rest.strip_prefix('.'))

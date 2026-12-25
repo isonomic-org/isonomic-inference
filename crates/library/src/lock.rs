@@ -42,6 +42,40 @@ impl Drop for FileGuard {
     }
 }
 
+/// The lock for `path` within this process.
+fn process_lock(path: &Path) -> Arc<FileLock> {
+    let mut table = table().lock().unwrap_or_else(|e| e.into_inner());
+    table.retain(|_, lock| lock.strong_count() > 0);
+    match table.get(path).and_then(Weak::upgrade) {
+        Some(lock) => lock,
+        None => {
+            let lock = Arc::new(FileLock::new(()));
+            table.insert(path.to_path_buf(), Arc::downgrade(&lock));
+            lock
+        }
+    }
+}
+
+/// [`lock_file`] without waiting: `None` while another caller, in this
+/// process or another one, works on `path`.
+pub(crate) fn try_lock_file(path: &Path) -> Option<FileGuard> {
+    let guard = process_lock(path).try_lock_owned().ok()?;
+    let mut lock_path = path.as_os_str().to_owned();
+    lock_path.push(LOCK_SUFFIX);
+    let across = match open_lock_file(Path::new(&lock_path)) {
+        None => None,
+        Some(file) => match file.try_lock() {
+            Ok(()) => Some(file),
+            Err(std::fs::TryLockError::WouldBlock) => return None,
+            Err(std::fs::TryLockError::Error(_)) => None,
+        },
+    };
+    Some(FileGuard {
+        across,
+        _guard: guard,
+    })
+}
+
 /// Wait until no other caller, in this process or another one, works on
 /// `path`. Callers must pass the same spelling of a path (the download
 /// canonicalizes the models directory first).
@@ -53,18 +87,7 @@ impl Drop for FileGuard {
 /// directory, a file system without locks), only the lock within this
 /// process is taken, as before.
 pub(crate) async fn lock_file(path: &Path) -> FileGuard {
-    let lock = {
-        let mut table = table().lock().unwrap_or_else(|e| e.into_inner());
-        table.retain(|_, lock| lock.strong_count() > 0);
-        match table.get(path).and_then(Weak::upgrade) {
-            Some(lock) => lock,
-            None => {
-                let lock = Arc::new(FileLock::new(()));
-                table.insert(path.to_path_buf(), Arc::downgrade(&lock));
-                lock
-            }
-        }
-    };
+    let lock = process_lock(path);
     let guard = Arc::clone(&lock).lock_owned().await;
     let mut lock_path = path.as_os_str().to_owned();
     lock_path.push(LOCK_SUFFIX);
@@ -104,10 +127,9 @@ pub(crate) async fn lock_file(path: &Path) -> FileGuard {
     }
 }
 
-/// Open the lock file and wait for its lock. Read and write first; read
-/// only if the file exists and is not ours to write (a lock works on
-/// either). `None` where the file cannot be opened or locked.
-fn lock_across_processes(lock_path: &Path) -> Option<std::fs::File> {
+/// Open the lock file. Read and write first; read only if the file exists
+/// and is not ours to write (a lock works on either).
+fn open_lock_file(lock_path: &Path) -> Option<std::fs::File> {
     // Only a regular file, or nothing yet, counts as the lock file: opening
     // something else, such as a named pipe, could wait for good.
     match std::fs::symlink_metadata(lock_path) {
@@ -122,9 +144,13 @@ fn lock_across_processes(lock_path: &Path) -> Option<std::fs::File> {
         .or_else(|_| std::fs::File::open(lock_path))
         .ok()?;
     // Something other than a file at that path is not a lock file.
-    if !file.metadata().ok()?.is_file() {
-        return None;
-    }
+    file.metadata().ok()?.is_file().then_some(file)
+}
+
+/// Open the lock file and wait for its lock. `None` where the file cannot
+/// be opened or locked.
+fn lock_across_processes(lock_path: &Path) -> Option<std::fs::File> {
+    let file = open_lock_file(lock_path)?;
     loop {
         match file.lock() {
             Ok(()) => return Some(file),

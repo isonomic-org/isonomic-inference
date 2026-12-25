@@ -125,8 +125,9 @@ The engine (`isonomic-capsule`):
   `ensure_model_files_from` with the device first and the published
   source after it. Priority below model calls and pausing on a relayed or
   metered path are the engine's.
-- Keeps when each file was last used, which are pinned and loaded, and
-  calls `plan_eviction` and `WeightStore::remove`.
+- Keeps models in a `ModelStore` ([spec-store.md](spec-store.md)) and tells
+  it which are loaded and what the person's limit is; or keeps the files
+  itself and calls `plan_eviction` and `WeightStore::remove`.
 
 The SDK (`isonomic-sdk`): the `weights` stream's framing. This repository
 needs four messages: a list of SHA-256 hashes asked about and the list

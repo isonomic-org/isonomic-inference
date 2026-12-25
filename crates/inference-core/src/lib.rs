@@ -15,6 +15,7 @@ pub mod clock;
 pub mod gate;
 pub mod model;
 pub mod tools;
+pub mod weights;
 
 pub use chat::{
     ChatChunk, ChatMessage, ChatRequest, CostEstimate, EmbedRequest, Embeddings, ModelInfo,
@@ -24,3 +25,4 @@ pub use clock::{timeout, Clock, ManualClock, Sleep, SystemClock};
 pub use gate::{FixedGate, RamDenial, RamGate, Reservation, ReservingGate};
 pub use model::{Capability, EmbedKind, EmbedPrefixes, License, ModelMetadata, ModelRef};
 pub use tools::{ChatTool, ChatToolCall, ToolCallAssembler, ToolCallDelta};
+pub use weights::{NotAWeightsId, WeightsId};

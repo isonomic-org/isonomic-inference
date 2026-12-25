@@ -547,6 +547,7 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+ "thiserror",
  "tokio",
 ]
 
@@ -581,6 +582,7 @@ dependencies = [
  "bytes",
  "futures-util",
  "hex",
+ "isonomic-estimate",
  "isonomic-inference-core",
  "isonomic-inference-testkit",
  "libc",
