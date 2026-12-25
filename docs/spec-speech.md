@@ -14,6 +14,24 @@ memory: this crate never writes it to disk and never uses the network.
 samples. One call takes 20 ms to 30 minutes, less when the model has its
 own limit; a sample that is not a number is refused.
 
+## Models
+
+In the catalogue (`crates/library/models/speech.json`), each pinned to a
+commit, with the SHA-256 of a real download:
+
+| Entry | Capability | Size | Licence |
+| --- | --- | --- | --- |
+| `cohere-transcribe-2.0-nano-q8-0` | `transcription` | 528 MB | Apache-2.0 |
+| `cohere-transcribe-2.0-nano-q4-k-m` | `transcription` | 335 MB | Apache-2.0 |
+| `silero-vad-v6.2-f32` | `speech_detection` | 1.2 MB | MIT |
+
+Q8 is the one to use; Q4 is a smaller file. The model knows ar, de, el,
+en, es, fr, it, ja, ko, nl, pl, pt, vi and zh. These are not models for the
+model server.
+
+`examples/transcribe.rs` runs a WAV file through the runner, and
+`examples/dictate.rs` through the worker, as the engine does.
+
 ## The runner
 
 ```rust

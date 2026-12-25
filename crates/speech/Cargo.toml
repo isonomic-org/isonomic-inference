@@ -27,6 +27,10 @@ worker = [
 name = "isonomic-speech-worker"
 required-features = ["worker"]
 
+[[example]]
+name = "dictate"
+required-features = ["worker"]
+
 [dependencies]
 bytes = { workspace = true, optional = true }
 http-body-util = { version = "0.1", optional = true }
@@ -46,6 +50,7 @@ isonomic-inference-testkit = { path = "../testkit" }
 isonomic-speech-client = { path = "../speech-client" }
 isonomic-worker = { path = "../worker" }
 tempfile = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
 
 [lints]
 workspace = true
