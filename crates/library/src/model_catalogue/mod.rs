@@ -78,9 +78,13 @@ pub enum CatalogueError {
 /// package file never spells them out; they are filled in from the record.
 pub const FILLED_FROM_RECORD: [&str; 5] = ["capabilities", "license", "publisher", "about", "tags"];
 
+/// The same facts as a model record names them. A package file that uses
+/// one of these is refused too, rather than having it silently ignored.
+const RECORD_NAMES: [&str; 4] = ["jobs", "licence", "maker", "abilities"];
+
 /// The catalogue's files, as text: its own, and the manifest's package
-/// files (the first with the defaults, as [`Manifest::from_parts`] reads
-/// them).
+/// files. `manifest` holds the defaults and packages, `packages` further
+/// packages only. Packages leave out the fields in [`FILLED_FROM_RECORD`].
 #[derive(Debug, Clone, Copy)]
 pub struct CatalogueFiles<'a> {
     pub makers: &'a str,
@@ -226,7 +230,8 @@ impl Catalogue {
 /// Fill a package as written with the fields of its model record: what it
 /// can do, its licence, its maker's name, its one line and its abilities.
 fn fill(entry: &mut Map<String, Value>, records: &Records) -> Result<(), String> {
-    if let Some(field) = FILLED_FROM_RECORD.iter().find(|f| entry.contains_key(**f)) {
+    let mut repeated = FILLED_FROM_RECORD.iter().chain(&RECORD_NAMES);
+    if let Some(field) = repeated.find(|f| entry.contains_key(**f)) {
         return Err(format!(
             "{field} belongs to the model record, not to the package"
         ));

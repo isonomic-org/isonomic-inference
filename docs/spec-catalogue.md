@@ -33,12 +33,14 @@ Maker ──makes──► Family ──has──► Model ──comes as──�
   jobs or read its package's format; a model with no package; a package
   with no model.
 - A fact has one home. A package file holds only the package's own
-  facts: its id, name, quantisation, files, size, context, memory and
-  draft flag. Its capabilities (the model's jobs), licence (name, URL and
+  facts: its id, name, `family` (its model record), format, quantisation,
+  file name, source address, SHA-256, split files, size, context, memory,
+  embedding prefixes, `always_reasons` and draft flag. Its capabilities (the model's jobs), licence (name, URL and
   whether commercial use is allowed), publisher (the maker's name), one
   line (`about`) and tags (the model's abilities) are filled in from its
   model record when the catalogue is loaded, and a package file that
-  spells one of them out is refused. `Manifest::builtin()` is the
+  spells one of them out, under the entry's name or the record's (`jobs`,
+  `licence`, `maker`, `abilities`), is refused. `Manifest::builtin()` is the
   catalogue's manifest, so every reader of an entry gets the record's
   values. `vision` is among no tags until reading pictures works.
 

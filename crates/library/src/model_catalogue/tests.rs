@@ -279,7 +279,7 @@ fn a_package_without_a_record_or_a_record_without_a_package_is_refused() {
 
 #[test]
 fn a_package_that_spells_out_a_fact_of_its_record_is_refused() {
-    for field in FILLED_FROM_RECORD {
+    for field in FILLED_FROM_RECORD.into_iter().chain(RECORD_NAMES) {
         let mut files = Files::builtin();
         files.package("qwen3.5-4b-q4-k-m")[field] = "repeated".into();
         match refused(&files) {
@@ -294,26 +294,25 @@ fn a_package_that_spells_out_a_fact_of_its_record_is_refused() {
 #[test]
 fn a_package_takes_every_filled_fact_from_its_record() {
     let mut files = Files::builtin();
-    let model = files.model("qwen3.5-4b");
+    let model = files.model("qwen3.5-2b");
     model["about"] = "Changed in one place.".into();
     model["abilities"] = serde_json::json!(["code"]);
-    model["jobs"] = serde_json::json!(["chat"]);
-    files.licences["licences"][0]["url"] = "https://example.invalid/licence".into();
+    model["jobs"] = serde_json::json!(["embeddings"]);
+    let apache = &mut files.licences["licences"][0];
+    apache["url"] = "https://example.invalid/licence".into();
+    apache["commercial"] = "limits".into();
     let catalogue = files.load().unwrap();
     let package = catalogue
-        .package(&ModelRef::new("qwen3.5-4b-q4-k-m"))
+        .package(&ModelRef::new("qwen3.5-2b-q4-k-m"))
         .unwrap();
     let entry = package.entry;
     assert_eq!(entry.about.as_deref(), Some("Changed in one place."));
     assert_eq!(entry.tags, ["code"]);
-    assert_eq!(entry.meta.capabilities, [Capability::Chat]);
-    assert_eq!(
-        entry.publisher.as_deref(),
-        Some(package.maker.name.as_str())
-    );
-    assert_eq!(entry.meta.license.name, package.licence.name);
-    assert_eq!(entry.meta.license.url, package.licence.url);
-    assert!(entry.meta.license.commercial_use);
+    assert_eq!(entry.meta.capabilities, [Capability::Embeddings]);
+    assert_eq!(entry.publisher.as_deref(), Some("Qwen"));
+    assert_eq!(entry.meta.license.name, "Apache-2.0");
+    assert_eq!(entry.meta.license.url, "https://example.invalid/licence");
+    assert!(entry.meta.license.commercial_use, "limits still allow it");
 }
 
 #[test]
