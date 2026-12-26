@@ -51,7 +51,8 @@
       "size_bytes": 12109566624,
       "context_length": 131072,
       "min_ram_gb": 16,
-      "draft": true
+      "always_reasons": true,
+      "draft": false
     },
     {
       "id": "granite-4.2-3b-q4-k-m",
