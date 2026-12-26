@@ -8,6 +8,28 @@ The spec is [spec.md](spec.md). Entries of 13 and 14 December 2026 are in
 [status-archive-2.md](status-archive-2.md), and earlier ones in
 [status-archive.md](status-archive.md).
 
+## 2026-12-26 · A package holds only its own facts
+
+Spec: [spec-catalogue.md](spec-catalogue.md).
+
+- The package files no longer repeat their model record: `capabilities`,
+  `license`, `publisher`, `about` and `tags` are filled in from it when
+  the catalogue loads, and a package file that spells one out is refused.
+  `Manifest::builtin()` is now `Catalogue::builtin().into_manifest()`.
+- `CatalogueFiles` names the package files too; `Catalogue::from_files`
+  takes no manifest. The checks that a package agreed with its record are
+  gone, because it cannot disagree.
+- Tests: `crates/library/src/model_catalogue/tests.rs`.
+
+What a reader of an entry sees change:
+
+- No entry has the `vision` tag (17 had it; reading pictures is not built).
+- A licence's URL is the licence text, not the model's page.
+- Eight entries' lines are now their record's, which were written later:
+  EmbeddingGemma 2, Qwen3 Reranker 0.6B, Gemma 4 E4B and 26B-A4B, Phi-4
+  mini (which no longer claims function calling), DeepSeek R1 0528 Qwen3
+  8B, Qwen3.5 4B and the smaller Cohere Transcribe package.
+
 ## 2026-12-25 · Draft catalogue models downloaded and tried
 
 Every entry still marked as a draft was downloaded with `cargo xtask fetch`

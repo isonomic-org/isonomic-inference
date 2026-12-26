@@ -50,8 +50,10 @@ Types every other crate agrees on. No process, network or file-system code.
 
 ### library
 
-- A manifest of known models, compiled in from `crates/library/models.json`:
-  name, source URL, SHA-256, size, license, capabilities, context length.
+- A manifest of known models, compiled in from `crates/library/models.json`
+  and `models/*.json`: name, source URL, SHA-256, size, context length.
+  Capabilities, license, publisher, one line and tags are filled in from
+  the model's catalogue record ([spec-catalogue.md](spec-catalogue.md)).
 - Every entry records its license. An entry whose license does not allow
   commercial use is rejected when the manifest is loaded.
 - An entry is a draft until its hash has been confirmed against a real

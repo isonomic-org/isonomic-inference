@@ -3,16 +3,21 @@
 
 //! The manifest of known models.
 //!
-//! The data lives in `models.json` next to this crate's manifest, with more
-//! entries in `models/*.json` (split to keep each file small), and is
-//! compiled in. Every entry records where the file comes from, its SHA-256,
-//! its size, what it can do and its license. An entry whose license does not
-//! allow commercial use is rejected when the manifest is loaded.
+//! The built-in packages live in `models.json` next to this crate's manifest,
+//! with more in `models/*.json` (split to keep each file small), and are
+//! compiled in. A built-in package holds only its own facts: where its file
+//! comes from, its SHA-256, its size and how it is quantised. What it can
+//! do, its licence, its maker and its one line belong to its model record
+//! and are filled in from the catalogue ([`crate::model_catalogue`]). A
+//! manifest read with [`Manifest::from_json`] spells every entry out in
+//! full. An entry whose license does not allow commercial use is rejected
+//! when the manifest is loaded.
 
 use std::collections::{BTreeMap, HashSet};
 
 use isonomic_inference_core::{Capability, EmbedPrefixes, ModelMetadata, ModelRef, WeightsId};
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 
 use crate::describe::{description_problem, ModelFormat};
 use crate::download::ModelSpec;
@@ -23,10 +28,10 @@ use crate::model_files::{files_problem, is_sha256_hex, ModelFile};
 /// profile's budget (up to 4 GB).
 pub const DEFAULT_MODEL_MAX_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 
-const BUILTIN: &str = include_str!("../models.json");
+pub(crate) const BUILTIN: &str = include_str!("../models.json");
 
 /// The other built-in files: `models` lists only, no defaults.
-const BUILTIN_MORE: [&str; 5] = [
+pub(crate) const BUILTIN_MORE: [&str; 5] = [
     include_str!("../models/google.json"),
     include_str!("../models/mistral.json"),
     include_str!("../models/more.json"),
@@ -140,13 +145,14 @@ struct ManifestFile {
     /// The default chat model by the machine's memory in GB, as text keys.
     #[serde(default)]
     default_chat_by_ram: BTreeMap<String, ModelRef>,
-    models: Vec<ModelEntry>,
+    /// Entries as written, before any fields are filled in.
+    models: Vec<Map<String, Value>>,
 }
 
 /// A further file of entries.
 #[derive(Debug, Deserialize)]
 struct MoreFile {
-    models: Vec<ModelEntry>,
+    models: Vec<Map<String, Value>>,
 }
 
 /// The list of known models and which ones are the defaults.
@@ -177,10 +183,10 @@ pub enum ManifestError {
 }
 
 impl Manifest {
-    /// The manifest compiled into this crate.
+    /// The manifest compiled into this crate: the built-in packages, filled
+    /// in from their model records.
     pub fn builtin() -> Self {
-        Self::from_parts(BUILTIN, &BUILTIN_MORE)
-            .expect("the built-in manifest is checked by this crate's tests")
+        crate::model_catalogue::Catalogue::builtin().into_manifest()
     }
 
     /// Parse and validate a manifest.
@@ -191,18 +197,47 @@ impl Manifest {
     /// Parse and validate a manifest and further files of entries, which
     /// hold `models` only. An id listed twice anywhere is refused.
     pub fn from_parts(json: &str, more: &[&str]) -> Result<Self, ManifestError> {
+        Self::from_parts_filled(json, more, |_| Ok(()))
+    }
+
+    /// As [`from_parts`](Self::from_parts), with `fill` adding fields to
+    /// each entry as written before it is read. `fill` returns a problem
+    /// with the entry, reported against its id.
+    pub(crate) fn from_parts_filled(
+        json: &str,
+        more: &[&str],
+        fill: impl Fn(&mut Map<String, Value>) -> Result<(), String>,
+    ) -> Result<Self, ManifestError> {
         let parse = |e: serde_json::Error| ManifestError::Parse(e.to_string());
         let mut file: ManifestFile = serde_json::from_str(json).map_err(parse)?;
         for part in more {
             let extra: MoreFile = serde_json::from_str(part).map_err(parse)?;
             file.models.extend(extra.models);
         }
+        let mut entries = Vec::with_capacity(file.models.len());
         let mut seen = HashSet::new();
-        for entry in &file.models {
-            validate(entry)?;
+        for mut written in file.models {
+            let id = written
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            fill(&mut written).map_err(|problem| ManifestError::Invalid {
+                id: id.clone(),
+                problem,
+            })?;
+            let entry: ModelEntry =
+                serde_json::from_value(Value::Object(written)).map_err(|e| {
+                    ManifestError::Invalid {
+                        id: id.clone(),
+                        problem: e.to_string(),
+                    }
+                })?;
+            validate(&entry)?;
             if !seen.insert(entry.meta.id.clone()) {
                 return Err(ManifestError::Duplicate(entry.meta.id.to_string()));
             }
+            entries.push(entry);
         }
         let mut by_ram = Vec::new();
         for (gb, id) in file.default_chat_by_ram {
@@ -214,7 +249,7 @@ impl Manifest {
         }
         by_ram.sort_by_key(|(gb, _)| *gb);
         let manifest = Self {
-            entries: file.models,
+            entries,
             default_chat: file.default_chat,
             default_embeddings: file.default_embeddings,
             default_rerank: file.default_rerank,
