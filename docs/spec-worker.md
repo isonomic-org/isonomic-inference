@@ -111,3 +111,24 @@ How a worker is started:
   secret. Those arguments are refused in the caller's extra arguments.
 - **Preflight.** A spec may carry a check of the binary, run before every
   start and restart asks the gate; a failure ends the start with its error.
+
+## Clients of a worker on a socket
+
+The crate `isonomic-worker-client` is the client side every worker on a
+socket shares.
+
+- **`request`.** One HTTP/1.1 request over the socket, with `Host:
+  localhost` and a JSON body when one is given. Nothing is read from the
+  environment, so no proxy setting can redirect it. An answer longer than
+  the caller's cap fails. Dropping the request ends its connection.
+- **`Turns`.** A worker's server runs one job at a time, so its requests
+  take turns. A turn keeps the model loaded from when it is asked for,
+  waits for the turns before it, starts the server if needed, and then has
+  at most its limit on the supervisor's clock. A turn that runs out of
+  time, or whose caller gives up once it has started, has the server
+  stopped (it may still be busy with the job, and every later turn would
+  wait behind it). The turn is held until the server is gone, so the next
+  turn starts a fresh one and never reaches one being stopped. Not if the
+  server has meanwhile crashed and been started again. One `Turns` per
+  supervisor.
+

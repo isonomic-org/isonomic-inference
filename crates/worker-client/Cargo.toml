@@ -1,0 +1,27 @@
+[package]
+name = "isonomic-worker-client"
+description = "Asking a model worker on a private socket: one request at a time, a time limit, and a stop when abandoned"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+bytes = { workspace = true }
+http-body-util = "0.1"
+hyper = { version = "1", features = ["http1", "client"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+isonomic-inference-core = { path = "../inference-core" }
+isonomic-worker = { path = "../worker" }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["net", "rt", "sync"] }
+
+[dev-dependencies]
+hyper = { version = "1", features = ["http1", "server"] }
+isonomic-inference-testkit = { path = "../testkit" }
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
+
+[lints]
+workspace = true
