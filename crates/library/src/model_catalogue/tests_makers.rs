@@ -100,7 +100,8 @@ fn a_mark_is_one_or_two_letters_and_a_logo_file_must_exist() {
             "{field}"
         );
     }
-    // A record from before marks still reads, and shows the first letter.
+    // A record sent by an engine from before marks still reads, and shows
+    // the first letter; the built-in catalogue itself requires a mark.
     let bare: Maker = serde_json::from_str(r#"{"id":"x","name":"Xeno"}"#).unwrap();
     assert_eq!(bare.mark(), Mark::Monogram("X"));
     let mut files = Files::builtin();

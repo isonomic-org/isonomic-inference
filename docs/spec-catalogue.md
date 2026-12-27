@@ -99,8 +99,10 @@ turns light in dark mode; `light`; `dark`; or `full`, where the file fills
 the square) and the maker's brand `terms` page where there is one. A
 public build shows a logo only for the first two permissions, and
 otherwise the monogram. `Maker::mark()` makes that choice, so every app
-follows the same rule: `Mark::Logo` or `Mark::Monogram`. A record from
-before marks reads with an empty `mark` and shows its name's first letter. Every logo we
+follows the same rule: `Mark::Logo` or `Mark::Monogram`. The built-in
+catalogue requires a mark for every maker; only a `CatalogueRecord` sent by
+an engine from before marks reads with an empty `mark`, and then shows the
+name's first letter. Every logo we
 carry is `granted`; Silero and Thinking Machines Lab have none yet and
 show their monograms.
 

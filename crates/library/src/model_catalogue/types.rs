@@ -15,8 +15,9 @@ pub struct Maker {
     pub id: String,
     pub name: String,
     /// One or two letters drawn on the maker's monogram when it has no
-    /// logo to show, set by hand so no two makers share them. A record from
-    /// before marks reads as empty, and then shows its name's first letter.
+    /// logo to show, set by hand so no two makers share them. The built-in
+    /// catalogue requires it; a record sent by an engine from before marks
+    /// reads as empty, and then shows its name's first letter.
     #[serde(default)]
     pub mark: String,
     /// The maker this one belongs to (Qwen belongs to Alibaba).
