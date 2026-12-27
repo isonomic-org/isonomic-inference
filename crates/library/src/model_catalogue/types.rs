@@ -14,6 +14,12 @@ use crate::describe::ModelFormat;
 pub struct Maker {
     pub id: String,
     pub name: String,
+    /// One or two letters drawn on the maker's monogram when it has no
+    /// logo to show, set by hand so no two makers share them. The built-in
+    /// catalogue requires it; a record sent by an engine from before marks
+    /// reads as empty, and then shows its name's first letter.
+    #[serde(default)]
+    pub mark: String,
     /// The maker this one belongs to (Qwen belongs to Alibaba).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<String>,
@@ -23,24 +29,23 @@ pub struct Maker {
     pub github: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hugging_face: Option<String>,
-    /// The maker's mark, with what we know of our right to show it. Left
-    /// out until a file is chosen; an app then draws the name's first letter.
+    /// The maker's logo, with what we know of our right to show it. Left
+    /// out when there is none; an app then draws the monogram.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub logo: Option<Logo>,
 }
 
 impl Maker {
     /// What an app shows for this maker: its logo where a public build may
-    /// show it, and otherwise the first letter of its name.
+    /// show it and this build has the file, and otherwise its monogram.
     pub fn mark(&self) -> Mark<'_> {
         match &self.logo {
-            Some(logo) if logo.permission.may_show_publicly() => Mark::Logo(logo),
-            _ => Mark::Letter(
-                self.name
-                    .chars()
-                    .find(|c| c.is_alphanumeric())
-                    .map_or('?', |c| c.to_uppercase().next().unwrap_or(c)),
-            ),
+            Some(logo) if logo.permission.may_show_publicly() && logo.is_here() => Mark::Logo(logo),
+            _ if self.mark.is_empty() => {
+                let first = self.name.char_indices().find(|(_, c)| c.is_alphanumeric());
+                Mark::Monogram(first.map_or("?", |(at, c)| &self.name[at..at + c.len_utf8()]))
+            }
+            _ => Mark::Monogram(&self.mark),
         }
     }
 }
@@ -49,25 +54,67 @@ impl Maker {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mark<'a> {
     Logo(&'a Logo),
-    /// Drawn on a chip until the maker agrees to its logo being shown.
-    Letter(char),
+    /// The maker's one or two letters, drawn by the UI Kit's `MakerMark`.
+    Monogram(&'a str),
 }
 
 /// A maker's mark.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Logo {
+    /// The file's name in `catalogue/logos/`; read it with `logo_bytes`.
     pub file: String,
     pub permission: LogoPermission,
+    /// Who gave or cleared the permission, and when, for `granted`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub granted_by: Option<String>,
+    /// Where the drawing came from.
+    #[serde(default)]
+    pub source: String,
+    /// What goes behind the logo on its square.
+    #[serde(default)]
+    pub tile: Tile,
     /// The maker's page that says how the mark may be used.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub terms: Option<String>,
 }
 
-/// What a maker has said about showing its mark.
+impl Logo {
+    /// Whether this build has the file, in a format an app can draw.
+    pub fn is_here(&self) -> bool {
+        self.media_type().is_some() && super::logo_bytes(&self.file).is_some()
+    }
+
+    /// The file's media type, from its ending.
+    pub fn media_type(&self) -> Option<&'static str> {
+        let (_, ending) = self.file.rsplit_once('.')?;
+        match ending {
+            "svg" => Some("image/svg+xml"),
+            "png" => Some("image/png"),
+            "jpg" | "jpeg" => Some("image/jpeg"),
+            _ => None,
+        }
+    }
+}
+
+/// What goes behind a logo on its square.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Tile {
+    /// The kit's neutral square; a black logo turns light in dark mode.
+    #[default]
+    Auto,
+    Light,
+    Dark,
+    /// The file fills the square, with no padding.
+    Full,
+}
+
+/// What we know of our right to show a maker's mark.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum LogoPermission {
-    /// The maker said yes, to us.
+    /// We hold leave to show it: from the maker, or cleared by our legal
+    /// department. `granted_by` says which, and when.
     Granted,
     /// The maker's published terms allow it.
     OpenTerms,

@@ -87,12 +87,24 @@ models are in the catalogue for planning only: `Manifest::builtin()` holds
 only the packages of ready engines (`Catalogue::runnable_manifest`), so no
 list that offers a download shows them.
 
-A maker has at least one of `website`, `github`, `hugging_face`. A `logo`
-is optional, with a `permission` of `granted`, `open-terms`, `not-asked` or
-`refused`; a public build shows it only for the first two, and otherwise
-draws the name's first letter. `Maker::mark()` makes that choice, so every
-app follows the same rule: `Mark::Logo` or `Mark::Letter`. No maker has a
-logo yet, so every maker shows its letter until it agrees to its logo.
+A maker has at least one of `website`, `github`, `hugging_face`, and a
+`mark`: one or two letters, set by hand so no two makers share them (in
+any case), drawn on its monogram by the UI Kit's `MakerMark`. A `logo` is
+optional: its `file` in `crates/library/catalogue/logos/` (read with
+`logo_bytes`; `Logo::media_type` from its ending), a `permission` of
+`granted`, `open-terms`, `not-asked` or `refused`, `granted_by` (who gave
+leave and when, set exactly when `granted`), the `source` of the
+drawing, a `tile` (`auto`, the kit's neutral square, where a black logo
+turns light in dark mode; `light`; `dark`; or `full`, where the file fills
+the square) and the maker's brand `terms` page where there is one. A
+public build shows a logo only for the first two permissions, and
+otherwise the monogram. `Maker::mark()` makes that choice, so every app
+follows the same rule: `Mark::Logo` or `Mark::Monogram`. The built-in
+catalogue requires a mark for every maker; only a `CatalogueRecord` sent by
+an engine from before marks reads with an empty `mark`, and then shows the
+name's first letter. Every logo we
+carry is `granted`; Silero and Thinking Machines Lab have none yet and
+show their monograms.
 
 A package of several different files lists them in `parts`, each with a
 `role` (`weights` first, then `text-encoder`, `decoder`, `voices`), its file,

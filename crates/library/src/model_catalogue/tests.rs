@@ -8,18 +8,18 @@ use super::*;
 use crate::manifest::ManifestError;
 
 /// The built-in files, as JSON values a test may change.
-struct Files {
-    makers: Value,
-    families: Value,
-    licences: Value,
-    engines: Value,
-    models: Vec<Value>,
-    manifest: Value,
-    packages: Vec<Value>,
+pub(super) struct Files {
+    pub(super) makers: Value,
+    pub(super) families: Value,
+    pub(super) licences: Value,
+    pub(super) engines: Value,
+    pub(super) models: Vec<Value>,
+    pub(super) manifest: Value,
+    pub(super) packages: Vec<Value>,
 }
 
 impl Files {
-    fn builtin() -> Self {
+    pub(super) fn builtin() -> Self {
         let v = |s: &str| serde_json::from_str::<Value>(s).unwrap();
         let files = CatalogueFiles::builtin();
         Self {
@@ -51,7 +51,7 @@ impl Files {
             .unwrap()
     }
 
-    fn load(&self) -> Result<Catalogue, CatalogueError> {
+    pub(super) fn load(&self) -> Result<Catalogue, CatalogueError> {
         let texts = |values: &[Value]| values.iter().map(Value::to_string).collect::<Vec<_>>();
         let (models, packages) = (texts(&self.models), texts(&self.packages));
         let models: Vec<&str> = models.iter().map(String::as_str).collect();
@@ -76,7 +76,7 @@ impl Files {
     }
 }
 
-fn refused(files: &Files) -> CatalogueError {
+pub(super) fn refused(files: &Files) -> CatalogueError {
     files.load().expect_err("the catalogue should be refused")
 }
 
@@ -173,26 +173,6 @@ fn vision_stays_off_every_record_until_it_works() {
         assert!(!model.abilities.contains(&Ability::Vision), "{}", model.id);
         assert!(!model.accepts().contains(&Medium::Image), "{}", model.id);
     }
-}
-
-#[test]
-fn every_maker_is_used_or_a_parent_and_no_logo_is_shown_without_leave() {
-    let catalogue = Catalogue::builtin();
-    for maker in catalogue.makers() {
-        let used = catalogue.models().iter().any(|m| m.maker == maker.id)
-            || catalogue
-                .makers()
-                .iter()
-                .any(|m| m.parent.as_deref() == Some(&maker.id));
-        assert!(used, "maker {} is not used", maker.id);
-        assert!(
-            maker.logo.is_none(),
-            "{}: no maker has said yes yet",
-            maker.id
-        );
-    }
-    assert!(!LogoPermission::NotAsked.may_show_publicly());
-    assert!(LogoPermission::OpenTerms.may_show_publicly());
 }
 
 #[test]
@@ -409,7 +389,7 @@ fn bad_values_are_refused() {
         .iter_mut()
         .find(|m| m["id"] == "alibaba")
         .unwrap();
-    *alibaba = serde_json::json!({"id": "alibaba", "name": "Alibaba"});
+    *alibaba = serde_json::json!({"id": "alibaba", "name": "Alibaba", "mark": "Al"});
     assert!(matches!(
         refused(&files),
         CatalogueError::Invalid { thing: "maker", .. }
@@ -455,35 +435,6 @@ fn days_are_checked() {
         "abcd-ef-gh",
     ] {
         assert!(!is_day(bad), "{bad}");
-    }
-}
-
-#[test]
-fn a_maker_shows_its_first_letter_until_its_logo_may_be_shown() {
-    let catalogue = Catalogue::builtin();
-    for maker in catalogue.makers() {
-        let first = maker.name.chars().next().unwrap().to_ascii_uppercase();
-        assert_eq!(maker.mark(), Mark::Letter(first), "{}", maker.id);
-    }
-    let mut maker = catalogue.maker("mistral").unwrap().clone();
-    for (permission, shown) in [
-        (LogoPermission::Granted, true),
-        (LogoPermission::OpenTerms, true),
-        (LogoPermission::NotAsked, false),
-        (LogoPermission::Refused, false),
-    ] {
-        let logo = Logo {
-            file: "mistral.svg".into(),
-            permission,
-            terms: None,
-        };
-        maker.logo = Some(logo.clone());
-        let expected = if shown {
-            Mark::Logo(&logo)
-        } else {
-            Mark::Letter('M')
-        };
-        assert_eq!(maker.mark(), expected, "{permission:?}");
     }
 }
 

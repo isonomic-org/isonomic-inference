@@ -15,10 +15,13 @@
 //! between the parts is checked when the catalogue is loaded, so an unknown
 //! maker, family, licence or engine is refused.
 
+mod logos;
 mod record;
 mod records;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_makers;
 mod types;
 
 use serde_json::{Map, Value};
@@ -29,10 +32,11 @@ use isonomic_inference_core::ModelRef;
 use records::is_day;
 use records::{invalid, Records};
 
+pub use logos::logo_bytes;
 pub use record::{CatalogueRecord, FamilyRef, Package};
 pub use types::{
     hugging_face_task, job_media, kind_of, Ability, Commercial, Engine, Family, Kind, Licence,
-    Links, Logo, LogoPermission, Maker, Mark, Medium, ModelRecord,
+    Links, Logo, LogoPermission, Maker, Mark, Medium, ModelRecord, Tile,
 };
 
 /// The longest a model's one line may be, in characters.

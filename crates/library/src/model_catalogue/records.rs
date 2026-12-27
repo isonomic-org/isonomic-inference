@@ -9,7 +9,8 @@ use std::collections::HashSet;
 use serde::Deserialize;
 
 use super::{
-    CatalogueError, CatalogueFiles, Engine, Family, Licence, Maker, ModelRecord, MAX_ABOUT_CHARS,
+    CatalogueError, CatalogueFiles, Engine, Family, Licence, LogoPermission, Maker, ModelRecord,
+    MAX_ABOUT_CHARS,
 };
 
 #[derive(Deserialize)]
@@ -123,6 +124,39 @@ impl Records {
         }
         for link in links.into_iter().flatten() {
             https("maker", &maker.id, link)?;
+        }
+        let mark = maker.mark.chars();
+        if !(1..=2).contains(&mark.clone().count()) || !mark.clone().all(char::is_alphanumeric) {
+            return Err(invalid(
+                "maker",
+                &maker.id,
+                "mark must be one or two letters",
+            ));
+        }
+        let same = |m: &&Maker| m.id != maker.id && m.mark.eq_ignore_ascii_case(&maker.mark);
+        if let Some(other) = self.makers.iter().find(same) {
+            let problem = format!("has the same mark as {}", other.id);
+            return Err(invalid("maker", &maker.id, &problem));
+        }
+        if let Some(logo) = &maker.logo {
+            if super::logo_bytes(&logo.file).is_none() || logo.media_type().is_none() {
+                let problem = format!("logo {} is not in catalogue/logos", logo.file);
+                return Err(invalid("maker", &maker.id, &problem));
+            }
+            if let Some(terms) = &logo.terms {
+                https("maker", &maker.id, terms)?;
+            }
+            let granted = logo
+                .granted_by
+                .as_deref()
+                .is_some_and(|g| !g.trim().is_empty());
+            if (logo.permission == LogoPermission::Granted) != granted {
+                let problem = "a logo names who granted it exactly when it is granted";
+                return Err(invalid("maker", &maker.id, problem));
+            }
+            if logo.source.trim().is_empty() {
+                return Err(invalid("maker", &maker.id, "a logo names its source"));
+            }
         }
         Ok(())
     }
