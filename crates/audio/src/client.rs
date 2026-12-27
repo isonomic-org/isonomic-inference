@@ -116,20 +116,26 @@ impl AudioWorker {
     /// loaded until the answer is in. A 200 answer comes back; any other is
     /// turned into an error.
     async fn post(&self, path: &str, body: &impl Serialize) -> Result<Answer, AudioError> {
-        let _activity = self.supervisor.activity();
+        let activity = self.supervisor.activity();
         let endpoint = self.supervisor.ensure_running().await?;
         let socket = socket_of(&endpoint)?;
         let json = serde_json::to_vec(body).map_err(|e| AudioError::Failed(e.to_string()))?;
         let sent = post_json(socket, path, json);
-        let answer = timeout(self.supervisor.clock().as_ref(), self.request_timeout, sent)
-            .await
-            .ok_or_else(|| {
-                AudioError::Failed(format!(
-                    "the audio server gave no answer within {:?}",
-                    self.request_timeout
-                ))
-            })?
-            .map_err(AudioError::Failed)?;
+        let Some(answer) =
+            timeout(self.supervisor.clock().as_ref(), self.request_timeout, sent).await
+        else {
+            // The server may still be busy with the job and would make every
+            // later request wait behind it: stop it, and the next request
+            // starts a fresh one.
+            drop(activity);
+            self.supervisor.stop().await;
+            return Err(AudioError::Failed(format!(
+                "the audio server gave no answer within {:?}; it was stopped",
+                self.request_timeout
+            )));
+        };
+        let answer = answer.map_err(AudioError::Failed)?;
+        drop(activity);
         if answer.status == StatusCode::OK {
             return Ok(answer);
         }

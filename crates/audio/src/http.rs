@@ -10,7 +10,9 @@ use bytes::Bytes;
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::header::{CONTENT_TYPE, HOST};
 use hyper::{Method, Request, StatusCode};
+#[cfg(unix)]
 use hyper_util::rt::TokioIo;
+#[cfg(unix)]
 use tokio::net::UnixStream;
 
 /// The most an answer may hold: ten minutes of 48 kHz stereo sound as
@@ -24,7 +26,9 @@ pub(crate) struct Answer {
     pub body: Bytes,
 }
 
-/// `POST {path}` with a JSON body, on the socket at `socket`.
+/// `POST {path}` with a JSON body, on the socket at `socket`. Dropping the
+/// future part way ends the connection too.
+#[cfg(unix)]
 pub(crate) async fn post_json(socket: &Path, path: &str, json: Vec<u8>) -> Result<Answer, String> {
     let stream = UnixStream::connect(socket)
         .await
@@ -32,8 +36,9 @@ pub(crate) async fn post_json(socket: &Path, path: &str, json: Vec<u8>) -> Resul
     let (mut sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(stream))
         .await
         .map_err(|e| format!("could not talk to the audio server: {e}"))?;
-    // The connection is driven until the answer has been read, then dropped.
-    let driving = tokio::spawn(connection);
+    // The connection is driven until the answer has been read, or until
+    // this future is dropped, then closed.
+    let _driving = AbortOnDrop(tokio::spawn(connection));
     let request = Request::builder()
         .method(Method::POST)
         .uri(path)
@@ -55,6 +60,23 @@ pub(crate) async fn post_json(socket: &Path, path: &str, json: Vec<u8>) -> Resul
         Ok(Answer { status, body })
     }
     .await;
-    driving.abort();
     result
+}
+
+/// No sockets off Unix, where no worker runs either.
+#[cfg(not(unix))]
+pub(crate) async fn post_json(
+    _socket: &Path,
+    _path: &str,
+    _json: Vec<u8>,
+) -> Result<Answer, String> {
+    Err("the audio server needs a Unix system".into())
+}
+
+struct AbortOnDrop<T>(tokio::task::JoinHandle<T>);
+
+impl<T> Drop for AbortOnDrop<T> {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
 }

@@ -41,7 +41,9 @@ lifecycle is the worker's ([spec-worker.md](spec-worker.md)).
 - Each request starts the server if needed and keeps the model loaded until
   its answer is in, for at most `request_timeout` (30 minutes by default,
   `DEFAULT_REQUEST_TIMEOUT`, on the supervisor's clock); a request still
-  waiting then fails, so a hung server cannot hold the model forever. An answer must start as a WAV file does (`RIFF`,
+  waiting then fails and the server is stopped, so a hung server neither
+  holds the model forever nor makes later requests wait behind its job;
+  the next request starts a fresh one. An answer must start as a WAV file does (`RIFF`,
   `WAVE`) and is at most `MAX_ANSWER_BYTES` (256 MiB).
 - A 4xx answer of type `invalid_request_error` (an unknown voice, an option
   the model does not take) is `AudioError::Refused`; any other failure is

@@ -154,8 +154,9 @@ async fn speech_is_asked_for_over_the_socket_and_comes_back_as_a_wav_file() {
         "{err}"
     );
 
-    // A server that never answers is given up on, and the model is idle
-    // again.
+    // A server that never answers is given up on and stopped, so the next
+    // request does not wait behind its job.
+    let pid = rig.worker.supervisor().pid().await.unwrap();
     let silent = SpeechRequest {
         voice: Some("silent".into()),
         ..Default::default()
@@ -163,6 +164,8 @@ async fn speech_is_asked_for_over_the_socket_and_comes_back_as_a_wav_file() {
     let err = rig.worker.speak(&silent).await.unwrap_err();
     assert!(err.to_string().contains("no answer within"), "{err}");
     assert_eq!(rig.worker.supervisor().in_flight(), 0);
+    assert!(process_gone(pid), "the hung server was left running");
+    assert!(!socket.exists());
 
     // A voice does not make music.
     let music = MusicRequest::default();
@@ -170,11 +173,6 @@ async fn speech_is_asked_for_over_the_socket_and_comes_back_as_a_wav_file() {
         rig.worker.make_music(&music).await,
         Err(AudioError::WrongJob(_))
     ));
-
-    let pid = rig.worker.supervisor().pid().await.unwrap();
-    rig.worker.supervisor().stop().await;
-    assert!(process_gone(pid));
-    assert!(!socket.exists());
 }
 
 #[tokio::test(flavor = "multi_thread")]
