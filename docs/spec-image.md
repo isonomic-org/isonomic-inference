@@ -53,9 +53,11 @@ worker's ([spec-worker.md](spec-worker.md)).
 - A job is submitted (202, with its id) and asked after
   (`GET /sdcpp/v1/jobs/{id}`, every `poll_interval`, 500 ms by default)
   until it is `completed`, `failed` or `cancelled`. An id that is not
-  plain letters, digits, `-` and `_` is not put in a path. A job whose
-  progress can no longer be read once it was taken has the server stopped
-  (`Settled::Busy`), as it may still be at it.
+  plain letters, digits, `-` and `_` is not put in a path. A job the
+  server may have taken but no one can follow has the server stopped
+  (`Settled::Busy`), as it may still be at it: its submission got no
+  answer, or a 202 with no id, or its progress can no longer be read. Only
+  a submission answered with a refusal leaves the server running.
 - Jobs take turns (`Turns`, [spec-worker.md](spec-worker.md#clients-of-a-worker-on-a-socket)),
   each of at most `request_timeout` (an hour by default,
   `DEFAULT_REQUEST_TIMEOUT`). A job that runs out of time or is given up

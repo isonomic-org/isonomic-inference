@@ -104,6 +104,11 @@ pub const RESERVED_ARGS: &[&str] = &[
     "--embd-dir",
     "--dgl-dir",
     "--output-dir",
+    // Output paths of the same project's command-line tool, should its
+    // options reach the server.
+    "--output",
+    "-o",
+    "--preview-path",
     // Threads, and print-and-exit.
     "--threads",
     "-t",
@@ -339,7 +344,10 @@ impl Owned {
             ],
             WorkerAddress::Unix(path) => vec!["--listen-ip".into(), path.clone().into()],
         };
-        let folder = |name: &str| self.work_dir.join(name).into_os_string();
+        // The folders as checked before the start: with links resolved.
+        let work_dir =
+            std::fs::canonicalize(&self.work_dir).unwrap_or_else(|_| self.work_dir.clone());
+        let folder = |name: &str| work_dir.join(name).into_os_string();
         args.extend([
             "--diffusion-model".into(),
             self.files.weights.clone().into(),

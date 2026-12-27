@@ -66,6 +66,7 @@ async fn answer(request: SocketRequest, seen: Shared) -> (StatusCode, Bytes) {
                 StatusCode::TOO_MANY_REQUESTS,
                 json!({ "error": "job queue is full" }),
             ),
+            "lost" => reply(StatusCode::ACCEPTED, json!({})),
             _ => reply(
                 StatusCode::ACCEPTED,
                 json!({ "id": prompt, "poll_url": "" }),
@@ -262,16 +263,16 @@ async fn a_job_past_its_time_limit_has_its_server_stopped() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_job_whose_progress_is_lost_has_its_server_stopped() {
-    let rig = rig(Family::ZImage, Duration::from_secs(30)).await;
-    let pid = rig.worker.supervisor().pid().await.unwrap();
-    let err = rig.worker.make_image(&prompt("vanish")).await.unwrap_err();
-    assert!(matches!(err, ImageError::Failed(_)), "{err}");
-    assert!(
-        process_gone(pid),
-        "the server was left running a job no one follows"
-    );
-    assert!(!rig.socket.exists());
+async fn a_job_taken_but_lost_has_its_server_stopped() {
+    // Its progress cannot be read, or its id never came back.
+    for text in ["vanish", "lost"] {
+        let rig = rig(Family::ZImage, Duration::from_secs(30)).await;
+        let pid = rig.worker.supervisor().pid().await.unwrap();
+        let err = rig.worker.make_image(&prompt(text)).await.unwrap_err();
+        assert!(matches!(err, ImageError::Failed(_)), "{text}: {err}");
+        assert!(process_gone(pid), "{text}: the server was left running");
+        assert!(!rig.socket.exists());
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

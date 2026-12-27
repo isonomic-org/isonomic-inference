@@ -12,7 +12,7 @@ use base64::Engine as _;
 use bytes::Bytes;
 use isonomic_inference_core::{Clock, RamGate, SystemClock};
 use isonomic_worker::{WorkerError, WorkerSupervisor};
-use isonomic_worker_client::{request, Method, Settled, StatusCode, TurnError, Turns};
+use isonomic_worker_client::{request, Answer, Method, Settled, StatusCode, TurnError, Turns};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 
@@ -171,18 +171,9 @@ impl ImageWorker {
         let clock = Arc::clone(self.supervisor().clock());
         let poll_interval = self.poll_interval;
         let ran = self.turns.take_settled(|socket| async move {
-            let submitted: Result<Submitted, _> = call(
-                &socket,
-                Method::POST,
-                path,
-                Some(json),
-                StatusCode::ACCEPTED,
-            )
-            .await;
-            let id = match submitted {
-                Ok(submitted) => submitted.id,
-                // Not taken: the server has nothing of this job.
-                Err(err) => return (Err(err), Settled::Idle),
+            let id = match submit(&socket, path, json).await {
+                Ok(id) => id,
+                Err((err, settled)) => return (Err(err), settled),
             };
             match follow(&socket, &id, clock.as_ref(), poll_interval).await {
                 Ok(ended) => (ended, Settled::Idle),
@@ -195,6 +186,19 @@ impl ImageWorker {
     }
 }
 
+/// Submit a job; its id once taken. A failure says whether the server may
+/// have taken it all the same: unless it answered with a refusal, it may.
+async fn submit(socket: &Path, path: &str, json: Vec<u8>) -> Result<String, (ImageError, Settled)> {
+    let answer = send(socket, Method::POST, path, Some(json))
+        .await
+        .map_err(|err| (err, Settled::Busy))?;
+    let taken = answer.status == StatusCode::ACCEPTED;
+    let settled = if taken { Settled::Busy } else { Settled::Idle };
+    read::<Submitted>(answer, StatusCode::ACCEPTED)
+        .map(|submitted| submitted.id)
+        .map_err(|err| (err, settled))
+}
+
 /// Ask after job `id` until it ends. The outer error is when its progress
 /// could not be read; the inner one is the job's own failure.
 async fn follow(
@@ -205,7 +209,7 @@ async fn follow(
 ) -> Result<Result<JobResult, ImageError>, ImageError> {
     let poll = format!("/sdcpp/v1/jobs/{}", job_id(id)?);
     loop {
-        let job: JobState = call(socket, Method::GET, &poll, None, StatusCode::OK).await?;
+        let job: JobState = call(socket, Method::GET, &poll, StatusCode::OK).await?;
         match job.status.as_str() {
             "completed" => {
                 return Ok(job
@@ -229,12 +233,25 @@ async fn call<T: DeserializeOwned>(
     socket: &Path,
     method: Method,
     path: &str,
-    body: Option<Vec<u8>>,
     expected: StatusCode,
 ) -> Result<T, ImageError> {
-    let answer = request(socket, method, path, body, MAX_ANSWER_BYTES)
+    read(send(socket, method, path, None).await?, expected)
+}
+
+async fn send(
+    socket: &Path,
+    method: Method,
+    path: &str,
+    body: Option<Vec<u8>>,
+) -> Result<Answer, ImageError> {
+    request(socket, method, path, body, MAX_ANSWER_BYTES)
         .await
-        .map_err(ImageError::Failed)?;
+        .map_err(ImageError::Failed)
+}
+
+/// An answer's body as `T` when its status is `expected`; otherwise the
+/// error it says.
+fn read<T: DeserializeOwned>(answer: Answer, expected: StatusCode) -> Result<T, ImageError> {
     if answer.status == expected {
         return serde_json::from_slice(&answer.body)
             .map_err(|e| ImageError::Failed(format!("unreadable answer: {e}")));
