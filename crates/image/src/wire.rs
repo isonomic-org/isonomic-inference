@@ -13,6 +13,12 @@ use crate::size::{fit, matching, picture_size};
 /// The longest video asked for, in frames: ten seconds at 16 a second.
 pub const MAX_VIDEO_FRAMES: u32 = 161;
 
+/// The most sampling steps a job may ask for.
+pub const MAX_STEPS: u32 = 100;
+
+/// The fastest frame rate a video may ask for.
+pub const MAX_FPS: u32 = 60;
+
 /// A picture to make, or to edit when `image` is set.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ImageRequest {
@@ -64,15 +70,25 @@ struct SampleParams {
 }
 
 impl SampleParams {
-    fn of(defaults: &Defaults, steps: Option<u32>) -> Self {
-        Self {
+    fn of(defaults: &Defaults, steps: Option<u32>) -> Result<Self, String> {
+        let sample_steps = within("steps", steps.unwrap_or(defaults.steps), MAX_STEPS)?;
+        Ok(Self {
             sample_method: "euler",
-            sample_steps: steps.unwrap_or(defaults.steps),
+            sample_steps,
             flow_shift: defaults.flow_shift,
             guidance: Guidance {
                 txt_cfg: defaults.cfg_scale,
             },
-        }
+        })
+    }
+}
+
+/// `value`, if it is from 1 to `most`.
+fn within(what: &str, value: u32, most: u32) -> Result<u32, String> {
+    if (1..=most).contains(&value) {
+        Ok(value)
+    } else {
+        Err(format!("{what} are from 1 to {most}, not {value}"))
     }
 }
 
@@ -105,7 +121,7 @@ impl ImageBody {
             batch_count: 1,
             // An edit's picture is a reference the model follows.
             ref_images: request.image.iter().map(|b| base64(b)).collect(),
-            sample_params: SampleParams::of(&defaults, request.steps),
+            sample_params: SampleParams::of(&defaults, request.steps)?,
             preview: "none",
             output_format: "png",
         })
@@ -139,11 +155,11 @@ impl VideoBody {
             height,
             seed: seed(request.seed),
             video_frames: request.frames.unwrap_or(33),
-            fps: request.fps.unwrap_or(16),
+            fps: within("frames a second", request.fps.unwrap_or(16), MAX_FPS)?,
             init_image: request.image.as_deref().map(base64),
             // The video format is left to the server: which ones it can
             // write depends on how it was built, and the answer names it.
-            sample_params: SampleParams::of(&defaults, request.steps),
+            sample_params: SampleParams::of(&defaults, request.steps)?,
             preview: "none",
         })
     }
@@ -378,6 +394,22 @@ mod tests {
             VideoBody::new(Family::Wan22, &video).is_err(),
             "not a step of 32"
         );
+        for (steps, fps) in [
+            (Some(0), None),
+            (Some(101), None),
+            (None, Some(0)),
+            (None, Some(61)),
+        ] {
+            let video = VideoRequest {
+                steps,
+                fps,
+                ..Default::default()
+            };
+            assert!(
+                VideoBody::new(Family::Wan22, &video).is_err(),
+                "{steps:?} {fps:?}"
+            );
+        }
     }
 
     #[test]

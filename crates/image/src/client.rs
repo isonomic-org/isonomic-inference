@@ -25,6 +25,10 @@ use crate::wire::{
 /// The most an answer may hold: a long video, as Base64.
 pub const MAX_ANSWER_BYTES: usize = 1024 * 1024 * 1024;
 
+/// How many asks after a job in a row may get no answer before it is given
+/// up on.
+pub const MAX_POLL_FAILURES: u32 = 5;
+
 /// Why a request got no picture or video.
 #[derive(Debug, thiserror::Error)]
 pub enum ImageError {
@@ -230,8 +234,24 @@ async fn follow(
     poll_interval: Duration,
 ) -> Result<Result<JobResult, ImageError>, ImageError> {
     let poll = format!("/sdcpp/v1/jobs/{}", job_id(id)?);
+    let mut failures = 0;
     loop {
-        let job: JobState = call(socket, Method::GET, &poll, StatusCode::OK).await?;
+        // An ask that got no answer is tried again, a few times in a row,
+        // so one lost connection does not end a job near its end.
+        let job: JobState = match send(socket, Method::GET, &poll).await {
+            Ok(answer) => {
+                failures = 0;
+                read(answer, StatusCode::OK)?
+            }
+            Err(err) => {
+                failures += 1;
+                if failures >= MAX_POLL_FAILURES {
+                    return Err(err);
+                }
+                clock.sleep(poll_interval).await;
+                continue;
+            }
+        };
         match job.status.as_str() {
             "completed" => {
                 return Ok(job
@@ -254,16 +274,6 @@ async fn follow(
             }
         }
     }
-}
-
-/// One request; an answer with any status but `expected` is an error.
-async fn call<T: DeserializeOwned>(
-    socket: &Path,
-    method: Method,
-    path: &str,
-    expected: StatusCode,
-) -> Result<T, ImageError> {
-    read(send(socket, method, path).await?, expected)
 }
 
 async fn send(socket: &Path, method: Method, path: &str) -> Result<Answer, ImageError> {

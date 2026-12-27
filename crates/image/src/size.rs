@@ -35,6 +35,15 @@ fn jpeg_size(bytes: &[u8]) -> Option<(u32, u32)> {
             at += 1;
             continue;
         }
+        // Markers with no length: a temporary one, restarts. The picture's
+        // data starts at SOS, and EOI ends it: no frame before them, no size.
+        if marker == 0x01 || (0xD0..=0xD7).contains(&marker) {
+            at += 2;
+            continue;
+        }
+        if marker == 0xDA || marker == 0xD9 {
+            return None;
+        }
         let length = usize::from(u16::from_be_bytes([
             *bytes.get(at + 2)?,
             *bytes.get(at + 3)?,
@@ -115,6 +124,11 @@ mod tests {
             0x80, 0x01, 0xE0,
         ];
         assert_eq!(picture_size(&jpeg), Some((480, 640)));
+        // A marker with no length before the frame is stepped over.
+        let mut with_restart = vec![0xFF, 0xD8, 0xFF, 0xD0];
+        with_restart.extend_from_slice(&jpeg[2..]);
+        assert_eq!(picture_size(&with_restart), Some((480, 640)));
+        assert_eq!(picture_size(&[0xFF, 0xD8, 0xFF, 0xDA, 0, 2]), None);
         for not in [&b"GIF89a"[..], b"\xFF\xD8\xFF", &png(0, 5)] {
             assert_eq!(picture_size(not), None);
         }

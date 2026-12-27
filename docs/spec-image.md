@@ -58,17 +58,22 @@ worker's ([spec-worker.md](spec-worker.md)).
   shift 3, at 832 × 480. A request may set the size, steps and seed. A job
   from a picture (an edit, or a video from a first frame) with no size
   keeps the picture's shape (read from its PNG or JPEG header), at no more
-  pixels than the usual size, in steps of 16; with one side set, the other
-  follows the picture's shape.
+  pixels than the usual size; with one side set, the other follows the
+  picture's shape. Sizes are in steps of 16 pixels (32 for Wan, whose
+  decoder shrinks 16 times before it works on 2 × 2 patches), at most four
+  times the usual size in pixels. Steps are 1 to 100 and a video's rate 1
+  to 60 frames a second; any other is `Refused`.
 - A job is submitted (202, with its id) and asked after
   (`GET /sdcpp/v1/jobs/{id}`, every `poll_interval`, 500 ms by default)
   until it is `completed`, `failed` or `cancelled`. An id that is not
   plain letters, digits, `-` and `_` is not put in a path. A job the
   server may have taken but no one can follow has the server stopped
-  (`Settled::Busy`), as it may still be at it: its submission got no
-  answer, or a 202 with no id, or its progress can no longer be read, or
-  it is in a state other than `queued`, `generating` and the three ends. Only
-  a submission answered with an error status leaves the server running.
+  (`Settled::Busy`), as it may still be at it: its submission was sent but
+  got no answer, or a 202 with no id, or its progress can no longer be read
+  (five failed asks in a row, `MAX_POLL_FAILURES`; one lost ask is tried
+  again), or it is in a state other than `queued`, `generating` and the
+  three ends. A submission answered with an error status, or never sent
+  (no connection), leaves the server running.
 - Jobs take turns (`Turns`, [spec-worker.md](spec-worker.md#clients-of-a-worker-on-a-socket)),
   each of at most `request_timeout` (an hour by default,
   `DEFAULT_REQUEST_TIMEOUT`). A job that runs out of time or is given up
