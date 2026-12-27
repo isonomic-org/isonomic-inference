@@ -206,10 +206,24 @@ pub enum ManifestError {
 }
 
 impl Manifest {
-    /// The manifest compiled into this crate: the built-in packages, filled
-    /// in from their model records.
+    /// The manifest compiled into this crate: the built-in packages whose
+    /// engine is ready, filled in from their model records. The catalogue
+    /// ([`crate::Catalogue::builtin`]) also lists those it cannot run yet.
     pub fn builtin() -> Self {
-        crate::model_catalogue::Catalogue::builtin().into_manifest()
+        crate::model_catalogue::Catalogue::builtin().runnable_manifest()
+    }
+
+    /// Keep only the entries `keep` says yes to. The defaults are always
+    /// kept: they must be in every manifest.
+    pub(crate) fn retain(&mut self, keep: impl Fn(&ModelEntry) -> bool) {
+        let defaults: Vec<&ModelRef> = std::iter::once(&self.default_chat)
+            .chain(&self.default_embeddings)
+            .chain(&self.default_rerank)
+            .chain(self.default_chat_by_ram.iter().map(|(_, id)| id))
+            .collect();
+        let defaults: Vec<ModelRef> = defaults.into_iter().cloned().collect();
+        self.entries
+            .retain(|e| defaults.contains(&e.meta.id) || keep(e));
     }
 
     /// Parse and validate a manifest.

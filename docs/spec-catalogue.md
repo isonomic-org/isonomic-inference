@@ -82,7 +82,9 @@ can run (vision tools, 3D, biology) never reach an app. An engine is
 packages an app may offer: proven, with a ready engine. `Catalogue::kinds()`
 gives the kinds that have one, in the order an app lists them; an app
 shows those and no others. Until sd-server and audio.cpp are ready, their
-models are in the catalogue for planning only.
+models are in the catalogue for planning only: `Manifest::builtin()` holds
+only the packages of ready engines (`Catalogue::runnable_manifest`), so no
+list that offers a download shows them.
 
 A maker has at least one of `website`, `github`, `hugging_face`. A `logo`
 is optional, with a `permission` of `granted`, `open-terms`, `not-asked` or
@@ -120,7 +122,8 @@ package), `model`, `name`, `kind`, `jobs`, `accepts`, `makes`, `about`,
 whole licence), `released`, `parameters`, `languages`, `abilities`,
 `engine`, `quantisation`, `download_bytes` (all its files), `min_ram_gb`,
 `proven` (our engine has loaded it and had an answer: the entry is not a
-draft) and `published_by` (the Hugging Face account that put the files up,
+draft), `usable` (proven, and its engine is ready: an app offers only
+these) and `published_by` (the Hugging Face account that put the files up,
 when it is not the model card's, such as `unsloth`).
 
 ## What is in it

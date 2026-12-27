@@ -149,6 +149,19 @@ impl Catalogue {
     pub fn into_manifest(self) -> Manifest {
         self.manifest
     }
+
+    /// The manifest of the packages whose engine is ready: what this
+    /// repository can fetch and run. The others stay in the catalogue, for
+    /// planning, and out of every list that offers a download.
+    pub fn runnable_manifest(&self) -> Manifest {
+        let mut manifest = self.manifest.clone();
+        manifest.retain(|entry| {
+            self.model_of(entry)
+                .and_then(|m| self.engine(&m.engine))
+                .is_some_and(|e| e.ready)
+        });
+        manifest
+    }
     pub fn makers(&self) -> &[Maker] {
         &self.records.makers
     }

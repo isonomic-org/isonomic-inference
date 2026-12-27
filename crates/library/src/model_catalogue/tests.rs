@@ -92,6 +92,7 @@ fn the_builtin_catalogue_loads_and_gives_every_package_a_full_record() {
         assert!(!record.jobs.is_empty() && !record.accepts.is_empty());
         assert_eq!(record.download_bytes, package.entry.meta.size_bytes);
         assert_eq!(record.proven, !package.entry.draft);
+        assert_eq!(record.usable, record.proven && package.engine.ready);
     }
     // 27 for chat, 6 for search by meaning, 1 for sorting results: the 34
     // local models; three speech packages of two models; and the first
@@ -316,9 +317,19 @@ fn a_package_takes_every_filled_fact_from_its_record() {
 }
 
 #[test]
-fn the_builtin_manifest_is_the_catalogues_and_shows_no_vision_tag() {
+fn the_builtin_manifest_is_the_runnable_catalogue_and_shows_no_vision_tag() {
     let manifest = Manifest::builtin();
-    assert_eq!(&manifest, Catalogue::builtin().manifest());
+    let catalogue = Catalogue::builtin();
+    assert_eq!(manifest, catalogue.runnable_manifest());
+    // Every package of a ready engine, and none of the others.
+    let ready = catalogue.packages().filter(|p| p.engine.ready);
+    let ids: Vec<_> = ready.map(|p| p.entry.meta.id.clone()).collect();
+    let listed: Vec<_> = manifest
+        .entries()
+        .iter()
+        .map(|e| e.meta.id.clone())
+        .collect();
+    assert_eq!(listed, ids);
     for entry in manifest.entries() {
         assert!(
             !entry.tags.iter().any(|t| t == "vision"),

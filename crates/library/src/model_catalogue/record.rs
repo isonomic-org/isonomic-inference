@@ -85,6 +85,7 @@ impl<'a> Package<'a> {
             download_bytes: entry.meta.size_bytes,
             min_ram_gb: entry.min_ram_gb,
             proven: self.proven(),
+            usable: self.usable(),
             published_by: self.published_by().map(str::to_string),
         }
     }
@@ -132,6 +133,10 @@ pub struct CatalogueRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_ram_gb: Option<u32>,
     pub proven: bool,
+    /// An app may offer it: proven, and its engine is ready. A record from
+    /// an engine older than the field reads as not usable.
+    #[serde(default)]
+    pub usable: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub published_by: Option<String>,
 }
