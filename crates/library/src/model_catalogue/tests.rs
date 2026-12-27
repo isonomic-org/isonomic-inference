@@ -94,18 +94,17 @@ fn the_builtin_catalogue_loads_and_gives_every_package_a_full_record() {
         assert_eq!(record.proven, !package.entry.draft);
     }
     // 27 for chat, 6 for search by meaning, 1 for sorting results: the 34
-    // local models; and three speech packages of two models.
+    // local models; three speech packages of two models; and the first
+    // default for each of pictures, video, voice and music.
     let count = |kind| {
         catalogue
             .packages()
             .filter(|p| p.model.kind() == kind)
             .count()
     };
-    assert_eq!(
-        (count(Kind::Text), count(Kind::Search), count(Kind::Speech)),
-        (27, 7, 3)
-    );
-    assert_eq!(catalogue.models().len(), 36);
+    let counts: Vec<usize> = Kind::ALL.into_iter().map(count).collect();
+    assert_eq!(counts, [27, 7, 3, 2, 1, 1, 1]);
+    assert_eq!(catalogue.models().len(), 41);
 }
 
 #[test]
@@ -166,7 +165,9 @@ fn who_published_a_copy_is_read_from_its_address() {
 
 #[test]
 fn vision_stays_off_every_record_until_it_works() {
-    for model in Catalogue::builtin().models() {
+    let catalogue = Catalogue::builtin();
+    let text = catalogue.models().iter().filter(|m| m.kind() == Kind::Text);
+    for model in text {
         assert!(!model.abilities.contains(&Ability::Vision), "{}", model.id);
         assert!(!model.accepts().contains(&Medium::Image), "{}", model.id);
     }
@@ -315,9 +316,38 @@ fn a_package_takes_every_filled_fact_from_its_record() {
 }
 
 #[test]
-fn the_builtin_manifest_is_the_catalogues_and_shows_no_vision_tag() {
+fn apps_are_sent_records_of_offered_packages_of_shown_kinds() {
+    let catalogue = Catalogue::builtin();
+    let records = catalogue.records();
+    let ids: Vec<&str> = records.iter().map(|r| r.id.as_str()).collect();
     let manifest = Manifest::builtin();
-    assert_eq!(&manifest, Catalogue::builtin().manifest());
+    let listed: Vec<&str> = manifest
+        .entries()
+        .iter()
+        .map(|e| e.meta.id.as_str())
+        .collect();
+    // What apps are told of is what they can download.
+    assert_eq!(ids, listed);
+    // Drafts of ready engines are sent, marked.
+    assert!(records.iter().any(|r| !r.proven));
+    let kinds = catalogue.kinds();
+    assert!(records.iter().all(|r| kinds.contains(&r.kind)));
+}
+
+#[test]
+fn the_builtin_manifest_is_the_runnable_catalogue_and_shows_no_vision_tag() {
+    let manifest = Manifest::builtin();
+    let catalogue = Catalogue::builtin();
+    assert_eq!(manifest, catalogue.runnable_manifest());
+    // Every package of a ready engine, and none of the others.
+    let ready = catalogue.packages().filter(|p| p.engine.ready);
+    let ids: Vec<_> = ready.map(|p| p.entry.meta.id.clone()).collect();
+    let listed: Vec<_> = manifest
+        .entries()
+        .iter()
+        .map(|e| e.meta.id.clone())
+        .collect();
+    assert_eq!(listed, ids);
     for entry in manifest.entries() {
         assert!(
             !entry.tags.iter().any(|t| t == "vision"),
@@ -365,7 +395,13 @@ fn bad_values_are_refused() {
         );
     }
     let mut files = Files::builtin();
-    files.makers["makers"][0] = serde_json::json!({"id": "alibaba", "name": "Alibaba"});
+    let alibaba = files.makers["makers"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|m| m["id"] == "alibaba")
+        .unwrap();
+    *alibaba = serde_json::json!({"id": "alibaba", "name": "Alibaba"});
     assert!(matches!(
         refused(&files),
         CatalogueError::Invalid { thing: "maker", .. }
@@ -444,8 +480,22 @@ fn a_maker_shows_its_first_letter_until_its_logo_may_be_shown() {
 }
 
 #[test]
-fn only_kinds_with_a_model_are_listed() {
-    assert_eq!(Catalogue::builtin().kinds(), Kind::ALL);
+fn only_kinds_that_can_be_used_here_are_listed() {
+    // Pictures, video, voice and music wait for their engines.
+    let shown = [Kind::Text, Kind::Search, Kind::Speech];
+    assert_eq!(Catalogue::builtin().kinds(), shown);
+    let mut files = Files::builtin();
+    let engines = files.engines["engines"].as_array_mut().unwrap();
+    let audio = engines.iter_mut().find(|e| e["id"] == "audio-cpp").unwrap();
+    audio["ready"] = true.into();
+    let with_audio = [
+        Kind::Text,
+        Kind::Search,
+        Kind::Speech,
+        Kind::Voice,
+        Kind::Music,
+    ];
+    assert_eq!(files.load().unwrap().kinds(), with_audio);
     let mut files = Files::builtin();
     files.models[2]["models"] = serde_json::json!([]);
     files.packages[4]["models"] = serde_json::json!([]);

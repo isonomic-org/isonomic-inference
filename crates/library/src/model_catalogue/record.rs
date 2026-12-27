@@ -40,6 +40,11 @@ impl<'a> Package<'a> {
         !self.entry.draft
     }
 
+    /// True when apps are offered it: its engine is ready.
+    pub fn offered(&self) -> bool {
+        self.engine.ready
+    }
+
     /// Who put these files on Hugging Face, when it is not the account of
     /// the model card (a quantised copy by someone else, such as
     /// `unsloth`). `None` when the maker published them.

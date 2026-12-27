@@ -1,10 +1,13 @@
 {
   "makers": [
+    {"id": "ace-step", "name": "ACE-Step", "website": "https://ace-step.github.io/ace-step-v1.5.github.io/", "github": "https://github.com/ace-step", "hugging_face": "https://huggingface.co/ACE-Step"},
     {"id": "alibaba", "name": "Alibaba", "github": "https://github.com/alibaba"},
     {"id": "baai", "name": "BAAI", "github": "https://github.com/FlagOpen", "hugging_face": "https://huggingface.co/BAAI"},
+    {"id": "black-forest-labs", "name": "Black Forest Labs", "website": "https://bfl.ai", "github": "https://github.com/black-forest-labs", "hugging_face": "https://huggingface.co/black-forest-labs"},
     {"id": "cohere", "name": "Cohere", "website": "https://cohere.com", "hugging_face": "https://huggingface.co/CohereLabs"},
     {"id": "deepseek", "name": "DeepSeek", "github": "https://github.com/deepseek-ai", "hugging_face": "https://huggingface.co/deepseek-ai"},
     {"id": "google", "name": "Google", "github": "https://github.com/google", "hugging_face": "https://huggingface.co/google"},
+    {"id": "hexgrad", "name": "hexgrad", "github": "https://github.com/hexgrad", "hugging_face": "https://huggingface.co/hexgrad"},
     {"id": "hugging-face", "name": "Hugging Face", "github": "https://github.com/huggingface", "hugging_face": "https://huggingface.co/HuggingFaceTB"},
     {"id": "ibm", "name": "IBM", "github": "https://github.com/ibm-granite", "hugging_face": "https://huggingface.co/ibm-granite"},
     {"id": "microsoft", "name": "Microsoft", "github": "https://github.com/microsoft", "hugging_face": "https://huggingface.co/microsoft"},
@@ -13,6 +16,8 @@
     {"id": "openai", "name": "OpenAI", "website": "https://openai.com", "github": "https://github.com/openai", "hugging_face": "https://huggingface.co/openai"},
     {"id": "qwen", "name": "Qwen", "parent": "alibaba", "website": "https://qwen.ai", "github": "https://github.com/QwenLM", "hugging_face": "https://huggingface.co/Qwen"},
     {"id": "silero", "name": "Silero", "github": "https://github.com/snakers4"},
+    {"id": "tongyi-mai", "name": "Tongyi-MAI", "parent": "alibaba", "website": "https://tongyi-mai.github.io/Z-Image-blog/", "github": "https://github.com/Tongyi-MAI", "hugging_face": "https://huggingface.co/Tongyi-MAI"},
+    {"id": "wan", "name": "Wan", "parent": "alibaba", "website": "https://wan.video", "github": "https://github.com/Wan-Video", "hugging_face": "https://huggingface.co/Wan-AI"},
     {"id": "z-ai", "name": "Z.ai", "website": "https://z.ai", "github": "https://github.com/zai-org", "hugging_face": "https://huggingface.co/zai-org"}
   ]
 }

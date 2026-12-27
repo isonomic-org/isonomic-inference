@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use isonomic_inference_core::ModelRef;
 use isonomic_model_library::manifest::pinned_revision;
-use isonomic_model_library::{Manifest, ModelEntry, ModelSpec};
+use isonomic_model_library::{ModelEntry, ModelSpec};
 use reqwest::header::HeaderMap;
 
 /// What the host said about one address.
@@ -94,7 +94,7 @@ pub fn compare(spec: &ModelSpec, answer: &HostAnswer) -> Vec<String> {
 
 /// Check every entry, or only the ids given.
 pub fn check(argv: &[String]) -> Result<(), String> {
-    let manifest = Manifest::builtin();
+    let manifest = crate::models::every_package();
     let entries: Vec<&ModelEntry> = if argv.is_empty() {
         manifest.entries().iter().collect()
     } else {
@@ -157,7 +157,9 @@ mod tests {
     const COMMIT: &str = "a316ea527fde32c12487be7574e2db5ac2ad2a7e";
 
     fn entry() -> ModelSpec {
-        let mut spec = Manifest::builtin().default_chat().spec();
+        let mut spec = isonomic_model_library::Manifest::builtin()
+            .default_chat()
+            .spec();
         spec.url = format!("https://host.invalid/o/r/resolve/{COMMIT}/m.gguf");
         spec
     }

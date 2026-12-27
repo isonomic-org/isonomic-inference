@@ -1,0 +1,5 @@
+{
+  "models": [
+    {"id": "wan2.2-ti2v-5b", "name": "Wan 2.2 5B", "family": "wan-2.2", "maker": "wan", "about": "Short clips from a prompt or from a starting picture.", "jobs": ["text_to_video", "image_to_video"], "engine": "sd-server", "licence": "apache-2.0", "links": {"model_card": "https://huggingface.co/Wan-AI/Wan2.2-TI2V-5B", "website": "https://wan.video", "github": "https://github.com/Wan-Video/Wan2.2", "paper": "https://arxiv.org/abs/2503.20314"}, "released": "2025-07-18", "languages": ["en", "zh"]}
+  ]
+}

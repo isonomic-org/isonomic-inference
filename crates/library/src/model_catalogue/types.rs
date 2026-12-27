@@ -139,6 +139,11 @@ pub struct Engine {
     pub jobs: Vec<Capability>,
     /// The file formats it reads.
     pub formats: Vec<ModelFormat>,
+    /// True once this repository runs the engine: its models can be used.
+    /// Until then they are listed for planning only, and their kind is not
+    /// shown ([`super::Catalogue::kinds`]). Left out, it is not.
+    #[serde(default)]
+    pub ready: bool,
 }
 
 /// What a model is known for besides its jobs.
@@ -170,18 +175,31 @@ impl Ability {
 
 /// What a person looks for. Follows from a model's jobs. A kind is added
 /// only once an engine here can run it, so a kind that nothing runs yet
-/// (vision tools, 3D, biology) never reaches an app.
+/// (vision tools, 3D, biology) never reaches an app; and an app shows a
+/// kind only once its engine is ready ([`super::Catalogue::kinds`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
     Text,
     Search,
     Speech,
+    Image,
+    Video,
+    Voice,
+    Music,
 }
 
 impl Kind {
     /// Every kind, in the order an app lists them.
-    pub const ALL: [Kind; 3] = [Kind::Text, Kind::Search, Kind::Speech];
+    pub const ALL: [Kind; 7] = [
+        Kind::Text,
+        Kind::Search,
+        Kind::Speech,
+        Kind::Image,
+        Kind::Video,
+        Kind::Voice,
+        Kind::Music,
+    ];
 }
 
 /// What goes into a model or comes out of it.
@@ -191,6 +209,7 @@ pub enum Medium {
     Text,
     Image,
     Audio,
+    Video,
     /// Embedding vectors.
     Vectors,
     /// A score for each passage.
@@ -199,35 +218,53 @@ pub enum Medium {
     Segments,
 }
 
+/// Where a job belongs, what it takes and gives, and Hugging Face's name
+/// for it: one table, so a new job is described in one place.
+struct JobFacts {
+    kind: Kind,
+    accepts: Medium,
+    makes: Medium,
+    hugging_face: &'static str,
+}
+
+fn facts(job: Capability) -> JobFacts {
+    use Medium::{Audio, Image, Scores, Segments, Text, Vectors, Video};
+    let (kind, accepts, makes, hugging_face) = match job {
+        Capability::Chat => (Kind::Text, Text, Text, "text-generation"),
+        Capability::Embeddings => (Kind::Search, Text, Vectors, "feature-extraction"),
+        Capability::Rerank => (Kind::Search, Text, Scores, "text-ranking"),
+        Capability::Transcription => (Kind::Speech, Audio, Text, "automatic-speech-recognition"),
+        Capability::SpeechDetection => (Kind::Speech, Audio, Segments, "voice-activity-detection"),
+        Capability::TextToImage => (Kind::Image, Text, Image, "text-to-image"),
+        Capability::ImageEdit => (Kind::Image, Image, Image, "image-to-image"),
+        Capability::TextToVideo => (Kind::Video, Text, Video, "text-to-video"),
+        Capability::ImageToVideo => (Kind::Video, Image, Video, "image-to-video"),
+        Capability::TextToSpeech => (Kind::Voice, Text, Audio, "text-to-speech"),
+        Capability::TextToMusic => (Kind::Music, Text, Audio, "text-to-audio"),
+        Capability::SoundEffects => (Kind::Music, Text, Audio, "text-to-audio"),
+    };
+    JobFacts {
+        kind,
+        accepts,
+        makes,
+        hugging_face,
+    }
+}
+
 /// The kind a job belongs to.
 pub fn kind_of(job: Capability) -> Kind {
-    match job {
-        Capability::Chat => Kind::Text,
-        Capability::Embeddings | Capability::Rerank => Kind::Search,
-        Capability::Transcription | Capability::SpeechDetection => Kind::Speech,
-    }
+    facts(job).kind
 }
 
 /// What a job takes and what it gives.
 pub fn job_media(job: Capability) -> (Medium, Medium) {
-    match job {
-        Capability::Chat => (Medium::Text, Medium::Text),
-        Capability::Embeddings => (Medium::Text, Medium::Vectors),
-        Capability::Rerank => (Medium::Text, Medium::Scores),
-        Capability::Transcription => (Medium::Audio, Medium::Text),
-        Capability::SpeechDetection => (Medium::Audio, Medium::Segments),
-    }
+    let facts = facts(job);
+    (facts.accepts, facts.makes)
 }
 
 /// Hugging Face's name for the task, for searching there.
 pub fn hugging_face_task(job: Capability) -> &'static str {
-    match job {
-        Capability::Chat => "text-generation",
-        Capability::Embeddings => "feature-extraction",
-        Capability::Rerank => "text-ranking",
-        Capability::Transcription => "automatic-speech-recognition",
-        Capability::SpeechDetection => "voice-activity-detection",
-    }
+    facts(job).hugging_face
 }
 
 /// Typed addresses about a model.

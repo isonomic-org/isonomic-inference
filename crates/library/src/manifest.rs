@@ -22,6 +22,7 @@ use serde_json::{Map, Value};
 use crate::describe::ModelFormat;
 use crate::download::ModelSpec;
 use crate::manifest_check;
+pub use crate::model_files::pinned_revision;
 use crate::model_files::ModelFile;
 use crate::model_parts::ModelPart;
 
@@ -32,12 +33,14 @@ pub const DEFAULT_MODEL_MAX_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 pub(crate) const BUILTIN: &str = include_str!("../models.json");
 
 /// The other built-in files: `models` lists only, no defaults.
-pub(crate) const BUILTIN_MORE: [&str; 5] = [
+pub(crate) const BUILTIN_MORE: [&str; 7] = [
     include_str!("../models/google.json"),
     include_str!("../models/mistral.json"),
     include_str!("../models/more.json"),
     include_str!("../models/qwen.json"),
     include_str!("../models/speech.json"),
+    include_str!("../models/pictures.json"),
+    include_str!("../models/audio.json"),
 ];
 
 /// One known model.
@@ -144,18 +147,6 @@ impl ModelEntry {
     }
 }
 
-/// The 40-character commit hash a `…/resolve/<revision>/<file>` address is
-/// pinned to; `None` for a branch, a tag or no revision at all.
-pub fn pinned_revision(url: &str) -> Option<&str> {
-    let (_, rest) = url.split_once("/resolve/")?;
-    let (revision, file) = rest.split_once('/')?;
-    let is_commit = revision.len() == 40
-        && revision
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
-    (is_commit && !file.is_empty()).then_some(revision)
-}
-
 #[derive(Debug, Deserialize)]
 struct ManifestFile {
     default_chat: ModelRef,
@@ -204,10 +195,24 @@ pub enum ManifestError {
 }
 
 impl Manifest {
-    /// The manifest compiled into this crate: the built-in packages, filled
-    /// in from their model records.
+    /// The manifest compiled into this crate: the built-in packages whose
+    /// engine is ready, filled in from their model records. The catalogue
+    /// ([`crate::Catalogue::builtin`]) also lists those it cannot run yet.
     pub fn builtin() -> Self {
-        crate::model_catalogue::Catalogue::builtin().into_manifest()
+        crate::model_catalogue::Catalogue::builtin().runnable_manifest()
+    }
+
+    /// Keep only the entries `keep` says yes to. The defaults are always
+    /// kept: they must be in every manifest.
+    pub(crate) fn retain(&mut self, keep: impl Fn(&ModelEntry) -> bool) {
+        let defaults: Vec<&ModelRef> = std::iter::once(&self.default_chat)
+            .chain(&self.default_embeddings)
+            .chain(&self.default_rerank)
+            .chain(self.default_chat_by_ram.iter().map(|(_, id)| id))
+            .collect();
+        let defaults: Vec<ModelRef> = defaults.into_iter().cloned().collect();
+        self.entries
+            .retain(|e| defaults.contains(&e.meta.id) || keep(e));
     }
 
     /// Parse and validate a manifest.
@@ -378,7 +383,8 @@ mod tests {
             assert!(!entry.meta.license.name.is_empty());
             assert!(entry.meta.license.url.starts_with("https://"));
             assert_eq!(entry.spec().sha256_hex.len(), 64);
-            assert_eq!(entry.spec().size_bytes, entry.meta.size_bytes);
+            let files: u64 = entry.specs().iter().map(|s| s.size_bytes).sum();
+            assert_eq!(files, entry.meta.size_bytes);
         }
     }
 

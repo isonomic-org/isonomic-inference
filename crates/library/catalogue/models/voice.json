@@ -1,0 +1,5 @@
+{
+  "models": [
+    {"id": "kokoro-82m", "name": "Kokoro 82M", "family": "kokoro", "maker": "hexgrad", "about": "A small, natural voice that reads text aloud, with dozens of voices.", "jobs": ["text_to_speech"], "engine": "audio-cpp", "licence": "apache-2.0", "links": {"model_card": "https://huggingface.co/hexgrad/Kokoro-82M", "github": "https://github.com/hexgrad/kokoro"}, "released": "2024-12-26", "languages": ["en", "es", "fr", "hi", "it", "pt", "zh"]}
+  ]
+}
