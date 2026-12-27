@@ -1,0 +1,8 @@
+{
+  "models": [
+    {"id": "qwen3-embedding-8b", "name": "Qwen3 Embedding 8B", "family": "qwen3-embedding", "maker": "qwen", "about": "Qwen's largest embedding model, for the best search results.", "jobs": ["embeddings"], "engine": "llama-server", "licence": "apache-2.0", "links": {"model_card": "https://huggingface.co/Qwen/Qwen3-Embedding-8B"}, "parameters": 7567295488},
+    {"id": "bge-small-en-v1.5", "name": "BGE Small EN v1.5", "family": "bge", "maker": "baai", "about": "A tiny English embedding model, very fast.", "jobs": ["embeddings"], "engine": "llama-server", "licence": "mit", "links": {"model_card": "https://huggingface.co/BAAI/bge-small-en-v1.5"}, "parameters": 33360512},
+    {"id": "harrier-oss-v1-0.6b", "name": "Harrier 0.6B", "family": "harrier", "maker": "microsoft", "about": "Microsoft's small multilingual embedding model.", "jobs": ["embeddings"], "engine": "llama-server", "licence": "mit", "links": {"model_card": "https://huggingface.co/microsoft/harrier-oss-v1-0.6b"}, "parameters": 596049920},
+    {"id": "bge-reranker-v2-m3", "name": "BGE Reranker v2 M3", "family": "bge", "maker": "baai", "about": "A small multilingual reranker for search results.", "jobs": ["rerank"], "engine": "llama-server", "licence": "apache-2.0", "links": {"model_card": "https://huggingface.co/BAAI/bge-reranker-v2-m3"}, "parameters": 567755777}
+  ]
+}

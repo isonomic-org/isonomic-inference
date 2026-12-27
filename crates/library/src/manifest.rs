@@ -33,7 +33,7 @@ pub const DEFAULT_MODEL_MAX_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 pub(crate) const BUILTIN: &str = include_str!("../models.json");
 
 /// The other built-in files: `models` lists only, no defaults.
-pub(crate) const BUILTIN_MORE: [&str; 7] = [
+pub(crate) const BUILTIN_MORE: [&str; 10] = [
     include_str!("../models/google.json"),
     include_str!("../models/mistral.json"),
     include_str!("../models/more.json"),
@@ -41,6 +41,9 @@ pub(crate) const BUILTIN_MORE: [&str; 7] = [
     include_str!("../models/speech.json"),
     include_str!("../models/pictures.json"),
     include_str!("../models/audio.json"),
+    include_str!("../models/more-text.json"),
+    include_str!("../models/more-text-large.json"),
+    include_str!("../models/more-search.json"),
 ];
 
 /// One known model.

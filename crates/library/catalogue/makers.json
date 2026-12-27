@@ -10,14 +10,22 @@
     {"id": "hexgrad", "name": "hexgrad", "github": "https://github.com/hexgrad", "hugging_face": "https://huggingface.co/hexgrad"},
     {"id": "hugging-face", "name": "Hugging Face", "github": "https://github.com/huggingface", "hugging_face": "https://huggingface.co/HuggingFaceTB"},
     {"id": "ibm", "name": "IBM", "github": "https://github.com/ibm-granite", "hugging_face": "https://huggingface.co/ibm-granite"},
+    {"id": "inclusion-ai", "name": "inclusionAI", "parent": "alibaba", "github": "https://github.com/inclusionAI", "hugging_face": "https://huggingface.co/inclusionAI"},
+    {"id": "meta", "name": "Meta", "website": "https://ai.meta.com", "github": "https://github.com/meta-llama", "hugging_face": "https://huggingface.co/meta-models"},
     {"id": "microsoft", "name": "Microsoft", "github": "https://github.com/microsoft", "hugging_face": "https://huggingface.co/microsoft"},
     {"id": "mistral", "name": "Mistral AI", "website": "https://mistral.ai", "github": "https://github.com/mistralai", "hugging_face": "https://huggingface.co/mistralai"},
+    {"id": "nanbeige", "name": "Nanbeige LLM Lab", "hugging_face": "https://huggingface.co/Nanbeige"},
     {"id": "nomic", "name": "Nomic", "website": "https://nomic.ai", "github": "https://github.com/nomic-ai", "hugging_face": "https://huggingface.co/nomic-ai"},
+    {"id": "nvidia", "name": "NVIDIA", "website": "https://www.nvidia.com", "github": "https://github.com/NVIDIA", "hugging_face": "https://huggingface.co/nvidia"},
     {"id": "openai", "name": "OpenAI", "website": "https://openai.com", "github": "https://github.com/openai", "hugging_face": "https://huggingface.co/openai"},
+    {"id": "openbmb", "name": "OpenBMB", "github": "https://github.com/OpenBMB", "hugging_face": "https://huggingface.co/openbmb"},
+    {"id": "prime-intellect", "name": "Prime Intellect", "website": "https://www.primeintellect.ai", "github": "https://github.com/PrimeIntellect-ai", "hugging_face": "https://huggingface.co/PrimeIntellect"},
     {"id": "qwen", "name": "Qwen", "parent": "alibaba", "website": "https://qwen.ai", "github": "https://github.com/QwenLM", "hugging_face": "https://huggingface.co/Qwen"},
     {"id": "silero", "name": "Silero", "github": "https://github.com/snakers4"},
+    {"id": "thinking-machines", "name": "Thinking Machines Lab", "website": "https://thinkingmachines.ai", "hugging_face": "https://huggingface.co/thinkingmachines"},
     {"id": "tongyi-mai", "name": "Tongyi-MAI", "parent": "alibaba", "website": "https://tongyi-mai.github.io/Z-Image-blog/", "github": "https://github.com/Tongyi-MAI", "hugging_face": "https://huggingface.co/Tongyi-MAI"},
     {"id": "wan", "name": "Wan", "parent": "alibaba", "website": "https://wan.video", "github": "https://github.com/Wan-Video", "hugging_face": "https://huggingface.co/Wan-AI"},
+    {"id": "xiaomi", "name": "Xiaomi MiMo", "github": "https://github.com/XiaomiMiMo", "hugging_face": "https://huggingface.co/XiaomiMiMo"},
     {"id": "z-ai", "name": "Z.ai", "website": "https://z.ai", "github": "https://github.com/zai-org", "hugging_face": "https://huggingface.co/zai-org"}
   ]
 }

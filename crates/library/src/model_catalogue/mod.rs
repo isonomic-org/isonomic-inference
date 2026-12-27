@@ -42,7 +42,7 @@ const MAKERS: &str = include_str!("../../catalogue/makers.json");
 const FAMILIES: &str = include_str!("../../catalogue/families.json");
 const LICENCES: &str = include_str!("../../catalogue/licences.json");
 const ENGINES: &str = include_str!("../../catalogue/engines.json");
-const MODELS: [&str; 7] = [
+const MODELS: [&str; 9] = [
     include_str!("../../catalogue/models/text.json"),
     include_str!("../../catalogue/models/search.json"),
     include_str!("../../catalogue/models/speech.json"),
@@ -50,6 +50,8 @@ const MODELS: [&str; 7] = [
     include_str!("../../catalogue/models/video.json"),
     include_str!("../../catalogue/models/voice.json"),
     include_str!("../../catalogue/models/music.json"),
+    include_str!("../../catalogue/models/text-more.json"),
+    include_str!("../../catalogue/models/search-more.json"),
 ];
 
 /// Why the catalogue was refused.

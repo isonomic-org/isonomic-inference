@@ -134,10 +134,22 @@ when it is not the model card's, such as `unsloth`).
 
 ## What is in it
 
-41 models from 19 makers: 27 for chat, 6 for embeddings and 1 for reranking
+60 models from 27 makers: 27 for chat, 6 for embeddings and 1 for reranking
 (the 34 local models of before), two for speech: Cohere Transcribe 2.0
 Nano (two packages) and Silero VAD v6.2; and the first default for each new
 kind, all drafts until their engine has run them: Z-Image Turbo and FLUX.2
 klein 4B (pictures; both read the prompt with the same Qwen3 4B file, kept
 once), Wan 2.2 5B (video), Kokoro 82M (voice) and ACE-Step 1.5 Turbo
 (music).
+
+From the wider list of popular open models, 15 more for chat, 3 for
+embeddings and 1 for reranking, each a draft with one GGUF package
+(`catalogue/models/text-more.json` and `search-more.json`; packages in
+`models/more-text.json`, `more-text-large.json` for those that need 128 GB
+or more, and `more-search.json`). Only models whose licence allows any
+use are listed; a model whose licence has limits stays out of the list and
+shows its limit when found in Hugging Face search. Models with no package
+from a trusted account, or whose smallest usual package is over 400 GB,
+are left out until one exists, and so is a package whose file does not
+say how to pool for search (its header lacks the pooling type, or the
+reranking head).
