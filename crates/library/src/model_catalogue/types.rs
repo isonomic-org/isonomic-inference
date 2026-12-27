@@ -15,7 +15,9 @@ pub struct Maker {
     pub id: String,
     pub name: String,
     /// One or two letters drawn on the maker's monogram when it has no
-    /// logo to show, set by hand so no two makers share them.
+    /// logo to show, set by hand so no two makers share them. A record from
+    /// before marks reads as empty, and then shows its name's first letter.
+    #[serde(default)]
     pub mark: String,
     /// The maker this one belongs to (Qwen belongs to Alibaba).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -38,6 +40,10 @@ impl Maker {
     pub fn mark(&self) -> Mark<'_> {
         match &self.logo {
             Some(logo) if logo.permission.may_show_publicly() => Mark::Logo(logo),
+            _ if self.mark.is_empty() => {
+                let end = self.name.chars().next().map_or(0, char::len_utf8);
+                Mark::Monogram(&self.name[..end])
+            }
             _ => Mark::Monogram(&self.mark),
         }
     }
@@ -57,9 +63,14 @@ pub struct Logo {
     /// The file's name in `catalogue/logos/`; read it with `logo_bytes`.
     pub file: String,
     pub permission: LogoPermission,
+    /// Who gave the permission and when, for `granted`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub granted_by: Option<String>,
     /// Where the drawing came from.
+    #[serde(default)]
     pub source: String,
     /// What goes behind the logo on its square.
+    #[serde(default)]
     pub tile: Tile,
     /// The maker's page that says how the mark may be used.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -80,10 +91,11 @@ impl Logo {
 }
 
 /// What goes behind a logo on its square.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Tile {
     /// The kit's neutral square; a black logo turns light in dark mode.
+    #[default]
     Auto,
     Light,
     Dark,

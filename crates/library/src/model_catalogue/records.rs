@@ -9,7 +9,8 @@ use std::collections::HashSet;
 use serde::Deserialize;
 
 use super::{
-    CatalogueError, CatalogueFiles, Engine, Family, Licence, Maker, ModelRecord, MAX_ABOUT_CHARS,
+    CatalogueError, CatalogueFiles, Engine, Family, Licence, LogoPermission, Maker, ModelRecord,
+    MAX_ABOUT_CHARS,
 };
 
 #[derive(Deserialize)]
@@ -144,6 +145,17 @@ impl Records {
             }
             if let Some(terms) = &logo.terms {
                 https("maker", &maker.id, terms)?;
+            }
+            let granted = logo
+                .granted_by
+                .as_deref()
+                .is_some_and(|g| !g.trim().is_empty());
+            if (logo.permission == LogoPermission::Granted) != granted {
+                let problem = "a logo names who granted it exactly when it is granted";
+                return Err(invalid("maker", &maker.id, problem));
+            }
+            if logo.source.trim().is_empty() {
+                return Err(invalid("maker", &maker.id, "a logo names its source"));
             }
         }
         Ok(())

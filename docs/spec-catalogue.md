@@ -92,13 +92,15 @@ A maker has at least one of `website`, `github`, `hugging_face`, and a
 any case), drawn on its monogram by the UI Kit's `MakerMark`. A `logo` is
 optional: its `file` in `crates/library/catalogue/logos/` (read with
 `logo_bytes`; `Logo::media_type` from its ending), a `permission` of
-`granted`, `open-terms`, `not-asked` or `refused`, the `source` of the
+`granted`, `open-terms`, `not-asked` or `refused`, `granted_by` (who gave
+leave and when, set exactly when `granted`), the `source` of the
 drawing, a `tile` (`auto`, the kit's neutral square, where a black logo
 turns light in dark mode; `light`; `dark`; or `full`, where the file fills
 the square) and the maker's brand `terms` page where there is one. A
 public build shows a logo only for the first two permissions, and
 otherwise the monogram. `Maker::mark()` makes that choice, so every app
-follows the same rule: `Mark::Logo` or `Mark::Monogram`. Every logo we
+follows the same rule: `Mark::Logo` or `Mark::Monogram`. A record from
+before marks reads with an empty `mark` and shows its name's first letter. Every logo we
 carry is `granted`; Silero and Thinking Machines Lab have none yet and
 show their monograms.
 

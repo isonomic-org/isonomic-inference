@@ -18,9 +18,10 @@ fn every_maker_is_used_or_a_parent_and_every_logo_is_shown_with_leave() {
                 .iter()
                 .any(|m| m.parent.as_deref() == Some(&maker.id));
         assert!(used, "maker {} is not used", maker.id);
-        // The owner's legal department holds leave for every logo we carry.
+        // Every logo we carry names who granted it.
         if let Some(logo) = &maker.logo {
             assert_eq!(logo.permission, LogoPermission::Granted, "{}", maker.id);
+            assert!(logo.granted_by.is_some(), "{}", maker.id);
         }
     }
     assert!(!LogoPermission::NotAsked.may_show_publicly());
@@ -88,6 +89,20 @@ fn a_mark_is_one_or_two_letters_and_a_logo_file_must_exist() {
             "{value}"
         );
     }
+    for (field, value) in [("granted_by", Value::Null), ("source", Value::from(""))] {
+        let mut files = Files::builtin();
+        maker(&mut files, "mistral")["logo"][field] = value;
+        assert!(
+            matches!(
+                refused(&files),
+                CatalogueError::Invalid { thing: "maker", .. }
+            ),
+            "{field}"
+        );
+    }
+    // A record from before marks still reads, and shows the first letter.
+    let bare: Maker = serde_json::from_str(r#"{"id":"x","name":"Xeno"}"#).unwrap();
+    assert_eq!(bare.mark(), Mark::Monogram("X"));
     let mut files = Files::builtin();
     maker(&mut files, "mistral")["logo"]["file"] = "missing.svg".into();
     assert!(matches!(
