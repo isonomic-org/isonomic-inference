@@ -14,6 +14,9 @@ use crate::describe::ModelFormat;
 pub struct Maker {
     pub id: String,
     pub name: String,
+    /// One or two letters drawn on the maker's monogram when it has no
+    /// logo to show, set by hand so no two makers share them.
+    pub mark: String,
     /// The maker this one belongs to (Qwen belongs to Alibaba).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<String>,
@@ -23,24 +26,19 @@ pub struct Maker {
     pub github: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hugging_face: Option<String>,
-    /// The maker's mark, with what we know of our right to show it. Left
-    /// out until a file is chosen; an app then draws the name's first letter.
+    /// The maker's logo, with what we know of our right to show it. Left
+    /// out when there is none; an app then draws the monogram.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub logo: Option<Logo>,
 }
 
 impl Maker {
     /// What an app shows for this maker: its logo where a public build may
-    /// show it, and otherwise the first letter of its name.
+    /// show it, and otherwise its monogram.
     pub fn mark(&self) -> Mark<'_> {
         match &self.logo {
             Some(logo) if logo.permission.may_show_publicly() => Mark::Logo(logo),
-            _ => Mark::Letter(
-                self.name
-                    .chars()
-                    .find(|c| c.is_alphanumeric())
-                    .map_or('?', |c| c.to_uppercase().next().unwrap_or(c)),
-            ),
+            _ => Mark::Monogram(&self.mark),
         }
     }
 }
@@ -49,18 +47,48 @@ impl Maker {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mark<'a> {
     Logo(&'a Logo),
-    /// Drawn on a chip until the maker agrees to its logo being shown.
-    Letter(char),
+    /// The maker's one or two letters, drawn by the UI Kit's `MakerMark`.
+    Monogram(&'a str),
 }
 
 /// A maker's mark.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Logo {
+    /// The file's name in `catalogue/logos/`; read it with `logo_bytes`.
     pub file: String,
     pub permission: LogoPermission,
+    /// Where the drawing came from.
+    pub source: String,
+    /// What goes behind the logo on its square.
+    pub tile: Tile,
     /// The maker's page that says how the mark may be used.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub terms: Option<String>,
+}
+
+impl Logo {
+    /// The file's media type, from its ending.
+    pub fn media_type(&self) -> Option<&'static str> {
+        let (_, ending) = self.file.rsplit_once('.')?;
+        match ending {
+            "svg" => Some("image/svg+xml"),
+            "png" => Some("image/png"),
+            "jpg" | "jpeg" => Some("image/jpeg"),
+            _ => None,
+        }
+    }
+}
+
+/// What goes behind a logo on its square.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Tile {
+    /// The kit's neutral square; a black logo turns light in dark mode.
+    Auto,
+    Light,
+    Dark,
+    /// The file fills the square, with no padding.
+    Full,
 }
 
 /// What a maker has said about showing its mark.

@@ -124,6 +124,28 @@ impl Records {
         for link in links.into_iter().flatten() {
             https("maker", &maker.id, link)?;
         }
+        let mark = maker.mark.chars();
+        if !(1..=2).contains(&mark.clone().count()) || !mark.clone().all(char::is_alphanumeric) {
+            return Err(invalid(
+                "maker",
+                &maker.id,
+                "mark must be one or two letters",
+            ));
+        }
+        let same = |m: &&Maker| m.id != maker.id && m.mark.eq_ignore_ascii_case(&maker.mark);
+        if let Some(other) = self.makers.iter().find(same) {
+            let problem = format!("has the same mark as {}", other.id);
+            return Err(invalid("maker", &maker.id, &problem));
+        }
+        if let Some(logo) = &maker.logo {
+            if super::logo_bytes(&logo.file).is_none() || logo.media_type().is_none() {
+                let problem = format!("logo {} is not in catalogue/logos", logo.file);
+                return Err(invalid("maker", &maker.id, &problem));
+            }
+            if let Some(terms) = &logo.terms {
+                https("maker", &maker.id, terms)?;
+            }
+        }
         Ok(())
     }
 
