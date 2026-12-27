@@ -18,8 +18,8 @@ use serde::Serialize;
 
 use crate::config::{Family, ImageConfig, Job};
 use crate::wire::{
-    ImageBody, ImageRequest, Job as JobState, JobResult, Refusal, Submitted, VideoBody,
-    VideoRequest, MAX_VIDEO_FRAMES,
+    names_a_lora, ImageBody, ImageRequest, Job as JobState, JobResult, Refusal, Submitted,
+    VideoBody, VideoRequest, MAX_VIDEO_FRAMES,
 };
 
 /// The most an answer may hold: a long video, as Base64.
@@ -129,6 +129,7 @@ impl ImageWorker {
             None => Job::TextToImage,
         };
         self.check(job)?;
+        refuse_loras(&request.prompt, &request.negative_prompt)?;
         let body = ImageBody::new(self.family, request);
         let result = self.run("/sdcpp/v1/img_gen", &body).await?;
         let first = result
@@ -156,6 +157,7 @@ impl ImageWorker {
                 });
             }
         }
+        refuse_loras(&request.prompt, &request.negative_prompt)?;
         let body = VideoBody::new(self.family, request);
         let result = self.run("/sdcpp/v1/vid_gen", &body).await?;
         let encoded = result
@@ -281,6 +283,13 @@ fn read<T: DeserializeOwned>(answer: Answer, expected: StatusCode) -> Result<T, 
     } else {
         ImageError::Failed(why)
     })
+}
+
+fn refuse_loras(prompt: &str, negative: &Option<String>) -> Result<(), ImageError> {
+    match names_a_lora(&[prompt, negative.as_deref().unwrap_or_default()]) {
+        Some(message) => Err(ImageError::Refused { message }),
+        None => Ok(()),
+    }
 }
 
 /// A job id as the server gave it, if it is safe to put in a path.

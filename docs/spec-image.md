@@ -24,8 +24,9 @@ worker's ([spec-worker.md](spec-worker.md)).
   embeddings and upscalers (`--model-dir`, `--dgl-dir`, `--output-dir`,
   `--lora-model-dir`, `--embd-dir`, `--hires-upscalers-dir`) are folders
   of those names in `ImageConfig::work_dir`, made before each start. A
-  LoRA or embedding named in a prompt is looked for only in its own empty
-  folder. Each, and `work_dir`,
+  LoRA named in a prompt (`<lora:NAME:w>`) would still be loaded from any
+  path NAME gives, so a prompt that names one is `Refused` before the
+  server is asked. Each, and `work_dir`,
   must be a real folder of this user's that no one else can enter, as the
   socket folder must; one with wider permissions, or a link, fails the
   start. The server is given the folders as checked, links resolved.

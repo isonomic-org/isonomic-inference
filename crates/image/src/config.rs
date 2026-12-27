@@ -296,8 +296,8 @@ impl ImageConfig {
 
 /// The server's folders, inside `work_dir`, and the options that name
 /// them. Every folder it reads is named, so none is left at its default,
-/// the folder it starts in: LoRAs and embeddings named in a prompt are
-/// looked for only in its own empty ones.
+/// the folder it starts in. (A prompt that names a LoRA is refused before
+/// the server sees it: the server would load any path it gives.)
 const FOLDERS: [(&str, &str); 6] = [
     ("--model-dir", "models"),
     ("--dgl-dir", "scripts"),

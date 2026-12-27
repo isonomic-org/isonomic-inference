@@ -171,6 +171,16 @@ fn size(
     }
 }
 
+/// Why a prompt is not sent, if it names a LoRA. The server reads
+/// `<lora:NAME:weight>` from a prompt and loads NAME as a file, an absolute
+/// path included; LoRAs are not offered, so no prompt may name one.
+pub(crate) fn names_a_lora(prompts: &[&str]) -> Option<String> {
+    prompts
+        .iter()
+        .any(|p| p.to_ascii_lowercase().contains("<lora:"))
+        .then(|| "a prompt may not name a LoRA (<lora:...>)".to_string())
+}
+
 fn seed(seed: Option<u32>) -> i64 {
     seed.map_or(-1, i64::from)
 }
@@ -327,6 +337,14 @@ mod tests {
         };
         let body = serde_json::to_value(ImageBody::new(Family::Flux2Klein, &narrower)).unwrap();
         assert_eq!(body["height"], 288);
+    }
+
+    #[test]
+    fn a_prompt_naming_a_lora_is_caught() {
+        assert!(names_a_lora(&["a cat", ""]).is_none());
+        for p in ["a cat <lora:/home/u/x:1>", "<LoRA:y:0.5>"] {
+            assert!(names_a_lora(&["fine", p]).is_some(), "{p}");
+        }
     }
 
     #[test]

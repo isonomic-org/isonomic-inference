@@ -223,6 +223,17 @@ async fn a_picture_is_submitted_asked_after_and_read_back_as_png() {
         );
     }
 
+    // A prompt that names a LoRA, which the server would load as a file,
+    // is turned down before the server is asked.
+    let asked = rig.seen.lock().unwrap().submitted.len();
+    let err = rig
+        .worker
+        .make_image(&prompt("x <lora:/etc/y:1>"))
+        .await
+        .unwrap_err();
+    assert!(matches!(err, ImageError::Refused { .. }), "{err}");
+    assert_eq!(rig.seen.lock().unwrap().submitted.len(), asked);
+
     // A picture model makes no video.
     assert!(matches!(
         rig.worker.make_video(&VideoRequest::default()).await,
