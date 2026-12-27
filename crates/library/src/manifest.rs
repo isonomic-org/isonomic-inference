@@ -19,11 +19,11 @@ use isonomic_inference_core::{Capability, EmbedPrefixes, ModelMetadata, ModelRef
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::describe::{description_problem, ModelFormat};
+use crate::describe::ModelFormat;
 use crate::download::ModelSpec;
-use crate::file_name::file_name_problem;
-use crate::model_files::{files_problem, is_sha256_hex, ModelFile};
-use crate::model_parts::{parts_problem, ModelPart};
+use crate::manifest_check;
+use crate::model_files::ModelFile;
+use crate::model_parts::ModelPart;
 
 /// Ceiling for the default chat model: it must fit the smallest hardware
 /// profile's budget (up to 4 GB).
@@ -254,13 +254,13 @@ impl Manifest {
                         problem: e.to_string(),
                     }
                 })?;
-            validate(&entry)?;
+            manifest_check::entry(&entry)?;
             if !seen.insert(entry.meta.id.clone()) {
                 return Err(ManifestError::Duplicate(entry.meta.id.to_string()));
             }
             entries.push(entry);
         }
-        same_name_same_file(&entries)?;
+        manifest_check::same_name_same_file(&entries)?;
         let mut by_ram = Vec::new();
         for (gb, id) in file.default_chat_by_ram {
             let gb = gb.parse::<u32>().map_err(|_| ManifestError::Invalid {
@@ -350,83 +350,6 @@ impl Manifest {
     pub fn default_rerank(&self) -> Option<&ModelEntry> {
         self.default_rerank.as_ref().and_then(|id| self.get(id))
     }
-}
-
-/// Two entries are never the same weights, and a file name, in any case,
-/// names one file: a directory of files under their own names (see
-/// [`crate::ensure_model_files`]) holds one file under each name.
-fn same_name_same_file(entries: &[ModelEntry]) -> Result<(), ManifestError> {
-    let mut ids = HashSet::new();
-    let mut names: BTreeMap<String, String> = BTreeMap::new();
-    for entry in entries {
-        let id = entry.meta.id.to_string();
-        if !ids.insert(entry.weights_id()) {
-            return Err(ManifestError::Invalid {
-                id,
-                problem: "another entry is the same weights".into(),
-            });
-        }
-        for spec in entry.specs() {
-            let hash = spec.sha256_hex.to_ascii_lowercase();
-            let known = names
-                .entry(spec.file_name.to_ascii_lowercase())
-                .or_insert_with(|| hash.clone());
-            if *known != hash {
-                return Err(ManifestError::Invalid {
-                    id,
-                    problem: format!("{:?} is another file's name", spec.file_name),
-                });
-            }
-        }
-    }
-    Ok(())
-}
-
-fn validate(entry: &ModelEntry) -> Result<(), ManifestError> {
-    let id = entry.meta.id.to_string();
-    let invalid = |problem: &str| ManifestError::Invalid {
-        id: id.clone(),
-        problem: problem.to_string(),
-    };
-    if !entry.meta.license.commercial_use {
-        return Err(ManifestError::NonCommercialLicense(id));
-    }
-    if entry.meta.license.name.trim().is_empty() {
-        return Err(invalid("the license has no name"));
-    }
-    if !is_sha256_hex(&entry.sha256) {
-        return Err(invalid("sha256 must be 64 lowercase hex characters"));
-    }
-    if !entry.source_url.starts_with("https://") {
-        return Err(invalid("the source URL must use https"));
-    }
-    if entry.meta.size_bytes == 0 {
-        return Err(invalid("the size is zero"));
-    }
-    if entry.meta.capabilities.is_empty() {
-        return Err(invalid("no capabilities are listed"));
-    }
-    if let Some(problem) = file_name_problem(&entry.file_name) {
-        return Err(invalid(problem));
-    }
-    if !entry.format.names(&entry.file_name) {
-        return Err(invalid("the file name does not end as its format does"));
-    }
-    if entry.format != ModelFormat::Gguf && entry.parts.is_empty() {
-        // The store gives a model of one file, or a split one, to its
-        // engine under `.gguf` names; a part is given under its own ending.
-        return Err(invalid("a model that is not GGUF is listed as parts"));
-    }
-    if !entry.files.is_empty() && !entry.parts.is_empty() {
-        return Err(invalid("an entry has files or parts, not both"));
-    }
-    if let Some(problem) = files_problem(entry).or_else(|| parts_problem(entry)) {
-        return Err(invalid(&problem));
-    }
-    if let Some(problem) = description_problem(entry) {
-        return Err(invalid(problem));
-    }
-    Ok(())
 }
 
 #[cfg(test)]

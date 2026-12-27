@@ -18,6 +18,7 @@ pub mod download;
 pub mod file_name;
 mod lock;
 pub mod manifest;
+mod manifest_check;
 pub mod model_catalogue;
 pub mod model_files;
 pub mod model_parts;
