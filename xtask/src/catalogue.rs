@@ -13,7 +13,8 @@
 use std::time::Duration;
 
 use isonomic_inference_core::ModelRef;
-use isonomic_model_library::{Manifest, ModelEntry};
+use isonomic_model_library::manifest::pinned_revision;
+use isonomic_model_library::{Manifest, ModelEntry, ModelSpec};
 use reqwest::header::HeaderMap;
 
 /// What the host said about one address.
@@ -55,10 +56,11 @@ impl HostAnswer {
     }
 }
 
-/// Every way the answer differs from the entry; empty when it matches.
-pub fn compare(entry: &ModelEntry, answer: &HostAnswer) -> Vec<String> {
+/// Every way the answer differs from the file the catalogue names; empty
+/// when it matches.
+pub fn compare(spec: &ModelSpec, answer: &HostAnswer) -> Vec<String> {
     let mut problems = Vec::new();
-    let Some(revision) = entry.source_revision() else {
+    let Some(revision) = pinned_revision(&spec.url) else {
         problems.push("the address is not pinned to a commit".to_string());
         return problems;
     };
@@ -72,16 +74,19 @@ pub fn compare(entry: &ModelEntry, answer: &HostAnswer) -> Vec<String> {
         None => problems.push("the host named no commit".to_string()),
     }
     match answer.size {
-        Some(size) if size == entry.meta.size_bytes => {}
+        Some(size) if size == spec.size_bytes => {}
         Some(size) => problems.push(format!(
             "size {size} where the entry has {}",
-            entry.meta.size_bytes
+            spec.size_bytes
         )),
         None => problems.push("the host gave no size".to_string()),
     }
     match &answer.sha256 {
-        Some(sha) if *sha == entry.sha256 => {}
-        Some(sha) => problems.push(format!("sha256 {sha} where the entry has {}", entry.sha256)),
+        Some(sha) if *sha == spec.sha256_hex => {}
+        Some(sha) => problems.push(format!(
+            "sha256 {sha} where the entry has {}",
+            spec.sha256_hex
+        )),
         None => problems.push("the host gave no sha256".to_string()),
     }
     problems
@@ -109,13 +114,21 @@ pub fn check(argv: &[String]) -> Result<(), String> {
     let failed = crate::block_on(async {
         let mut failed = 0usize;
         for entry in &entries {
-            let problems = match client.head(&entry.source_url).send().await {
-                Ok(reply) => compare(
-                    entry,
-                    &HostAnswer::from_headers(reply.status().as_u16(), reply.headers()),
-                ),
-                Err(e) => vec![format!("request failed: {e}")],
-            };
+            let mut problems = Vec::new();
+            for spec in entry.specs() {
+                let found = match client.head(&spec.url).send().await {
+                    Ok(reply) => compare(
+                        &spec,
+                        &HostAnswer::from_headers(reply.status().as_u16(), reply.headers()),
+                    ),
+                    Err(e) => vec![format!("request failed: {e}")],
+                };
+                problems.extend(
+                    found
+                        .into_iter()
+                        .map(|p| format!("{}: {p}", spec.file_name)),
+                );
+            }
             if problems.is_empty() {
                 println!("ok      {}", entry.meta.id);
             } else {
@@ -143,10 +156,10 @@ mod tests {
 
     const COMMIT: &str = "a316ea527fde32c12487be7574e2db5ac2ad2a7e";
 
-    fn entry() -> ModelEntry {
-        let mut entry = Manifest::builtin().default_chat().clone();
-        entry.source_url = format!("https://host.invalid/o/r/resolve/{COMMIT}/m.gguf");
-        entry
+    fn entry() -> ModelSpec {
+        let mut spec = Manifest::builtin().default_chat().spec();
+        spec.url = format!("https://host.invalid/o/r/resolve/{COMMIT}/m.gguf");
+        spec
     }
 
     fn headers(pairs: &[(&'static str, &str)]) -> HeaderMap {
@@ -174,8 +187,8 @@ mod tests {
     #[test]
     fn a_redirect_with_the_linked_size_and_hash_matches() {
         let e = entry();
-        let answer = redirect(e.meta.size_bytes, &e.sha256);
-        assert_eq!(answer.size, Some(e.meta.size_bytes));
+        let answer = redirect(e.size_bytes, &e.sha256_hex);
+        assert_eq!(answer.size, Some(e.size_bytes));
         assert_eq!(compare(&e, &answer), Vec::<String>::new());
     }
 
@@ -183,22 +196,22 @@ mod tests {
     fn a_changed_file_is_reported_with_both_numbers() {
         let e = entry();
         let other = "5".repeat(64);
-        let problems = compare(&e, &redirect(e.meta.size_bytes + 1, &other));
+        let problems = compare(&e, &redirect(e.size_bytes + 1, &other));
         assert_eq!(problems.len(), 2, "{problems:?}");
-        assert!(problems[0].contains(&e.meta.size_bytes.to_string()));
+        assert!(problems[0].contains(&e.size_bytes.to_string()));
         assert!(problems[1].contains(&other));
     }
 
     #[test]
     fn a_missing_hash_or_commit_an_error_status_or_a_branch_fails() {
         let e = entry();
-        let size = e.meta.size_bytes.to_string();
+        let size = e.size_bytes.to_string();
         let no_hash = HostAnswer::from_headers(
             200,
             &headers(&[("content-length", &size), ("x-repo-commit", COMMIT)]),
         );
         assert_eq!(compare(&e, &no_hash), ["the host gave no sha256"]);
-        let etag = format!("\"{}\"", e.sha256);
+        let etag = format!("\"{}\"", e.sha256_hex);
         let no_commit = HostAnswer::from_headers(
             302,
             &headers(&[("x-linked-size", &size), ("x-linked-etag", &etag)]),
@@ -207,8 +220,8 @@ mod tests {
         let gone = HostAnswer::from_headers(404, &HeaderMap::new());
         assert_eq!(compare(&e, &gone), ["the host answered HTTP 404"]);
         let mut branch = entry();
-        branch.source_url = "https://host.invalid/o/r/resolve/main/m.gguf".to_string();
-        let answer = redirect(e.meta.size_bytes, &e.sha256);
+        branch.url = "https://host.invalid/o/r/resolve/main/m.gguf".to_string();
+        let answer = redirect(e.size_bytes, &e.sha256_hex);
         assert_eq!(
             compare(&branch, &answer),
             ["the address is not pinned to a commit"]
@@ -218,7 +231,7 @@ mod tests {
     #[test]
     fn another_commit_or_a_redirect_without_size_fails() {
         let e = entry();
-        let etag = format!("W/\"{}\"", e.sha256.to_ascii_uppercase());
+        let etag = format!("W/\"{}\"", e.sha256_hex.to_ascii_uppercase());
         let answer = HostAnswer::from_headers(
             302,
             &headers(&[

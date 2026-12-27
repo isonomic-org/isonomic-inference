@@ -71,11 +71,12 @@ fn catalogue_weights(id: &ModelRef, options: &Options) -> Result<String, String>
     let size = std::fs::metadata(&options.model)
         .map_err(|e| format!("{}: {e}", options.model.display()))?
         .len();
-    if entry.files.is_empty() && size != entry.meta.size_bytes {
+    // The file given is the one the engine loads first.
+    let first = entry.spec().size_bytes;
+    if size != first {
         return Err(format!(
-            "{} is not {id}: it has {size} bytes, not {}",
+            "{} is not {id}: it has {size} bytes, not {first}",
             options.model.display(),
-            entry.meta.size_bytes
         ));
     }
     Ok(entry.weights_hash())

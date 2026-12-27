@@ -40,6 +40,26 @@ impl ModelFile {
     }
 }
 
+impl ModelFile {
+    /// What is wrong with the file on its own, if anything: its name, its
+    /// address, its hash or its size.
+    pub(crate) fn problem(&self) -> Option<&'static str> {
+        if let Some(problem) = file_name_problem(&self.file_name) {
+            return Some(problem);
+        }
+        if !self.source_url.starts_with("https://") {
+            return Some("the source URL must use https");
+        }
+        if !is_sha256_hex(&self.sha256) {
+            return Some("sha256 must be 64 lowercase hex characters");
+        }
+        if self.size_bytes == 0 {
+            return Some("the size is zero");
+        }
+        None
+    }
+}
+
 /// Whether `sha256` is 64 lowercase hex characters.
 pub(crate) fn is_sha256_hex(sha256: &str) -> bool {
     sha256.len() == 64
@@ -69,19 +89,8 @@ pub(crate) fn files_problem(entry: &ModelEntry) -> Option<String> {
     let mut total: u64 = 0;
     for (i, file) in files.iter().enumerate() {
         let name = &file.file_name;
-        if let Some(problem) = file_name_problem(name) {
+        if let Some(problem) = file.problem() {
             return Some(format!("file {name:?}: {problem}"));
-        }
-        if !file.source_url.starts_with("https://") {
-            return Some(format!("file {name:?}: the source URL must use https"));
-        }
-        if !is_sha256_hex(&file.sha256) {
-            return Some(format!(
-                "file {name:?}: sha256 must be 64 lowercase hex characters"
-            ));
-        }
-        if file.size_bytes == 0 {
-            return Some(format!("file {name:?}: the size is zero"));
         }
         if split_part(name) != Some((i + 1, files.len())) {
             return Some(format!(

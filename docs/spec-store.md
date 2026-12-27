@@ -8,8 +8,8 @@ store is built on them.
 ## One id for a model
 
 A model is the list of its files' hashes. `WeightsId` is the file's SHA-256
-for a model of one file and, for a split model, the SHA-256 of its files'
-hashes in order, one per line (`weights_id`). Two quantisations are two
+for a model of one file and, for a split model or a model of parts, the
+SHA-256 of its files' hashes in order, one per line (`weights_id`). Two quantisations are two
 models. The id is the same on every device: the catalogue
 (`ModelEntry::weights_id`, `Manifest::by_weights`), the store's index and
 the identity of embedding vectors use it. No two catalogue entries share
@@ -19,10 +19,17 @@ one.
 
 One directory per engine:
 
-- `<sha256>.gguf`: a weight file. The same weights are stored once, also
-  when two models share a part.
+- `<sha256>.gguf`: a weight file, whatever its format. The same weights are
+  stored once, also when two models share a part.
 - `split/<id>/model-0000k-of-0000n.gguf`: for a split model, one link per
   file, named the way the model server finds the parts. They hold no bytes.
+- `split/<id>/<role>.<format>`: for a model of parts (`parts` in the
+  catalogue: weights, text encoder, decoder, voices), one link per part,
+  such as `decoder.safetensors`, so an engine is given each file by role
+  with the ending its format needs. The index keeps each part's link name,
+  each checked as a plain file name when it is read. An index that lists a
+  model of parts is written as version 2, so a build that does not know
+  parts refuses it rather than drop the link names when it saves.
 - `index.json`: each model's id, name, catalogue id, files, pin and place in
   the order of use. It is changed under a lock across processes and
   replaced whole. The order of use is a counter, not a time. A model with a

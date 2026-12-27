@@ -42,18 +42,26 @@ pub enum ServeError {
 #[derive(Debug, Clone)]
 pub struct WeightStore {
     dir: PathBuf,
-    by_hash: HashMap<String, ModelSpec>,
+    /// Every name a file goes by in the catalogue, by its hash: two
+    /// models may share a file under names of their own.
+    by_hash: HashMap<String, Vec<ModelSpec>>,
 }
 
 impl WeightStore {
     /// A store over `dir` that knows the files in `specs`. A spec whose
     /// name is not one plain name is left out.
     pub fn new(dir: impl Into<PathBuf>, specs: impl IntoIterator<Item = ModelSpec>) -> Self {
-        let by_hash = specs
-            .into_iter()
-            .filter(|s| file_name_problem(&s.file_name).is_none())
-            .map(|s| (s.sha256_hex.to_ascii_lowercase(), s))
-            .collect();
+        let mut by_hash: HashMap<String, Vec<ModelSpec>> = HashMap::new();
+        for spec in specs {
+            if file_name_problem(&spec.file_name).is_none() {
+                let names = by_hash
+                    .entry(spec.sha256_hex.to_ascii_lowercase())
+                    .or_default();
+                if !names.iter().any(|s| s.file_name == spec.file_name) {
+                    names.push(spec);
+                }
+            }
+        }
         Self {
             dir: dir.into(),
             by_hash,
@@ -82,14 +90,19 @@ impl WeightStore {
         found
     }
 
-    /// The spec and the size of a held file.
+    /// The spec and the size of a held file, under the first of its names
+    /// that is here.
     async fn present(&self, hash: &str) -> Option<(&ModelSpec, u64)> {
-        let spec = self.by_hash.get(&hash.to_ascii_lowercase())?;
-        let meta = tokio::fs::symlink_metadata(self.dir.join(&spec.file_name))
-            .await
-            .ok()?;
-        let len = meta.len();
-        (meta.is_file() && (spec.size_bytes == 0 || spec.size_bytes == len)).then_some((spec, len))
+        for spec in self.by_hash.get(&hash.to_ascii_lowercase())? {
+            let Ok(meta) = tokio::fs::symlink_metadata(self.dir.join(&spec.file_name)).await else {
+                continue;
+            };
+            let len = meta.len();
+            if meta.is_file() && (spec.size_bytes == 0 || spec.size_bytes == len) {
+                return Some((spec, len));
+            }
+        }
+        None
     }
 
     /// The bytes of the file with SHA-256 `hash` from `offset` to its end;
@@ -109,25 +122,30 @@ impl WeightStore {
         })
     }
 
-    /// Remove the held file with SHA-256 `hash`, as the store's limit asks
-    /// (see [`crate::plan_eviction`]); `false` when it was not held. It
+    /// Remove the held file with SHA-256 `hash`, under every name it has,
+    /// as the store's limit asks (see [`crate::plan_eviction`]); `false`
+    /// when it was not held. It
     /// waits for any download of that file in this store to finish first.
     pub async fn remove(&self, hash: &str) -> Result<bool, ServeError> {
-        let Some(spec) = self.by_hash.get(&hash.to_ascii_lowercase()) else {
+        let Some(specs) = self.by_hash.get(&hash.to_ascii_lowercase()) else {
             return Ok(false);
         };
         let canonical = tokio::fs::canonicalize(&self.dir).await?;
-        let _held = lock_file(&canonical.join(&spec.file_name)).await;
-        let path = self.dir.join(&spec.file_name);
-        match tokio::fs::symlink_metadata(&path).await {
-            Ok(meta) if meta.is_file() => {
-                tokio::fs::remove_file(&path).await?;
-                Ok(true)
+        let mut removed = false;
+        for spec in specs {
+            let _held = lock_file(&canonical.join(&spec.file_name)).await;
+            let path = self.dir.join(&spec.file_name);
+            match tokio::fs::symlink_metadata(&path).await {
+                Ok(meta) if meta.is_file() => {
+                    tokio::fs::remove_file(&path).await?;
+                    removed = true;
+                }
+                Ok(_) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e.into()),
             }
-            Ok(_) => Ok(false),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
-            Err(e) => Err(e.into()),
         }
+        Ok(removed)
     }
 }
 

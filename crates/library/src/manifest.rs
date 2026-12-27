@@ -19,10 +19,11 @@ use isonomic_inference_core::{Capability, EmbedPrefixes, ModelMetadata, ModelRef
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::describe::{description_problem, ModelFormat};
+use crate::describe::ModelFormat;
 use crate::download::ModelSpec;
-use crate::file_name::file_name_problem;
-use crate::model_files::{files_problem, is_sha256_hex, ModelFile};
+use crate::manifest_check;
+use crate::model_files::ModelFile;
+use crate::model_parts::ModelPart;
 
 /// Ceiling for the default chat model: it must fit the smallest hardware
 /// profile's budget (up to 4 GB).
@@ -80,6 +81,10 @@ pub struct ModelEntry {
     /// the size is that of all of them (see [`crate::model_files`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<ModelFile>,
+    /// Every part of a model made of different files, its own weights
+    /// first; empty otherwise. See [`crate::model_parts`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<ModelPart>,
     /// The model these weights are one quantisation of, so a list can group
     /// them (`qwen3.5-4b`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -99,9 +104,10 @@ impl ModelEntry {
     /// for a split model its first file. A split model needs all of
     /// [`specs`](Self::specs).
     pub fn spec(&self) -> ModelSpec {
-        match self.files.first() {
-            Some(first) => first.spec(),
-            None => ModelSpec {
+        match (self.files.first(), self.parts.first()) {
+            (Some(first), _) => first.spec(),
+            (None, Some(first)) => first.spec(),
+            (None, None) => ModelSpec {
                 file_name: self.file_name.clone(),
                 url: self.source_url.clone(),
                 sha256_hex: self.sha256.clone(),
@@ -113,11 +119,20 @@ impl ModelEntry {
     /// Every file of this model, the one the server loads first; one for a
     /// model of one file. For [`crate::ensure_model_files`].
     pub fn specs(&self) -> Vec<ModelSpec> {
-        if self.files.is_empty() {
-            vec![self.spec()]
-        } else {
+        if !self.files.is_empty() {
             self.files.iter().map(ModelFile::spec).collect()
+        } else if !self.parts.is_empty() {
+            self.parts.iter().map(ModelPart::spec).collect()
+        } else {
+            vec![self.spec()]
         }
+    }
+
+    /// Each file's name for the engine, in the order of
+    /// [`specs`](Self::specs), for a model of parts; `None` for the others,
+    /// which the engine is given by their own names.
+    pub fn link_names(&self) -> Option<Vec<String>> {
+        (!self.parts.is_empty()).then(|| self.parts.iter().map(ModelPart::link_name).collect())
     }
 
     /// The revision the source URL is pinned to: the 40-character commit
@@ -125,14 +140,20 @@ impl ModelEntry {
     /// address names a branch, a tag or nothing at all, so the file behind
     /// it may change.
     pub fn source_revision(&self) -> Option<&str> {
-        let (_, rest) = self.source_url.split_once("/resolve/")?;
-        let (revision, file) = rest.split_once('/')?;
-        let is_commit = revision.len() == 40
-            && revision
-                .bytes()
-                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
-        (is_commit && !file.is_empty()).then_some(revision)
+        pinned_revision(&self.source_url)
     }
+}
+
+/// The 40-character commit hash a `…/resolve/<revision>/<file>` address is
+/// pinned to; `None` for a branch, a tag or no revision at all.
+pub fn pinned_revision(url: &str) -> Option<&str> {
+    let (_, rest) = url.split_once("/resolve/")?;
+    let (revision, file) = rest.split_once('/')?;
+    let is_commit = revision.len() == 40
+        && revision
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+    (is_commit && !file.is_empty()).then_some(revision)
 }
 
 #[derive(Debug, Deserialize)]
@@ -233,12 +254,13 @@ impl Manifest {
                         problem: e.to_string(),
                     }
                 })?;
-            validate(&entry)?;
+            manifest_check::entry(&entry)?;
             if !seen.insert(entry.meta.id.clone()) {
                 return Err(ManifestError::Duplicate(entry.meta.id.to_string()));
             }
             entries.push(entry);
         }
+        manifest_check::same_name_same_file(&entries)?;
         let mut by_ram = Vec::new();
         for (gb, id) in file.default_chat_by_ram {
             let gb = gb.parse::<u32>().map_err(|_| ManifestError::Invalid {
@@ -328,42 +350,6 @@ impl Manifest {
     pub fn default_rerank(&self) -> Option<&ModelEntry> {
         self.default_rerank.as_ref().and_then(|id| self.get(id))
     }
-}
-
-fn validate(entry: &ModelEntry) -> Result<(), ManifestError> {
-    let id = entry.meta.id.to_string();
-    let invalid = |problem: &str| ManifestError::Invalid {
-        id: id.clone(),
-        problem: problem.to_string(),
-    };
-    if !entry.meta.license.commercial_use {
-        return Err(ManifestError::NonCommercialLicense(id));
-    }
-    if entry.meta.license.name.trim().is_empty() {
-        return Err(invalid("the license has no name"));
-    }
-    if !is_sha256_hex(&entry.sha256) {
-        return Err(invalid("sha256 must be 64 lowercase hex characters"));
-    }
-    if !entry.source_url.starts_with("https://") {
-        return Err(invalid("the source URL must use https"));
-    }
-    if entry.meta.size_bytes == 0 {
-        return Err(invalid("the size is zero"));
-    }
-    if entry.meta.capabilities.is_empty() {
-        return Err(invalid("no capabilities are listed"));
-    }
-    if let Some(problem) = file_name_problem(&entry.file_name) {
-        return Err(invalid(problem));
-    }
-    if let Some(problem) = files_problem(entry) {
-        return Err(invalid(&problem));
-    }
-    if let Some(problem) = description_problem(entry) {
-        return Err(invalid(problem));
-    }
-    Ok(())
 }
 
 #[cfg(test)]

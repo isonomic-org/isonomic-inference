@@ -4,6 +4,7 @@
 //! Rules every entry of the built-in catalogue keeps.
 
 use isonomic_inference_core::ModelRef;
+use isonomic_model_library::manifest::pinned_revision;
 use isonomic_model_library::{Manifest, ModelEntry};
 
 fn entry_with_url(url: &str) -> ModelEntry {
@@ -17,11 +18,13 @@ fn every_source_url_is_pinned_to_a_commit() {
     // A branch such as `main` can move, and then the file at the address no
     // longer has the size and hash the entry records: the install fails
     // after the whole download.
-    let unpinned: Vec<String> = Manifest::builtin()
+    let manifest = Manifest::builtin();
+    let unpinned: Vec<String> = manifest
         .entries()
         .iter()
-        .filter(|e| e.source_revision().is_none())
-        .map(|e| format!("{}: {}", e.meta.id, e.source_url))
+        .flat_map(|e| e.specs().into_iter().map(move |s| (e, s)))
+        .filter(|(_, s)| pinned_revision(&s.url).is_none())
+        .map(|(e, s)| format!("{}: {}", e.meta.id, s.url))
         .collect();
     assert!(unpinned.is_empty(), "not pinned to a commit: {unpinned:#?}");
 }
