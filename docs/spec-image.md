@@ -32,7 +32,8 @@ worker's ([spec-worker.md](spec-worker.md)).
   start. The server is given the folders as checked, links resolved.
   Nothing is read from or written to the folder it starts in. Its media
   pages are off (`--no-media-view`).
-- **Health.** `GET /sdcpp/v1/capabilities`. Each probe may take 10 s
+- **Health.** `GET /sdcpp/v1/capabilities`, which the server answers on
+  an HTTP thread without the lock a job holds, so also during a job. Each probe may take 10 s
   (`PROBE_TIMEOUT`), since a job may keep every core busy.
 - **Owned arguments.** `RESERVED_ARGS` may not be set as extras, with
   their short forms: where it listens, every file it loads (model parts,

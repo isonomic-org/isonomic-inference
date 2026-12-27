@@ -14,7 +14,10 @@ use isonomic_worker::{HttpProbe, ListenOn, SecretMode, WorkerAddress, WorkerErro
 /// The name in log lines.
 pub const WORKER_NAME: &str = "sd-server";
 
-/// Answers once the server is up and knows its model.
+/// Answers once the server is up and knows its model. The server answers
+/// it on an HTTP thread of its own without taking the lock a running job
+/// holds, so it is answered during a job too, and the steady health checks
+/// do not stop a server that is only busy.
 pub const HEALTH_PATH: &str = "/sdcpp/v1/capabilities";
 
 /// The longest wait for one picture or video by default: a video on the
