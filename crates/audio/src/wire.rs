@@ -76,7 +76,8 @@ struct MusicTask<'a> {
     lyrics: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     duration_sec: Option<f32>,
-    /// As text: a JSON number would lose a large seed's low digits.
+    /// As text, as the server's API asks for the whole range: a JSON number
+    /// would lose a large seed's low digits.
     #[serde(skip_serializing_if = "Option::is_none")]
     seed: Option<String>,
 }

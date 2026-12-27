@@ -16,6 +16,7 @@ use serde::Serialize;
 
 use crate::config::{AudioConfig, Family};
 use crate::http::{post_json, Answer};
+use crate::turn::Turn;
 use crate::wire::{ErrorBody, MusicRequest, SpeechBody, SpeechRequest, TaskBody, TaskResult};
 
 /// Why a request got no sound.
@@ -63,7 +64,7 @@ pub struct AudioWorker {
     /// One request at a time: the server runs one job at a time anyway, so
     /// a request's time limit counts only its own job, and stopping a hung
     /// server ends no other request's job.
-    one_at_a_time: tokio::sync::Mutex<()>,
+    one_at_a_time: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl AudioWorker {
@@ -79,7 +80,7 @@ impl AudioWorker {
             supervisor,
             family: config.family,
             request_timeout: config.request_timeout,
-            one_at_a_time: tokio::sync::Mutex::new(()),
+            one_at_a_time: Arc::default(),
         }
     }
 
@@ -121,30 +122,29 @@ impl AudioWorker {
     /// loaded until the answer is in. A 200 answer comes back; any other is
     /// turned into an error.
     async fn post(&self, path: &str, body: &impl Serialize) -> Result<Answer, AudioError> {
-        let activity = self.supervisor.activity();
-        let _turn = self.one_at_a_time.lock().await;
-        let endpoint = self.supervisor.ensure_running().await?;
-        let socket = socket_of(&endpoint)?;
         let json = serde_json::to_vec(body).map_err(|e| AudioError::Failed(e.to_string()))?;
-        let sent = post_json(socket, path, json);
+        let activity = self.supervisor.activity();
+        let turn = Arc::clone(&self.one_at_a_time).lock_owned().await;
+        let endpoint = self.supervisor.ensure_running().await?;
+        let socket = socket_of(&endpoint)?.to_path_buf();
+        // From here the server may be busy with this job: a request that is
+        // dropped or runs out of time has the server stopped, so no later
+        // request waits behind a job no one wants.
+        let turn = Turn::new(turn, Arc::clone(&self.supervisor), endpoint);
+        let sent = post_json(&socket, path, json);
         let Some(answer) =
             timeout(self.supervisor.clock().as_ref(), self.request_timeout, sent).await
         else {
-            // The server may still be busy with the job and would make every
-            // later request wait behind it: stop it, and the next request
-            // starts a fresh one. Not if it has meanwhile crashed and been
-            // started again: that one is not busy with this job.
             drop(activity);
-            if self.supervisor.endpoint().await.as_ref() == Some(&endpoint) {
-                self.supervisor.stop().await;
-            }
+            turn.abandon().await;
             return Err(AudioError::Failed(format!(
                 "the audio server gave no answer within {:?}; it was stopped",
                 self.request_timeout
             )));
         };
-        let answer = answer.map_err(AudioError::Failed)?;
+        turn.finish();
         drop(activity);
+        let answer = answer.map_err(AudioError::Failed)?;
         if answer.status == StatusCode::OK {
             return Ok(answer);
         }

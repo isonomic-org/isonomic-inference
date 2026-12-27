@@ -46,7 +46,10 @@ lifecycle is the worker's ([spec-worker.md](spec-worker.md)).
   waiting then fails and the server is stopped, so a hung server neither
   holds the model forever nor makes later requests wait behind its job;
   the next request starts a fresh one (unless the server has meanwhile
-  been restarted, and so is not busy with that job). An answer must start as a WAV file does (`RIFF`,
+  been restarted, and so is not busy with that job). A request whose
+  caller gives up once it has been sent does the same: the server is
+  stopped, and the turn is kept until it is gone, so the next request
+  neither waits behind the unwanted job nor reaches a server being stopped. An answer must start as a WAV file does (`RIFF`,
   `WAVE`) and is at most `MAX_ANSWER_BYTES` (256 MiB).
 - A 4xx answer of type `invalid_request_error` (an unknown voice, an option
   the model does not take) is `AudioError::Refused`; any other failure is

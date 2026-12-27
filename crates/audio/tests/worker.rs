@@ -209,3 +209,31 @@ async fn music_is_a_task_whose_sound_comes_back_in_base64() {
         Err(AudioError::WrongJob(_))
     ));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_request_given_up_on_has_its_server_stopped() {
+    let (rig, socket) = rig(Family::Kokoro, DEFAULT_REQUEST_TIMEOUT).await;
+    let pid = rig.worker.supervisor().pid().await.unwrap();
+    let worker = Arc::new(rig.worker);
+    let asking = tokio::spawn({
+        let worker = Arc::clone(&worker);
+        async move {
+            let silent = SpeechRequest {
+                voice: Some("silent".into()),
+                ..Default::default()
+            };
+            worker.speak(&silent).await
+        }
+    });
+    let seen = Arc::clone(&rig.seen);
+    wait_until("the request to reach the server", || {
+        seen.lock()
+            .unwrap()
+            .iter()
+            .any(|(path, _)| path == "/v1/audio/speech")
+    })
+    .await;
+    asking.abort();
+    wait_until("the server to be stopped", || process_gone(pid)).await;
+    wait_until("its socket to be removed", || !socket.exists()).await;
+}
