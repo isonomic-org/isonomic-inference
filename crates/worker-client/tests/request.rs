@@ -5,37 +5,21 @@
 //! longer than the cap fails.
 #![cfg(unix)]
 
-use std::convert::Infallible;
-
 use bytes::Bytes;
-use http_body_util::{BodyExt, Full};
-use hyper::body::Incoming;
-use hyper::{Request, Response};
-use hyper_util::rt::TokioIo;
+use isonomic_inference_testkit::{serve_on_socket, SocketRequest};
 use isonomic_worker_client::{request, Method, StatusCode};
-use tokio::net::UnixListener;
 
-async fn echo(request: Request<Incoming>) -> Result<Response<Full<Bytes>>, Infallible> {
-    let line = format!("{} {} ", request.method(), request.uri().path());
-    let body = request.into_body().collect().await.unwrap().to_bytes();
-    let reply = [line.as_bytes(), &body].concat();
-    Ok(Response::new(Full::new(Bytes::from(reply))))
+async fn echo(request: SocketRequest) -> (StatusCode, Bytes) {
+    let line = format!("{} {} ", request.method, request.path);
+    let reply = [line.as_bytes(), &request.body].concat();
+    (StatusCode::OK, Bytes::from(reply))
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_request_is_sent_over_the_socket_and_its_answer_capped() {
     let dir = tempfile::tempdir().unwrap();
     let socket = dir.path().join("w.sock");
-    let listener = UnixListener::bind(&socket).unwrap();
-    tokio::spawn(async move {
-        while let Ok((stream, _)) = listener.accept().await {
-            tokio::spawn(async move {
-                let _ = hyper::server::conn::http1::Builder::new()
-                    .serve_connection(TokioIo::new(stream), hyper::service::service_fn(echo))
-                    .await;
-            });
-        }
-    });
+    serve_on_socket(&socket, echo);
 
     let json = br#"{"a":1}"#.to_vec();
     let answer = request(&socket, Method::POST, "/jobs", Some(json), 1024)

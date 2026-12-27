@@ -1,0 +1,29 @@
+[package]
+name = "isonomic-image"
+description = "Pictures and video: the stable-diffusion.cpp server as a supervised model worker"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+base64 = "0.22"
+bytes = { workspace = true }
+isonomic-inference-core = { path = "../inference-core" }
+isonomic-worker = { path = "../worker" }
+isonomic-worker-client = { path = "../worker-client" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+http-body-util = "0.1"
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+isonomic-inference-testkit = { path = "../testkit" }
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
+
+[lints]
+workspace = true

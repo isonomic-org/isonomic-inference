@@ -119,6 +119,11 @@ probes, restarts, unloads, environment and address. Specified in
 Voice and music: the audio.cpp server on a private socket, for speech and
 music requests. Specified in [spec-audio.md](spec-audio.md).
 
+### image
+
+Pictures and video: the stable-diffusion.cpp server on a private socket,
+for picture, edit and video jobs. Specified in [spec-image.md](spec-image.md).
+
 ### llama
 
 The llama.cpp server as a worker: its command line (`--host`, `--port`,

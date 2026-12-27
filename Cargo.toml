@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/audio",
+    "crates/image",
     "crates/inference-core",
     "crates/library",
     "crates/llama",

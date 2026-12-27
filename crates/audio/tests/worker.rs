@@ -6,46 +6,35 @@
 //! server's own shapes, and its answers read back as WAV files.
 #![cfg(unix)]
 
-use std::convert::Infallible;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use base64::Engine as _;
 use bytes::Bytes;
-use http_body_util::{BodyExt, Full};
-use hyper::body::Incoming;
-use hyper::{Request, Response, StatusCode};
-use hyper_util::rt::TokioIo;
 use isonomic_audio::{
     AudioConfig, AudioError, AudioWorker, Backend, Family, MusicRequest, SpeechRequest,
     DEFAULT_REQUEST_TIMEOUT,
 };
 use isonomic_inference_core::FixedGate;
 use isonomic_inference_testkit::{
-    process_gone, read_lines, wait_until, write_model, write_script, RECORDING_STANDIN,
+    process_gone, read_lines, serve_on_socket, wait_until, write_model, write_script,
+    SocketRequest, RECORDING_STANDIN,
 };
-use tokio::net::UnixListener;
+use isonomic_worker_client::StatusCode;
 
 const WAV: &[u8] = b"RIFF\x24\0\0\0WAVEfmt \x10\0\0\0";
 
 /// What the stand-in server was asked: path and JSON body.
 type Seen = Arc<Mutex<Vec<(String, serde_json::Value)>>>;
 
-async fn answer(
-    request: Request<Incoming>,
-    seen: Seen,
-) -> Result<Response<Full<Bytes>>, Infallible> {
-    let path = request.uri().path().to_string();
-    let body = request.into_body().collect().await.unwrap().to_bytes();
-    let json: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
+async fn answer(request: SocketRequest, seen: Seen) -> (StatusCode, Bytes) {
+    let json = request.json();
+    let path = request.path;
     seen.lock().unwrap().push((path.clone(), json.clone()));
-    let (status, reply) = match path.as_str() {
+    match path.as_str() {
         "/health" => (StatusCode::OK, Bytes::from_static(b"{\"status\":\"ok\"}")),
-        "/v1/audio/speech" if json["voice"] == "silent" => {
-            std::future::pending::<()>().await;
-            unreachable!()
-        }
+        "/v1/audio/speech" if json["voice"] == "silent" => std::future::pending().await,
         "/v1/audio/speech" if json["voice"] == "slow" => {
             tokio::time::sleep(Duration::from_millis(400)).await;
             (StatusCode::OK, Bytes::from_static(WAV))
@@ -63,27 +52,12 @@ async fn answer(
             (StatusCode::OK, Bytes::from(reply.to_string()))
         }
         _ => (StatusCode::NOT_FOUND, Bytes::new()),
-    };
-    Ok(Response::builder()
-        .status(status)
-        .body(Full::new(reply))
-        .unwrap())
+    }
 }
 
 /// Serve as audio.cpp would on `socket`.
 fn serve(socket: &Path, seen: Seen) {
-    let listener = UnixListener::bind(socket).unwrap();
-    tokio::spawn(async move {
-        while let Ok((stream, _)) = listener.accept().await {
-            let seen = Arc::clone(&seen);
-            tokio::spawn(async move {
-                let service = hyper::service::service_fn(move |r| answer(r, Arc::clone(&seen)));
-                let _ = hyper::server::conn::http1::Builder::new()
-                    .serve_connection(TokioIo::new(stream), service)
-                    .await;
-            });
-        }
-    });
+    serve_on_socket(socket, move |request| answer(request, Arc::clone(&seen)));
 }
 
 struct Rig {

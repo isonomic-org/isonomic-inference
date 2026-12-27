@@ -1,0 +1,263 @@
+// Copyright 2026 Anud Inc.
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! What is sent to sd-server's own job API and read back.
+
+use base64::Engine as _;
+use bytes::Bytes;
+use serde::{Deserialize, Serialize};
+
+use crate::config::{Defaults, Family};
+
+/// The longest video asked for, in frames: ten seconds at 16 a second.
+pub const MAX_VIDEO_FRAMES: u32 = 161;
+
+/// A picture to make, or to edit when `image` is set.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ImageRequest {
+    pub prompt: String,
+    pub negative_prompt: Option<String>,
+    /// Size in pixels; `None` for the model's usual size.
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    /// Sampling steps; `None` for the model's usual count.
+    pub steps: Option<u32>,
+    /// The same seed and request make the same picture; `None` for a new
+    /// one each time.
+    pub seed: Option<u32>,
+    /// For an edit: the picture to change, as PNG or JPEG bytes.
+    pub image: Option<Bytes>,
+}
+
+/// A video to make, from a first frame when `image` is set.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct VideoRequest {
+    pub prompt: String,
+    pub negative_prompt: Option<String>,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    /// Length in frames, at most [`MAX_VIDEO_FRAMES`]; `None` for 33. The
+    /// model may round it up.
+    pub frames: Option<u32>,
+    /// Frames a second; `None` for 16.
+    pub fps: Option<u32>,
+    pub steps: Option<u32>,
+    pub seed: Option<u32>,
+    /// The first frame, as PNG or JPEG bytes.
+    pub image: Option<Bytes>,
+}
+
+#[derive(Debug, Serialize)]
+struct Guidance {
+    txt_cfg: f32,
+}
+
+#[derive(Debug, Serialize)]
+struct SampleParams {
+    sample_method: &'static str,
+    sample_steps: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    flow_shift: Option<f32>,
+    guidance: Guidance,
+}
+
+impl SampleParams {
+    fn of(defaults: &Defaults, steps: Option<u32>) -> Self {
+        Self {
+            sample_method: "euler",
+            sample_steps: steps.unwrap_or(defaults.steps),
+            flow_shift: defaults.flow_shift,
+            guidance: Guidance {
+                txt_cfg: defaults.cfg_scale,
+            },
+        }
+    }
+}
+
+/// `POST /sdcpp/v1/img_gen`.
+#[derive(Debug, Serialize)]
+pub(crate) struct ImageBody {
+    prompt: String,
+    negative_prompt: String,
+    width: u32,
+    height: u32,
+    /// -1 for a new seed.
+    seed: i64,
+    batch_count: u32,
+    ref_images: Vec<String>,
+    sample_params: SampleParams,
+    preview: &'static str,
+    output_format: &'static str,
+}
+
+impl ImageBody {
+    pub fn new(family: Family, request: &ImageRequest) -> Self {
+        let defaults = family.defaults();
+        Self {
+            prompt: request.prompt.clone(),
+            negative_prompt: request.negative_prompt.clone().unwrap_or_default(),
+            width: request.width.unwrap_or(defaults.width),
+            height: request.height.unwrap_or(defaults.height),
+            seed: seed(request.seed),
+            batch_count: 1,
+            // An edit's picture is a reference the model follows.
+            ref_images: request.image.iter().map(|b| base64(b)).collect(),
+            sample_params: SampleParams::of(&defaults, request.steps),
+            preview: "none",
+            output_format: "png",
+        }
+    }
+}
+
+/// `POST /sdcpp/v1/vid_gen`.
+#[derive(Debug, Serialize)]
+pub(crate) struct VideoBody {
+    prompt: String,
+    negative_prompt: String,
+    width: u32,
+    height: u32,
+    seed: i64,
+    video_frames: u32,
+    fps: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    init_image: Option<String>,
+    sample_params: SampleParams,
+    preview: &'static str,
+}
+
+impl VideoBody {
+    pub fn new(family: Family, request: &VideoRequest) -> Self {
+        let defaults = family.defaults();
+        Self {
+            prompt: request.prompt.clone(),
+            negative_prompt: request.negative_prompt.clone().unwrap_or_default(),
+            width: request.width.unwrap_or(defaults.width),
+            height: request.height.unwrap_or(defaults.height),
+            seed: seed(request.seed),
+            video_frames: request.frames.unwrap_or(33),
+            fps: request.fps.unwrap_or(16),
+            init_image: request.image.as_deref().map(base64),
+            // The video format is left to the server: which ones it can
+            // write depends on how it was built, and the answer names it.
+            sample_params: SampleParams::of(&defaults, request.steps),
+            preview: "none",
+        }
+    }
+}
+
+fn seed(seed: Option<u32>) -> i64 {
+    seed.map_or(-1, i64::from)
+}
+
+fn base64(bytes: &[u8]) -> String {
+    base64::engine::general_purpose::STANDARD.encode(bytes)
+}
+
+/// The answer to a submission.
+#[derive(Debug, Deserialize)]
+pub(crate) struct Submitted {
+    pub id: String,
+}
+
+/// A job as `GET /sdcpp/v1/jobs/{id}` tells it.
+#[derive(Debug, Deserialize)]
+pub(crate) struct Job {
+    pub status: String,
+    #[serde(default)]
+    pub result: Option<JobResult>,
+    #[serde(default)]
+    pub error: Option<JobError>,
+}
+
+/// A finished job's output: pictures, or one video file.
+#[derive(Debug, Default, Deserialize)]
+pub(crate) struct JobResult {
+    #[serde(default)]
+    pub images: Vec<Encoded>,
+    #[serde(default)]
+    pub b64_json: Option<String>,
+    #[serde(default)]
+    pub mime_type: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct Encoded {
+    pub b64_json: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct JobError {
+    #[serde(default)]
+    pub message: String,
+}
+
+/// A turned-down submission: `{"error": "<why>"}`.
+#[derive(Debug, Deserialize)]
+pub(crate) struct Refusal {
+    pub error: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_picture_takes_the_family_defaults_unless_asked_otherwise() {
+        let request = ImageRequest {
+            prompt: "a red fox".into(),
+            steps: Some(6),
+            ..Default::default()
+        };
+        let body = serde_json::to_value(ImageBody::new(Family::ZImage, &request)).unwrap();
+        assert_eq!(
+            body,
+            serde_json::json!({
+                "prompt": "a red fox",
+                "negative_prompt": "",
+                "width": 1024,
+                "height": 1024,
+                "seed": -1,
+                "batch_count": 1,
+                "ref_images": [],
+                "sample_params": {
+                    "sample_method": "euler",
+                    "sample_steps": 6,
+                    "guidance": {"txt_cfg": 1.0},
+                },
+                "preview": "none",
+                "output_format": "png",
+            })
+        );
+    }
+
+    #[test]
+    fn an_edit_sends_its_picture_as_a_reference() {
+        let request = ImageRequest {
+            prompt: "make it blue".into(),
+            image: Some(Bytes::from_static(b"png")),
+            seed: Some(9),
+            ..Default::default()
+        };
+        let body = serde_json::to_value(ImageBody::new(Family::Flux2Klein, &request)).unwrap();
+        assert_eq!(body["ref_images"], serde_json::json!(["cG5n"]));
+        assert_eq!(body["seed"], 9);
+        assert_eq!(body["sample_params"]["sample_steps"], 4);
+    }
+
+    #[test]
+    fn a_video_starts_from_its_first_frame_with_the_family_shift() {
+        let request = VideoRequest {
+            prompt: "waves".into(),
+            image: Some(Bytes::from_static(b"png")),
+            ..Default::default()
+        };
+        let body = serde_json::to_value(VideoBody::new(Family::Wan22, &request)).unwrap();
+        assert_eq!(body["init_image"], "cG5n");
+        assert_eq!(body["video_frames"], 33);
+        assert_eq!(body["fps"], 16);
+        assert_eq!(body["width"], 832);
+        assert_eq!(body["sample_params"]["flow_shift"], 3.0);
+        assert_eq!(body["sample_params"]["guidance"]["txt_cfg"], 6.0);
+        assert!(body.get("output_format").is_none());
+    }
+}
