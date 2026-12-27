@@ -164,7 +164,7 @@ async fn a_model_whose_file_is_gone_is_not_listed_and_a_damaged_index_is_an_erro
     let good = std::fs::read_to_string(&index).unwrap();
     for bad in [
         "not json".to_string(),
-        good.replace("\"version\": 1", "\"version\": 2"),
+        good.replace("\"version\": 1", "\"version\": 3"),
         good.replace(
             &format!("\"sha256\": \"{}\"", sha(A)),
             "\"sha256\": \"../x\"",

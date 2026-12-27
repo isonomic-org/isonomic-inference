@@ -6,7 +6,9 @@
 
 mod support;
 
-use isonomic_model_library::{Manifest, ManifestError, ModelFormat, PartRole, StoreUse};
+use isonomic_model_library::{
+    Manifest, ManifestError, ModelFormat, PartRole, StoreError, StoreUse,
+};
 use support::store::{parts_manifest, sha, Fixture};
 
 const DIFFUSION: &[u8] = &[b'd'; 100];
@@ -137,4 +139,39 @@ fn a_wrong_list_of_parts_is_refused() {
         let problem = refused(edit);
         assert!(problem.contains(case), "{case}: {problem}");
     }
+}
+
+#[tokio::test]
+async fn the_index_marks_parts_with_its_version_and_refuses_a_link_out_of_place() {
+    let f = picture_models();
+    f.ensure("one", &StoreUse::default()).await.unwrap();
+    let path = f.store.dir().join("index.json");
+    let mut index: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    // A build that does not know parts refuses it instead of losing them.
+    assert_eq!(index["version"], 2);
+    index["models"][0]["files"][1]["link"] = "../../../outside".into();
+    std::fs::write(&path, index.to_string()).unwrap();
+    assert!(matches!(
+        f.store.models().await,
+        Err(StoreError::Index { .. })
+    ));
+}
+
+#[test]
+fn a_model_that_is_not_gguf_comes_as_parts_and_ends_as_its_format() {
+    let single = |name: &str, format: &str| {
+        let json = serde_json::json!({ "default_chat": "m", "models": [{
+            "id": "m", "name": "M", "capabilities": ["chat"],
+            "license": {"name": "MIT", "commercial_use": true, "url": "https://example.invalid/l"},
+            "file_name": name, "format": format, "sha256": sha(DIFFUSION),
+            "source_url": "https://example.invalid/m", "size_bytes": 100,
+        }]});
+        match Manifest::from_json(&json.to_string()) {
+            Err(ManifestError::Invalid { problem, .. }) => problem,
+            other => panic!("expected a refusal, got {other:?}"),
+        }
+    };
+    assert!(single("m.safetensors", "safetensors").contains("listed as parts"));
+    assert!(single("m.safetensors", "gguf").contains("does not end"));
 }

@@ -21,12 +21,17 @@ use super::fetching::FetchNote;
 use super::header::Imported;
 use super::layout::{self, blob_name};
 use super::StoreError;
+use crate::file_name::file_name_problem;
 use crate::lock::{lock_file, FileGuard};
 use crate::model_files::is_sha256_hex;
 
 pub(super) const INDEX_NAME: &str = "index.json";
-/// The version written, and the only one read.
+/// The version written while no model has parts; read too.
 const VERSION: u32 = 1;
+/// The version written once a model of parts is listed, so that a build
+/// that does not know parts refuses the index rather than drop their link
+/// names when it saves.
+const VERSION_WITH_PARTS: u32 = 2;
 /// The largest index read: far more models than a disk holds.
 const MAX_INDEX_BYTES: u64 = 16 << 20;
 
@@ -117,6 +122,16 @@ impl Default for Index {
 }
 
 impl Index {
+    /// The oldest version that holds everything in this index.
+    fn version_needed(&self) -> u32 {
+        let models = self.models.iter().chain(&self.incomplete);
+        if models.flat_map(|m| &m.files).any(|f| f.link.is_some()) {
+            VERSION_WITH_PARTS
+        } else {
+            VERSION
+        }
+    }
+
     pub(super) fn get_mut(&mut self, id: &WeightsId) -> Option<&mut StoredModel> {
         self.models.iter_mut().find(|m| &m.id == id)
     }
@@ -191,7 +206,8 @@ impl OpenIndex {
     }
 
     /// Replace the index file with this index.
-    pub(super) async fn save(&self) -> Result<(), StoreError> {
+    pub(super) async fn save(&mut self) -> Result<(), StoreError> {
+        self.index.version = self.index.version_needed();
         let text = serde_json::to_vec_pretty(&self.index).map_err(std::io::Error::other)?;
         // Only the holder of the lock writes, so one name is enough; what
         // an interrupted write left is overwritten.
@@ -222,7 +238,7 @@ pub(super) async fn read(dir: &Path) -> Result<Index, StoreError> {
     }
     let bytes = tokio::fs::read(&path).await?;
     let mut index: Index = serde_json::from_slice(&bytes).map_err(|e| damaged(e.to_string()))?;
-    if index.version != VERSION {
+    if index.version != VERSION && index.version != VERSION_WITH_PARTS {
         return Err(damaged(format!("version {} is not known", index.version)));
     }
     // Hashes become file names, so nothing else may stand in their place.
@@ -235,6 +251,16 @@ pub(super) async fn read(dir: &Path) -> Result<Index, StoreError> {
         .chain(&index.unknown);
     if hashes.any(|hash| !is_sha256_hex(hash)) {
         return Err(damaged("a file's hash is not a SHA-256".into()));
+    }
+    // So do link names, inside the model's own directory.
+    let listed = index.models.iter().chain(&index.incomplete);
+    let mut links = listed
+        .flat_map(|m| &m.files)
+        .filter_map(|f| f.link.as_deref());
+    if links.any(|name| file_name_problem(name).is_some()) {
+        return Err(damaged(
+            "a part's link name is not a plain file name".into(),
+        ));
     }
     let known = std::mem::take(&mut index.models).into_iter();
     for model in known.chain(std::mem::take(&mut index.incomplete)) {

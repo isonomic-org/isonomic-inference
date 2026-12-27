@@ -372,6 +372,17 @@ fn validate(entry: &ModelEntry) -> Result<(), ManifestError> {
     if let Some(problem) = file_name_problem(&entry.file_name) {
         return Err(invalid(problem));
     }
+    if !entry
+        .file_name
+        .ends_with(&format!(".{}", entry.format.extension()))
+    {
+        return Err(invalid("the file name does not end as its format does"));
+    }
+    if entry.format != ModelFormat::Gguf && entry.parts.is_empty() {
+        // The store gives a model of one file, or a split one, to its
+        // engine under `.gguf` names; a part is given under its own ending.
+        return Err(invalid("a model that is not GGUF is listed as parts"));
+    }
     if !entry.files.is_empty() && !entry.parts.is_empty() {
         return Err(invalid("an entry has files or parts, not both"));
     }

@@ -82,7 +82,9 @@ A package of several different files lists them in `parts`, each with a
 address, SHA-256 and size, and a `format` (`gguf` or `safetensors`). Its
 own file is the weights part and its size is all the parts together. Its
 engine must read every part's format. A file two packages share is kept
-once.
+once. A file name ends as its format does, and a package that is not GGUF
+is always listed as parts, so each file reaches its engine with its own
+ending.
 
 A licence has `name` (SPDX), `url`, `commercial` (`yes`, `limits`, `no`),
 and optionally `conditions` and `excluded_regions`. The picked list carries

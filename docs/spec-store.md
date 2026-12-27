@@ -26,7 +26,10 @@ One directory per engine:
 - `split/<id>/<role>.<format>`: for a model of parts (`parts` in the
   catalogue: weights, text encoder, decoder, voices), one link per part,
   such as `decoder.safetensors`, so an engine is given each file by role
-  with the ending its format needs. The index keeps each part's link name.
+  with the ending its format needs. The index keeps each part's link name,
+  each checked as a plain file name when it is read. An index that lists a
+  model of parts is written as version 2, so a build that does not know
+  parts refuses it rather than drop the link names when it saves.
 - `index.json`: each model's id, name, catalogue id, files, pin and place in
   the order of use. It is changed under a lock across processes and
   replaced whole. The order of use is a counter, not a time. A model with a
