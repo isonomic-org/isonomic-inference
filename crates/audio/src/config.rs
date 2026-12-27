@@ -18,10 +18,16 @@ pub const HEALTH_PATH: &str = "/health";
 /// The id the one model is served under; every request names it.
 pub const MODEL_ID: &str = "model";
 
+/// The longest wait for one answer by default: making a long piece of music
+/// on the processor can take many minutes.
+pub const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+
 /// Arguments the supervisor owns. They may not appear in `extra_args`:
-/// where to listen, what to load, and every option that would open the
+/// where to listen, what to load and how, every option that would open the
 /// server to others (its web pages, cross-site access, other listeners),
-/// let it fetch or install models, or load more than the one model.
+/// let it fetch or install models, or load more than the one model, and
+/// those that make it print and exit instead of serving. The server's only
+/// short option is `-h`.
 pub const RESERVED_ARGS: &[&str] = &[
     "--host",
     "--port",
@@ -45,6 +51,11 @@ pub const RESERVED_ARGS: &[&str] = &[
     "--idle-unload-ms",
     "--voice-dir",
     "--log-file",
+    "--threads",
+    "--help",
+    "-h",
+    "--version",
+    "--list-devices",
 ];
 
 /// Which kind of model the server runs, as audio.cpp names it.
@@ -126,6 +137,10 @@ pub struct AudioConfig {
     pub extra_args: Vec<String>,
     /// Idle unload timeout; `None` keeps the model loaded.
     pub idle_unload: Option<Duration>,
+    /// The longest wait for one answer, from sending the request to the
+    /// last byte. A request still waiting then fails, and the model can be
+    /// unloaded again.
+    pub request_timeout: Duration,
 }
 
 impl AudioConfig {
@@ -146,6 +161,7 @@ impl AudioConfig {
             threads: None,
             extra_args: Vec::new(),
             idle_unload: Some(Duration::from_secs(5 * 60)),
+            request_timeout: DEFAULT_REQUEST_TIMEOUT,
         }
     }
 
@@ -313,6 +329,8 @@ mod tests {
             "--cors-origins=*",
             "--models_root",
             "--config",
+            "--threads",
+            "-h",
         ] {
             let mut cfg = config(Family::Kokoro);
             cfg.extra_args = vec![arg.to_string()];

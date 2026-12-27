@@ -9,6 +9,7 @@
 use std::convert::Infallible;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use base64::Engine as _;
 use bytes::Bytes;
@@ -18,6 +19,7 @@ use hyper::{Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
 use isonomic_audio::{
     AudioConfig, AudioError, AudioWorker, Backend, Family, MusicRequest, SpeechRequest,
+    DEFAULT_REQUEST_TIMEOUT,
 };
 use isonomic_inference_core::FixedGate;
 use isonomic_inference_testkit::{
@@ -40,6 +42,10 @@ async fn answer(
     seen.lock().unwrap().push((path.clone(), json.clone()));
     let (status, reply) = match path.as_str() {
         "/health" => (StatusCode::OK, Bytes::from_static(b"{\"status\":\"ok\"}")),
+        "/v1/audio/speech" if json["voice"] == "silent" => {
+            std::future::pending::<()>().await;
+            unreachable!()
+        }
         "/v1/audio/speech" if json["voice"] == "nobody" => (
             StatusCode::BAD_REQUEST,
             Bytes::from_static(
@@ -85,11 +91,12 @@ struct Rig {
 
 /// A worker for `family` whose first request has started the stand-in;
 /// the test then serves on the socket it was told to use.
-async fn rig(family: Family) -> (Rig, PathBuf) {
+async fn rig(family: Family, request_timeout: Duration) -> (Rig, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
     let bin = write_script(dir.path(), "audiocpp_server", RECORDING_STANDIN);
     let mut config = AudioConfig::new(bin, write_model(dir.path()), family, dir.path().join("s"));
     config.backend = Backend::Cpu;
+    config.request_timeout = request_timeout;
     let worker = AudioWorker::new(&config, Arc::new(FixedGate::unlimited()));
     let starting = tokio::spawn({
         let supervisor = Arc::clone(worker.supervisor());
@@ -117,7 +124,7 @@ fn last_request(seen: &Seen) -> (String, serde_json::Value) {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn speech_is_asked_for_over_the_socket_and_comes_back_as_a_wav_file() {
-    let (rig, socket) = rig(Family::Kokoro).await;
+    let (rig, socket) = rig(Family::Kokoro, Duration::from_millis(300)).await;
     let at = |flag: &str| rig.args[rig.args.iter().position(|a| a == flag).unwrap() + 1].clone();
     assert_eq!(at("--family"), "kokoro_tts");
     assert_eq!(at("--backend"), "cpu");
@@ -147,6 +154,16 @@ async fn speech_is_asked_for_over_the_socket_and_comes_back_as_a_wav_file() {
         "{err}"
     );
 
+    // A server that never answers is given up on, and the model is idle
+    // again.
+    let silent = SpeechRequest {
+        voice: Some("silent".into()),
+        ..Default::default()
+    };
+    let err = rig.worker.speak(&silent).await.unwrap_err();
+    assert!(err.to_string().contains("no answer within"), "{err}");
+    assert_eq!(rig.worker.supervisor().in_flight(), 0);
+
     // A voice does not make music.
     let music = MusicRequest::default();
     assert!(matches!(
@@ -162,7 +179,7 @@ async fn speech_is_asked_for_over_the_socket_and_comes_back_as_a_wav_file() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn music_is_a_task_whose_sound_comes_back_in_base64() {
-    let (rig, _) = rig(Family::AceStep).await;
+    let (rig, _) = rig(Family::AceStep, DEFAULT_REQUEST_TIMEOUT).await;
     let request = MusicRequest {
         prompt: "warm lo-fi hip hop".into(),
         lyrics: None,

@@ -17,9 +17,10 @@ lifecycle is the worker's ([spec-worker.md](spec-worker.md)).
 - **Backend.** Always passed, since the server's own default is CUDA:
   `metal` on macOS, `cpu` elsewhere (`Backend::for_this_machine`).
 - **Owned arguments.** `RESERVED_ARGS` may not be set as extras: where it
-  listens and what it loads, and every option that would open it to others
-  (web pages, cross-site access, other listeners), let it fetch or install
-  models, or load more than one.
+  listens, what it loads and with how many threads, every option that
+  would open it to others (web pages, cross-site access, other listeners),
+  let it fetch or install models, or load more than one, and those that
+  make it print and exit (`-h`, its only short option, among them).
 - **eSpeak.** Kokoro reads text with eSpeak-ng. The server must be built
   with `AUDIOCPP_STATIC_ESPEAK=ON`, with `espeak-ng-data.bin` beside the
   binary, where it is found with no option. Japanese also needs UniDic and
@@ -38,7 +39,9 @@ lifecycle is the worker's ([spec-worker.md](spec-worker.md)).
   the seed is sent as text so a large one keeps every digit. The answer's
   `audio` is a Base64 WAV file.
 - Each request starts the server if needed and keeps the model loaded until
-  its answer is in. An answer must start as a WAV file does (`RIFF`,
+  its answer is in, for at most `request_timeout` (30 minutes by default,
+  `DEFAULT_REQUEST_TIMEOUT`, on the supervisor's clock); a request still
+  waiting then fails, so a hung server cannot hold the model forever. An answer must start as a WAV file does (`RIFF`,
   `WAVE`) and is at most `MAX_ANSWER_BYTES` (256 MiB).
 - A 4xx answer of type `invalid_request_error` (an unknown voice, an option
   the model does not take) is `AudioError::Refused`; any other failure is

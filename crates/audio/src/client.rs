@@ -8,7 +8,9 @@ use std::sync::Arc;
 use base64::Engine as _;
 use bytes::Bytes;
 use hyper::StatusCode;
-use isonomic_inference_core::RamGate;
+use std::time::Duration;
+
+use isonomic_inference_core::{timeout, RamGate};
 use isonomic_worker::{Endpoint, WorkerError, WorkerSupervisor};
 use serde::Serialize;
 
@@ -57,17 +59,23 @@ impl Wav {
 pub struct AudioWorker {
     supervisor: Arc<WorkerSupervisor>,
     family: Family,
+    request_timeout: Duration,
 }
 
 impl AudioWorker {
     pub fn new(config: &AudioConfig, gate: Arc<dyn RamGate>) -> Self {
         let supervisor = Arc::new(WorkerSupervisor::new(config.to_spec(), gate));
-        Self::with_supervisor(supervisor, config.family)
+        Self::with_supervisor(supervisor, config)
     }
 
-    /// Around a supervisor already made, such as one with a test clock.
-    pub fn with_supervisor(supervisor: Arc<WorkerSupervisor>, family: Family) -> Self {
-        Self { supervisor, family }
+    /// Around a supervisor already made from `config`, such as one with a
+    /// test clock. Its waits use that clock.
+    pub fn with_supervisor(supervisor: Arc<WorkerSupervisor>, config: &AudioConfig) -> Self {
+        Self {
+            supervisor,
+            family: config.family,
+            request_timeout: config.request_timeout,
+        }
     }
 
     pub fn supervisor(&self) -> &Arc<WorkerSupervisor> {
@@ -112,8 +120,15 @@ impl AudioWorker {
         let endpoint = self.supervisor.ensure_running().await?;
         let socket = socket_of(&endpoint)?;
         let json = serde_json::to_vec(body).map_err(|e| AudioError::Failed(e.to_string()))?;
-        let answer = post_json(socket, path, json)
+        let sent = post_json(socket, path, json);
+        let answer = timeout(self.supervisor.clock().as_ref(), self.request_timeout, sent)
             .await
+            .ok_or_else(|| {
+                AudioError::Failed(format!(
+                    "the audio server gave no answer within {:?}",
+                    self.request_timeout
+                ))
+            })?
             .map_err(AudioError::Failed)?;
         if answer.status == StatusCode::OK {
             return Ok(answer);
