@@ -31,6 +31,15 @@ impl ModelFormat {
             Self::Safetensors => "safetensors",
         }
     }
+
+    /// Whether `file_name` ends as this format's files do, in any case.
+    pub fn names(self, file_name: &str) -> bool {
+        let ending = format!(".{}", self.extension());
+        let at = file_name.len().wrapping_sub(ending.len());
+        file_name
+            .get(at..)
+            .is_some_and(|end| end.eq_ignore_ascii_case(&ending))
+    }
 }
 
 impl ModelEntry {

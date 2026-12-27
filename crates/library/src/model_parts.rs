@@ -104,8 +104,18 @@ pub(crate) fn parts_problem(entry: &ModelEntry) -> Option<String> {
         if let Some(problem) = file.problem() {
             return Some(format!("part {name:?}: {problem}"));
         }
-        if !name.ends_with(&format!(".{}", part.format.extension())) {
+        if !part.format.names(name) {
             return Some(format!("part {name:?} does not end as its format does"));
+        }
+        let earlier = &parts[..i];
+        if earlier.iter().any(|p| p.file.sha256 == file.sha256) {
+            return Some(format!("part {name:?} is the same file as another part"));
+        }
+        if earlier
+            .iter()
+            .any(|p| p.file.file_name.eq_ignore_ascii_case(name))
+        {
+            return Some(format!("part {name:?} has another part's name"));
         }
         let Some(sum) = total.checked_add(file.size_bytes) else {
             return Some("the part sizes add up to more than a 64-bit size".into());

@@ -131,6 +131,14 @@ fn a_wrong_list_of_parts_is_refused() {
         ),
         ("not both", Box::new(|e| e["files"] = e["parts"].clone())),
         (
+            "same file as another part",
+            Box::new(|e| e["parts"][1]["sha256"] = e["sha256"].clone()),
+        ),
+        (
+            "another part's name",
+            Box::new(|e| e["parts"][1]["file_name"] = "ONE-WEIGHTS.gguf".into()),
+        ),
+        (
             "https",
             Box::new(|e| e["parts"][1]["source_url"] = "http://example.invalid/x".into()),
         ),
@@ -174,4 +182,12 @@ fn a_model_that_is_not_gguf_comes_as_parts_and_ends_as_its_format() {
     };
     assert!(single("m.safetensors", "safetensors").contains("listed as parts"));
     assert!(single("m.safetensors", "gguf").contains("does not end"));
+    // The ending is read in any case, as before.
+    let upper = serde_json::json!({ "default_chat": "m", "models": [{
+        "id": "m", "name": "M", "capabilities": ["chat"],
+        "license": {"name": "MIT", "commercial_use": true, "url": "https://example.invalid/l"},
+        "file_name": "M.GGUF", "sha256": sha(DIFFUSION),
+        "source_url": "https://example.invalid/m", "size_bytes": 100,
+    }]});
+    assert!(Manifest::from_json(&upper.to_string()).is_ok());
 }

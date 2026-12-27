@@ -372,10 +372,7 @@ fn validate(entry: &ModelEntry) -> Result<(), ManifestError> {
     if let Some(problem) = file_name_problem(&entry.file_name) {
         return Err(invalid(problem));
     }
-    if !entry
-        .file_name
-        .ends_with(&format!(".{}", entry.format.extension()))
-    {
+    if !entry.format.names(&entry.file_name) {
         return Err(invalid("the file name does not end as its format does"));
     }
     if entry.format != ModelFormat::Gguf && entry.parts.is_empty() {
