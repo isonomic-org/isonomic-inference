@@ -1,0 +1,107 @@
+{
+  "models": [
+    {
+      "id": "qwen3-embedding-8b-q4-k-m",
+      "family": "qwen3-embedding-8b",
+      "quantisation": "Q4_K_M",
+      "name": "Qwen3 Embedding 8B (Q4_K_M)",
+      "file_name": "Qwen3-Embedding-8B-Q4_K_M.gguf",
+      "source_url": "https://huggingface.co/Qwen/Qwen3-Embedding-8B-GGUF/resolve/69d0e58a13e463cd99a9b83e3f5fee7c10265fab/Qwen3-Embedding-8B-Q4_K_M.gguf",
+      "sha256": "3fcd3febec8b3fd64435204db75bf0dd73b91e8d0661e0331acfe7e7c3120b85",
+      "size_bytes": 4676804928,
+      "context_length": 40960,
+      "min_ram_gb": 16,
+      "draft": true,
+      "embed_prefixes": {
+        "query": "Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery:"
+      }
+    },
+    {
+      "id": "bge-small-en-v1.5-q8-0",
+      "family": "bge-small-en-v1.5",
+      "quantisation": "Q8_0",
+      "name": "BGE Small EN v1.5 (Q8_0)",
+      "file_name": "bge-small-en-v1.5-q8_0.gguf",
+      "source_url": "https://huggingface.co/ggml-org/bge-small-en-v1.5-Q8_0-GGUF/resolve/f2068edd9b54f2a369549ccc71f70ed273a2a801/bge-small-en-v1.5-q8_0.gguf",
+      "sha256": "f046db1dc724cf4f6f0a0c5917e922823b73eb1d27b8f9a9c2797f7866974804",
+      "size_bytes": 36685152,
+      "context_length": 512,
+      "min_ram_gb": 8,
+      "draft": true,
+      "embed_prefixes": {
+        "query": "Represent this sentence for searching relevant passages: "
+      }
+    },
+    {
+      "id": "bge-base-en-v1.5-q8-0",
+      "family": "bge-base-en-v1.5",
+      "quantisation": "Q8_0",
+      "name": "BGE Base EN v1.5 (Q8_0)",
+      "file_name": "bge-base-en-v1.5.Q8_0.gguf",
+      "source_url": "https://huggingface.co/mradermacher/bge-base-en-v1.5-GGUF/resolve/e10eee2fcecf6db502efdcff458018597caae266/bge-base-en-v1.5.Q8_0.gguf",
+      "sha256": "ca21e5dec31f223569b8ff83c98fff98d732370a51d73e4f606970882f563668",
+      "size_bytes": 117852800,
+      "context_length": 512,
+      "min_ram_gb": 8,
+      "draft": true,
+      "embed_prefixes": {
+        "query": "Represent this sentence for searching relevant passages: "
+      }
+    },
+    {
+      "id": "harrier-oss-v1-0.6b-q8-0",
+      "family": "harrier-oss-v1-0.6b",
+      "quantisation": "Q8_0",
+      "name": "Harrier 0.6B (Q8_0)",
+      "file_name": "harrier-oss-v1-0.6b.Q8_0.gguf",
+      "source_url": "https://huggingface.co/mradermacher/harrier-oss-v1-0.6b-GGUF/resolve/d79decec1ab9442e969e79804515b9c31683d30e/harrier-oss-v1-0.6b.Q8_0.gguf",
+      "sha256": "ba2c9408f82cfdb73aaf70aaea9f125f3fb24c5e76ce0efb469e1530e5ec53e4",
+      "size_bytes": 639448320,
+      "context_length": 32768,
+      "min_ram_gb": 8,
+      "draft": true,
+      "embed_prefixes": {
+        "query": "Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery: "
+      }
+    },
+    {
+      "id": "qwen3-reranker-4b-q4-k-m",
+      "family": "qwen3-reranker-4b",
+      "quantisation": "Q4_K_M",
+      "name": "Qwen3 Reranker 4B (Q4_K_M)",
+      "file_name": "Qwen3-Reranker-4B.Q4_K_M.gguf",
+      "source_url": "https://huggingface.co/mradermacher/Qwen3-Reranker-4B-GGUF/resolve/c88ea1718e3275179e39601e60f850b2879ce1db/Qwen3-Reranker-4B.Q4_K_M.gguf",
+      "sha256": "143cbc3a4b2ebbd0b4022931c22a257c1c501cf20eeae0e65b1131183506ce65",
+      "size_bytes": 2496714144,
+      "context_length": 40960,
+      "min_ram_gb": 8,
+      "draft": true
+    },
+    {
+      "id": "qwen3-reranker-8b-q4-k-m",
+      "family": "qwen3-reranker-8b",
+      "quantisation": "Q4_K_M",
+      "name": "Qwen3 Reranker 8B (Q4_K_M)",
+      "file_name": "Qwen3-Reranker-8B.Q4_K_M.gguf",
+      "source_url": "https://huggingface.co/mradermacher/Qwen3-Reranker-8B-GGUF/resolve/179cfd14a6fa8ac85a8fc9520f982dbef57ef188/Qwen3-Reranker-8B.Q4_K_M.gguf",
+      "sha256": "b683a127768786c0ccd87859b21a2c061ea70f30a7d14efd4476683854eea197",
+      "size_bytes": 5026265760,
+      "context_length": 40960,
+      "min_ram_gb": 16,
+      "draft": true
+    },
+    {
+      "id": "bge-reranker-v2-m3-q8-0",
+      "family": "bge-reranker-v2-m3",
+      "quantisation": "Q8_0",
+      "name": "BGE Reranker v2 M3 (Q8_0)",
+      "file_name": "bge-reranker-v2-m3-Q8_0.gguf",
+      "source_url": "https://huggingface.co/gpustack/bge-reranker-v2-m3-GGUF/resolve/3093af03b1a635e67b084b1d8c03c5f5e020fd05/bge-reranker-v2-m3-Q8_0.gguf",
+      "sha256": "a43c7c9b11a4c1517e5bf95151960e1621d1b72f7a493364b01e386cf1aaa1d3",
+      "size_bytes": 635676416,
+      "context_length": 8194,
+      "min_ram_gb": 8,
+      "draft": true
+    }
+  ]
+}

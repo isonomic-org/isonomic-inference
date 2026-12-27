@@ -73,11 +73,18 @@ fn a_split_entry_lists_every_file_and_its_first_is_the_one_loaded() {
 #[test]
 fn a_model_of_one_file_reads_as_before() {
     let manifest = Manifest::builtin();
-    let single = manifest.entries().iter().filter(|e| e.parts.is_empty());
-    for entry in single {
-        assert!(entry.files.is_empty(), "{}", entry.meta.id);
-        assert_eq!(entry.specs(), [entry.spec()]);
-        assert_eq!(entry.spec().size_bytes, entry.meta.size_bytes);
+    let whole = manifest.entries().iter().filter(|e| e.parts.is_empty());
+    for entry in whole {
+        let specs = entry.specs();
+        assert_eq!(specs[0], entry.spec(), "{}", entry.meta.id);
+        if entry.files.is_empty() {
+            assert_eq!(specs.len(), 1, "{}", entry.meta.id);
+            assert_eq!(entry.spec().size_bytes, entry.meta.size_bytes);
+        } else {
+            // A built-in model split into files counts all of them.
+            let total: u64 = specs.iter().map(|s| s.size_bytes).sum();
+            assert_eq!(total, entry.meta.size_bytes, "{}", entry.meta.id);
+        }
     }
     // And a split entry round-trips through its JSON without changing.
     let files = [("m-00001-of-00002.gguf", 1), ("m-00002-of-00002.gguf", 1)];

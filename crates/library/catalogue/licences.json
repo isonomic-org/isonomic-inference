@@ -1,6 +1,7 @@
 {
   "licences": [
     {"id": "apache-2.0", "name": "Apache-2.0", "url": "https://www.apache.org/licenses/LICENSE-2.0", "commercial": "yes", "conditions": "Keep the licence and notices; state changes you made."},
-    {"id": "mit", "name": "MIT", "url": "https://opensource.org/license/mit", "commercial": "yes", "conditions": "Keep the copyright and licence notice."}
+    {"id": "mit", "name": "MIT", "url": "https://opensource.org/license/mit", "commercial": "yes", "conditions": "Keep the copyright and licence notice."},
+    {"id": "openmdw-1.1", "name": "OpenMDW-1.1", "url": "https://openmdw.ai/license/1.1/", "commercial": "yes", "conditions": "Keep the licence and the notices when you pass the model on."}
   ]
 }

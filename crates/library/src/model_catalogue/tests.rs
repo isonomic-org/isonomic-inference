@@ -94,8 +94,10 @@ fn the_builtin_catalogue_loads_and_gives_every_package_a_full_record() {
         assert_eq!(record.proven, !package.entry.draft);
     }
     // 27 for chat, 6 for search by meaning, 1 for sorting results: the 34
-    // local models; three speech packages of two models; and the first
-    // default for each of pictures, video, voice and music.
+    // local models; three speech packages of two models; the first
+    // default for each of pictures, video, voice and music; and from the
+    // full list, 15 more for chat, 4 for search by meaning and 3 for
+    // sorting results.
     let count = |kind| {
         catalogue
             .packages()
@@ -103,8 +105,8 @@ fn the_builtin_catalogue_loads_and_gives_every_package_a_full_record() {
             .count()
     };
     let counts: Vec<usize> = Kind::ALL.into_iter().map(count).collect();
-    assert_eq!(counts, [27, 7, 3, 2, 1, 1, 1]);
-    assert_eq!(catalogue.models().len(), 41);
+    assert_eq!(counts, [42, 14, 3, 2, 1, 1, 1]);
+    assert_eq!(catalogue.models().len(), 63);
 }
 
 #[test]
