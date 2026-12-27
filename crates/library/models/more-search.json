@@ -33,22 +33,6 @@
       }
     },
     {
-      "id": "bge-base-en-v1.5-q8-0",
-      "family": "bge-base-en-v1.5",
-      "quantisation": "Q8_0",
-      "name": "BGE Base EN v1.5 (Q8_0)",
-      "file_name": "bge-base-en-v1.5.Q8_0.gguf",
-      "source_url": "https://huggingface.co/mradermacher/bge-base-en-v1.5-GGUF/resolve/e10eee2fcecf6db502efdcff458018597caae266/bge-base-en-v1.5.Q8_0.gguf",
-      "sha256": "ca21e5dec31f223569b8ff83c98fff98d732370a51d73e4f606970882f563668",
-      "size_bytes": 117852800,
-      "context_length": 512,
-      "min_ram_gb": 8,
-      "draft": true,
-      "embed_prefixes": {
-        "query": "Represent this sentence for searching relevant passages: "
-      }
-    },
-    {
       "id": "harrier-oss-v1-0.6b-q8-0",
       "family": "harrier-oss-v1-0.6b",
       "quantisation": "Q8_0",
@@ -63,32 +47,6 @@
       "embed_prefixes": {
         "query": "Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery: "
       }
-    },
-    {
-      "id": "qwen3-reranker-4b-q4-k-m",
-      "family": "qwen3-reranker-4b",
-      "quantisation": "Q4_K_M",
-      "name": "Qwen3 Reranker 4B (Q4_K_M)",
-      "file_name": "Qwen3-Reranker-4B.Q4_K_M.gguf",
-      "source_url": "https://huggingface.co/mradermacher/Qwen3-Reranker-4B-GGUF/resolve/c88ea1718e3275179e39601e60f850b2879ce1db/Qwen3-Reranker-4B.Q4_K_M.gguf",
-      "sha256": "143cbc3a4b2ebbd0b4022931c22a257c1c501cf20eeae0e65b1131183506ce65",
-      "size_bytes": 2496714144,
-      "context_length": 40960,
-      "min_ram_gb": 8,
-      "draft": true
-    },
-    {
-      "id": "qwen3-reranker-8b-q4-k-m",
-      "family": "qwen3-reranker-8b",
-      "quantisation": "Q4_K_M",
-      "name": "Qwen3 Reranker 8B (Q4_K_M)",
-      "file_name": "Qwen3-Reranker-8B.Q4_K_M.gguf",
-      "source_url": "https://huggingface.co/mradermacher/Qwen3-Reranker-8B-GGUF/resolve/179cfd14a6fa8ac85a8fc9520f982dbef57ef188/Qwen3-Reranker-8B.Q4_K_M.gguf",
-      "sha256": "b683a127768786c0ccd87859b21a2c061ea70f30a7d14efd4476683854eea197",
-      "size_bytes": 5026265760,
-      "context_length": 40960,
-      "min_ram_gb": 16,
-      "draft": true
     },
     {
       "id": "bge-reranker-v2-m3-q8-0",
