@@ -87,7 +87,9 @@ pub fn worker_spec(files: &WorkerFiles) -> WorkerSpec {
     spec.secret = SecretMode::PerLaunch {
         env_var: KEY_ENV.to_string(),
     };
-    spec.ready_line = Some(Arc::new(|line, addr| line == listening_line(addr)));
+    spec.ready_line = Some(Arc::new(|line, addr| {
+        addr.tcp().is_some_and(|addr| line == listening_line(addr))
+    }));
     spec
 }
 

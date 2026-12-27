@@ -131,7 +131,7 @@ process and handles starts, stops, restarts and unloads one at a time.
   supervisor asks through `reserve` and holds what was admitted until the
   server is healthy or the launch ends, so with a `ReservingGate` two
   starts at the same time are asked about together.
-- **Health.** A port check, then a protocol probe. A healthy answer
+- **Health.** A port (or socket) check, then a protocol probe. A healthy answer
   during a start counts only once the server has logged that it listens
   on its own address (`listening on http://<address>`, on by default,
   `wait_for_listening_line`). While starting, the
@@ -192,6 +192,16 @@ How a worker is started:
 - **Exposure.** Loopback only, on a port chosen at every launch, never
   hardcoded. A random secret per launch, handed to the worker through its
   environment and sent on every request.
+- **Socket.** A worker that takes no secret listens on a Unix socket
+  instead (`ListenOn::UnixSocket`): a fresh name at every launch
+  (`<name>-<random>.sock`), in a folder that is made with mode 0700 and
+  must be a real folder of this user that no one else can open, or the
+  start is refused with a permission error before anything runs. The path
+  may be at most 100 bytes (`MAX_SOCKET_PATH`). The endpoint is then
+  `WorkerAddress::Unix`; the probe and clients connect to the socket, with
+  `Host: localhost`. No listening line is waited for and no taken port is
+  retried, since no other program holds a fresh name. The file is removed
+  once its launch ends.
 - **Process group.** The worker leads its own process group and dies with
   its parent, including when the parent is killed outright.
 - **Platforms.** Workers run on Unix only: macOS and Linux, where the

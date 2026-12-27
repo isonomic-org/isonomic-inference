@@ -1,0 +1,215 @@
+// Copyright 2026 Anud Inc.
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Where a worker listens: a loopback port, or a Unix socket in a folder
+//! only this user can open.
+//!
+//! A worker that takes a secret listens on a loopback port: any local
+//! program can connect, but only the holder of the secret is served. A
+//! worker with no secret option listens on a socket in a private folder
+//! instead, so the folder's permissions keep other users out.
+
+use std::fmt;
+use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
+
+use crate::process;
+
+/// The longest socket path, in bytes. The system limit is 104 on macOS and
+/// 108 on Linux, counting the closing zero.
+pub const MAX_SOCKET_PATH: usize = 100;
+
+/// Where a running worker can be reached.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WorkerAddress {
+    /// A port on the loopback address.
+    Tcp(SocketAddr),
+    /// A Unix socket.
+    Unix(PathBuf),
+}
+
+impl WorkerAddress {
+    /// The port address, for a worker on one.
+    pub fn tcp(&self) -> Option<SocketAddr> {
+        match self {
+            WorkerAddress::Tcp(addr) => Some(*addr),
+            WorkerAddress::Unix(_) => None,
+        }
+    }
+
+    /// The socket's path, for a worker on one.
+    pub fn socket_path(&self) -> Option<&Path> {
+        match self {
+            WorkerAddress::Tcp(_) => None,
+            WorkerAddress::Unix(path) => Some(path),
+        }
+    }
+
+    /// The `Host` header for a request: the port address, or `localhost`
+    /// over a socket, which has no host name.
+    pub fn host(&self) -> String {
+        match self {
+            WorkerAddress::Tcp(addr) => addr.to_string(),
+            WorkerAddress::Unix(_) => "localhost".to_string(),
+        }
+    }
+}
+
+impl fmt::Display for WorkerAddress {
+    /// `127.0.0.1:port`, or `unix:<path>` as servers write it on their
+    /// command lines.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            WorkerAddress::Tcp(addr) => write!(f, "{addr}"),
+            WorkerAddress::Unix(path) => write!(f, "unix:{}", path.display()),
+        }
+    }
+}
+
+/// How a worker is to listen.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum ListenOn {
+    /// A free loopback port chosen at every launch.
+    #[default]
+    Loopback,
+    /// A socket with a fresh name at every launch, in this folder. The
+    /// folder is made if missing; it must belong to this user and be closed
+    /// to everyone else, or the worker is not started.
+    UnixSocket { dir: PathBuf },
+}
+
+/// The address for one launch.
+pub(crate) fn for_launch(
+    listen: &ListenOn,
+    port: Option<u16>,
+    name: &str,
+) -> std::io::Result<WorkerAddress> {
+    match listen {
+        ListenOn::Loopback => process::alloc_loopback_addr(port).map(WorkerAddress::Tcp),
+        ListenOn::UnixSocket { dir } => socket_in(dir, name).map(WorkerAddress::Unix),
+    }
+}
+
+/// A new socket path in `dir`, which is made private first.
+fn socket_in(dir: &Path, name: &str) -> std::io::Result<PathBuf> {
+    private_dir(dir)?;
+    let stem: String = name
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .take(24)
+        .collect();
+    let tag = &process::new_secret()?[..12];
+    let path = dir.join(format!("{stem}-{tag}.sock"));
+    if path.as_os_str().len() > MAX_SOCKET_PATH {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!(
+                "socket path {} is longer than {MAX_SOCKET_PATH} bytes",
+                path.display()
+            ),
+        ));
+    }
+    Ok(path)
+}
+
+/// Make `dir` if missing, open to this user only, and check that it is a
+/// real folder (not a link) that this user owns and no one else can enter.
+#[cfg(unix)]
+fn private_dir(dir: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+    match std::fs::DirBuilder::new().mode(0o700).create(dir) {
+        Ok(()) => {}
+        Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(err) => return Err(err),
+    }
+    let meta = std::fs::symlink_metadata(dir)?;
+    // SAFETY: geteuid has no preconditions and cannot fail.
+    let me = unsafe { libc::geteuid() };
+    let refuse = |why: &str| {
+        Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            format!("socket folder {}: {why}", dir.display()),
+        ))
+    };
+    if !meta.file_type().is_dir() {
+        return refuse("not a folder");
+    }
+    if meta.uid() != me {
+        return refuse("belongs to another user");
+    }
+    if meta.permissions().mode() & 0o077 != 0 {
+        return refuse("others can open it");
+    }
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn private_dir(_dir: &Path) -> std::io::Result<()> {
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "Unix sockets need a Unix system",
+    ))
+}
+
+/// Remove a launch's socket file once its worker is gone. A worker on a
+/// port has none; a file already gone is fine.
+pub(crate) fn remove_socket(address: &WorkerAddress) {
+    if let Some(path) = address.socket_path() {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::os::unix::fs::PermissionsExt;
+
+    use super::*;
+
+    #[test]
+    fn a_socket_gets_a_fresh_name_in_a_private_folder() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("sockets");
+        let listen = ListenOn::UnixSocket { dir: dir.clone() };
+        let one = for_launch(&listen, None, "audio cpp").unwrap();
+        let two = for_launch(&listen, None, "audio cpp").unwrap();
+        assert_ne!(one, two);
+        let path = one.socket_path().unwrap();
+        assert_eq!(path.parent(), Some(dir.as_path()));
+        assert!(path
+            .file_name()
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .starts_with("audio-cpp-"));
+        assert!(one.to_string().starts_with("unix:"));
+        assert_eq!(one.host(), "localhost");
+        let mode = std::fs::metadata(&dir).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700);
+    }
+
+    #[test]
+    fn an_open_folder_a_link_or_a_long_path_is_refused() {
+        let root = tempfile::tempdir().unwrap();
+        let open = root.path().join("open");
+        std::fs::create_dir(&open).unwrap();
+        std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(socket_in(&open, "w").is_err());
+
+        let real = root.path().join("real");
+        std::fs::create_dir(&real).unwrap();
+        std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let link = root.path().join("link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        assert!(socket_in(&link, "w").is_err());
+
+        let deep = real.join("d".repeat(MAX_SOCKET_PATH));
+        assert!(socket_in(&deep, "w").is_err());
+    }
+
+    #[test]
+    fn loopback_is_a_port() {
+        let address = for_launch(&ListenOn::Loopback, None, "w").unwrap();
+        assert!(address.tcp().unwrap().ip().is_loopback());
+        assert_eq!(address.socket_path(), None);
+    }
+}

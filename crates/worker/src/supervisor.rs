@@ -6,7 +6,6 @@
 
 use std::collections::VecDeque;
 use std::fmt;
-use std::net::SocketAddr;
 use std::sync::atomic::{fence, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
@@ -15,6 +14,7 @@ use isonomic_inference_core::{Clock, RamGate, ReplyTimings, SystemClock};
 use tokio::sync::{mpsc, oneshot, watch, Notify};
 
 use crate::actor::{self, Command};
+use crate::address::WorkerAddress;
 use crate::metrics::{Recorded, StateChange, StateReason, WorkerMetrics};
 use crate::process;
 use crate::spec::{WorkerError, WorkerSpec};
@@ -34,15 +34,18 @@ pub const MAX_LOG_LINE: usize = 4096;
 /// Where a running worker can be reached, and the secret it expects.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Endpoint {
-    pub addr: SocketAddr,
+    pub addr: WorkerAddress,
     /// Sent as `Authorization: Bearer …` on every request. Changes with
     /// every launch.
     pub api_key: Option<String>,
 }
 
 impl Endpoint {
+    /// `http://<host>`: the port address, or `http://localhost` for a
+    /// worker on a socket, which a client reaches through
+    /// [`socket_path`](WorkerAddress::socket_path) instead of the network.
     pub fn base_url(&self) -> String {
-        format!("http://{}", self.addr)
+        format!("http://{}", self.addr.host())
     }
 }
 

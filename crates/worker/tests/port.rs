@@ -110,7 +110,7 @@ async fn a_start_whose_port_was_taken_goes_on_on_a_new_port() {
     })
     .await;
     let endpoint = start.await.unwrap().unwrap();
-    assert_ne!(endpoint.addr, holder.local_addr().unwrap());
+    assert_ne!(endpoint.addr.tcp(), holder.local_addr().ok());
     assert_eq!(read_lines(&dir.path().join("addrs.txt")).len(), 2);
     assert_eq!(sup.state(), ServiceState::Healthy);
     assert_eq!(sup.restart_total(), 0, "not counted as a crash");

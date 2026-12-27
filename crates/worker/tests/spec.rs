@@ -74,8 +74,8 @@ async fn another_kind_of_worker_runs_through_the_same_lifecycle() {
     // No port was given: one is chosen at launch, on loopback.
     let endpoint = sup.ensure_running().await.unwrap();
     assert_eq!(sup.state(), ServiceState::Healthy);
-    assert!(endpoint.addr.ip().is_loopback());
-    assert_ne!(endpoint.addr.port(), 0);
+    assert!(endpoint.addr.tcp().unwrap().ip().is_loopback());
+    assert_ne!(endpoint.addr.tcp().unwrap().port(), 0);
     assert_eq!(asked.load(Ordering::SeqCst), 1);
 
     // Its own arguments, its own secret variable, and nothing else.

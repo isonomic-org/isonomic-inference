@@ -7,7 +7,6 @@
 use std::ffi::OsString;
 use std::fmt;
 use std::future::Future;
-use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -15,7 +14,8 @@ use std::time::Duration;
 
 use isonomic_inference_core::RamDenial;
 
-use crate::health::probe_http;
+use crate::address::{ListenOn, WorkerAddress};
+use crate::health::probe_http_at;
 use crate::preflight::Preflight;
 use crate::process;
 use crate::state::restart_backoff_secs;
@@ -64,8 +64,8 @@ impl HealthProbe for HttpProbe {
         &'a self,
         endpoint: &'a Endpoint,
     ) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>> {
-        Box::pin(probe_http(
-            endpoint.addr,
+        Box::pin(probe_http_at(
+            &endpoint.addr,
             &self.path,
             endpoint.api_key.as_deref().filter(|_| self.send_secret),
         ))
@@ -82,10 +82,10 @@ pub enum SecretMode {
     Disabled,
 }
 
-type ArgsFn = dyn Fn(SocketAddr) -> Vec<OsString> + Send + Sync;
+type ArgsFn = dyn Fn(&WorkerAddress) -> Vec<OsString> + Send + Sync;
 
 /// Whether a log line of the worker says it listens on the given address.
-pub type ReadyLine = Arc<dyn Fn(&str, SocketAddr) -> bool + Send + Sync>;
+pub type ReadyLine = Arc<dyn Fn(&str, &WorkerAddress) -> bool + Send + Sync>;
 
 /// Everything the supervisor needs to run one kind of worker. All timings
 /// are injectable so the state machine is testable; [`WorkerSpec::new`] sets
@@ -119,6 +119,7 @@ pub struct WorkerSpec {
     /// has logged a line this accepts for its address: whatever answers on
     /// the port before that may be another process. A probe that sends the
     /// secret (`HttpProbe::get_with_secret`) still sends it before the line.
+    /// Not waited for on a socket, which has a fresh name at every launch.
     pub ready_line: Option<ReadyLine>,
     /// Environment for the worker. Every name must be on `env_allow_list`.
     /// Nothing is inherited from this process.
@@ -127,6 +128,8 @@ pub struct WorkerSpec {
     /// Variables the supervisor sets itself on every launch, whatever the
     /// configuration says; `env` may not name them.
     pub owned_env: Vec<(String, String)>,
+    /// A loopback port (the default) or a socket in a private folder.
+    pub listen: ListenOn,
     /// `None` (production): a free loopback port is chosen at every launch.
     /// `Some` is a seam for tests, where a fake server already owns a port.
     pub port: Option<u16>,
@@ -154,7 +157,7 @@ impl WorkerSpec {
         name: impl Into<String>,
         binary_path: PathBuf,
         model_path: PathBuf,
-        args: impl Fn(SocketAddr) -> Vec<OsString> + Send + Sync + 'static,
+        args: impl Fn(&WorkerAddress) -> Vec<OsString> + Send + Sync + 'static,
         probe: impl HealthProbe,
     ) -> Self {
         Self {
@@ -172,6 +175,7 @@ impl WorkerSpec {
             env: Vec::new(),
             env_allow_list: Vec::new(),
             owned_env: Vec::new(),
+            listen: ListenOn::Loopback,
             port: None,
             idle_unload: Some(Duration::from_secs(5 * 60)),
             start_timeout: Duration::from_secs(120),
@@ -185,7 +189,7 @@ impl WorkerSpec {
     }
 
     /// The full command line for a launch on `addr`.
-    pub fn command_line(&self, addr: SocketAddr) -> Vec<OsString> {
+    pub fn command_line(&self, addr: &WorkerAddress) -> Vec<OsString> {
         let mut args = (self.args)(addr);
         args.extend(self.extra_args.iter().map(OsString::from));
         args
@@ -245,6 +249,7 @@ impl fmt::Debug for WorkerSpec {
             .field("secret", &self.secret)
             .field("preflight", &self.preflight.is_some())
             .field("ready_line", &self.ready_line.is_some())
+            .field("listen", &self.listen)
             .field("port", &self.port)
             .field("idle_unload", &self.idle_unload)
             .finish_non_exhaustive()
@@ -319,6 +324,8 @@ impl WorkerError {
 
 #[cfg(test)]
 mod tests {
+    use std::net::SocketAddr;
+
     use super::*;
 
     fn spec() -> WorkerSpec {
@@ -356,7 +363,7 @@ mod tests {
         ] {
             let (addr, seen) = one_request().await;
             let endpoint = Endpoint {
-                addr,
+                addr: WorkerAddress::Tcp(addr),
                 api_key: Some("s3cret".to_string()),
             };
             assert!(probe.check(&endpoint).await);
@@ -370,6 +377,7 @@ mod tests {
     fn the_defaults_are_the_production_values() {
         let spec = spec();
         assert_eq!(spec.port, None);
+        assert_eq!(spec.listen, ListenOn::Loopback);
         assert_eq!(spec.secret, SecretMode::Disabled);
         assert_eq!(spec.idle_unload, Some(Duration::from_secs(300)));
         assert_eq!(spec.first_probe_interval, Duration::from_millis(100));
@@ -387,7 +395,7 @@ mod tests {
         spec.extra_args = vec!["--threads".to_string(), "4".to_string()];
         let addr: SocketAddr = "127.0.0.1:4100".parse().unwrap();
         let line: Vec<String> = spec
-            .command_line(addr)
+            .command_line(&WorkerAddress::Tcp(addr))
             .into_iter()
             .map(|a| a.to_string_lossy().to_string())
             .collect();

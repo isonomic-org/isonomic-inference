@@ -31,7 +31,7 @@ pub use config::{
 pub use devices::{parse_devices, server_devices, DevicesError, RuntimeDevice};
 pub use isonomic_worker::{
     probe_http, restart_backoff_secs, should_trip_breaker, ActivityGuard, Endpoint, ServiceState,
-    BREAKER_WINDOW, LOG_RING_CAPACITY,
+    WorkerAddress, BREAKER_WINDOW, LOG_RING_CAPACITY,
 };
 pub use reserved::RESERVED_ARGS;
 pub use tuning::{GpuLayers, LaunchTuning, MOST_PROMPT_CACHE_MIB, PROMPT_CACHE_SHARE};
