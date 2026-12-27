@@ -1,0 +1,182 @@
+// Copyright 2026 Anud Inc.
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The audio worker against a stand-in for the audio.cpp server: started on
+//! a private socket when first asked, sent speech and music requests in the
+//! server's own shapes, and its answers read back as WAV files.
+#![cfg(unix)]
+
+use std::convert::Infallible;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use base64::Engine as _;
+use bytes::Bytes;
+use http_body_util::{BodyExt, Full};
+use hyper::body::Incoming;
+use hyper::{Request, Response, StatusCode};
+use hyper_util::rt::TokioIo;
+use isonomic_audio::{
+    AudioConfig, AudioError, AudioWorker, Backend, Family, MusicRequest, SpeechRequest,
+};
+use isonomic_inference_core::FixedGate;
+use isonomic_inference_testkit::{
+    process_gone, read_lines, wait_until, write_model, write_script, RECORDING_STANDIN,
+};
+use tokio::net::UnixListener;
+
+const WAV: &[u8] = b"RIFF\x24\0\0\0WAVEfmt \x10\0\0\0";
+
+/// What the stand-in server was asked: path and JSON body.
+type Seen = Arc<Mutex<Vec<(String, serde_json::Value)>>>;
+
+async fn answer(
+    request: Request<Incoming>,
+    seen: Seen,
+) -> Result<Response<Full<Bytes>>, Infallible> {
+    let path = request.uri().path().to_string();
+    let body = request.into_body().collect().await.unwrap().to_bytes();
+    let json: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
+    seen.lock().unwrap().push((path.clone(), json.clone()));
+    let (status, reply) = match path.as_str() {
+        "/health" => (StatusCode::OK, Bytes::from_static(b"{\"status\":\"ok\"}")),
+        "/v1/audio/speech" if json["voice"] == "nobody" => (
+            StatusCode::BAD_REQUEST,
+            Bytes::from_static(
+                b"{\"error\":{\"message\":\"unknown voice nobody\",\"type\":\"invalid_request_error\"}}",
+            ),
+        ),
+        "/v1/audio/speech" => (StatusCode::OK, Bytes::from_static(WAV)),
+        "/v1/tasks/run" => {
+            let audio = base64::engine::general_purpose::STANDARD.encode(WAV);
+            let reply = serde_json::json!({ "audio": audio, "timing": null });
+            (StatusCode::OK, Bytes::from(reply.to_string()))
+        }
+        _ => (StatusCode::NOT_FOUND, Bytes::new()),
+    };
+    Ok(Response::builder()
+        .status(status)
+        .body(Full::new(reply))
+        .unwrap())
+}
+
+/// Serve as audio.cpp would on `socket`.
+fn serve(socket: &Path, seen: Seen) {
+    let listener = UnixListener::bind(socket).unwrap();
+    tokio::spawn(async move {
+        while let Ok((stream, _)) = listener.accept().await {
+            let seen = Arc::clone(&seen);
+            tokio::spawn(async move {
+                let service = hyper::service::service_fn(move |r| answer(r, Arc::clone(&seen)));
+                let _ = hyper::server::conn::http1::Builder::new()
+                    .serve_connection(TokioIo::new(stream), service)
+                    .await;
+            });
+        }
+    });
+}
+
+struct Rig {
+    _dir: tempfile::TempDir,
+    worker: AudioWorker,
+    seen: Seen,
+    args: Vec<String>,
+}
+
+/// A worker for `family` whose first request has started the stand-in;
+/// the test then serves on the socket it was told to use.
+async fn rig(family: Family) -> (Rig, PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let bin = write_script(dir.path(), "audiocpp_server", RECORDING_STANDIN);
+    let mut config = AudioConfig::new(bin, write_model(dir.path()), family, dir.path().join("s"));
+    config.backend = Backend::Cpu;
+    let worker = AudioWorker::new(&config, Arc::new(FixedGate::unlimited()));
+    let starting = tokio::spawn({
+        let supervisor = Arc::clone(worker.supervisor());
+        async move { supervisor.ensure_running().await }
+    });
+    let args_file = dir.path().join("args.txt");
+    wait_until("the stand-in to record its start", || args_file.exists()).await;
+    let args = read_lines(&args_file);
+    let socket = PathBuf::from(args[1].strip_prefix("unix:").unwrap());
+    let seen = Seen::default();
+    serve(&socket, Arc::clone(&seen));
+    starting.await.unwrap().unwrap();
+    let rig = Rig {
+        _dir: dir,
+        worker,
+        seen,
+        args,
+    };
+    (rig, socket)
+}
+
+fn last_request(seen: &Seen) -> (String, serde_json::Value) {
+    seen.lock().unwrap().last().cloned().unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn speech_is_asked_for_over_the_socket_and_comes_back_as_a_wav_file() {
+    let (rig, socket) = rig(Family::Kokoro).await;
+    let at = |flag: &str| rig.args[rig.args.iter().position(|a| a == flag).unwrap() + 1].clone();
+    assert_eq!(at("--family"), "kokoro_tts");
+    assert_eq!(at("--backend"), "cpu");
+
+    let request = SpeechRequest {
+        text: "Hello there.".into(),
+        voice: Some("af_heart".into()),
+        language: Some("en-us".into()),
+        speed: None,
+    };
+    let wav = rig.worker.speak(&request).await.unwrap();
+    assert_eq!(&wav.0[..], WAV);
+    let (path, body) = last_request(&rig.seen);
+    assert_eq!(path, "/v1/audio/speech");
+    assert_eq!(body["model"], "model");
+    assert_eq!(body["input"], "Hello there.");
+    assert_eq!(body["voice"], "af_heart");
+
+    // A voice the model does not have is the caller's to fix.
+    let unknown = SpeechRequest {
+        voice: Some("nobody".into()),
+        ..request
+    };
+    let err = rig.worker.speak(&unknown).await.unwrap_err();
+    assert!(
+        matches!(&err, AudioError::Refused { message } if message.contains("nobody")),
+        "{err}"
+    );
+
+    // A voice does not make music.
+    let music = MusicRequest::default();
+    assert!(matches!(
+        rig.worker.make_music(&music).await,
+        Err(AudioError::WrongJob(_))
+    ));
+
+    let pid = rig.worker.supervisor().pid().await.unwrap();
+    rig.worker.supervisor().stop().await;
+    assert!(process_gone(pid));
+    assert!(!socket.exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn music_is_a_task_whose_sound_comes_back_in_base64() {
+    let (rig, _) = rig(Family::AceStep).await;
+    let request = MusicRequest {
+        prompt: "warm lo-fi hip hop".into(),
+        lyrics: None,
+        duration_secs: Some(30.0),
+        seed: Some(7),
+    };
+    let wav = rig.worker.make_music(&request).await.unwrap();
+    assert_eq!(&wav.0[..], WAV);
+    let (path, body) = last_request(&rig.seen);
+    assert_eq!(path, "/v1/tasks/run");
+    assert_eq!(body["request"]["task_route"], "text2music");
+    assert_eq!(body["request"]["seed"], "7");
+    assert!(matches!(
+        rig.worker.speak(&SpeechRequest::default()).await,
+        Err(AudioError::WrongJob(_))
+    ));
+}

@@ -1,0 +1,155 @@
+// Copyright 2026 Anud Inc.
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Asking the running server for speech or music.
+
+use std::sync::Arc;
+
+use base64::Engine as _;
+use bytes::Bytes;
+use hyper::StatusCode;
+use isonomic_inference_core::RamGate;
+use isonomic_worker::{Endpoint, WorkerError, WorkerSupervisor};
+use serde::Serialize;
+
+use crate::config::{AudioConfig, Family};
+use crate::http::{post_json, Answer};
+use crate::wire::{ErrorBody, MusicRequest, SpeechBody, SpeechRequest, TaskBody, TaskResult};
+
+/// Why a request got no sound.
+#[derive(Debug, thiserror::Error)]
+pub enum AudioError {
+    /// The server could not be started.
+    #[error("the audio server could not be started: {0}")]
+    Start(#[from] WorkerError),
+    /// The model does not do this job: speech from a music model, or music
+    /// from a voice.
+    #[error("this model does not do that: it is a {0} model")]
+    WrongJob(&'static str),
+    /// The server turned the request down, for a reason the caller can fix
+    /// (an unknown voice, an option the model does not take).
+    #[error("the audio server refused the request: {message}")]
+    Refused { message: String },
+    /// Anything else: the server failed, or answered with no sound.
+    #[error("{0}")]
+    Failed(String),
+}
+
+/// A WAV file the server made.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Wav(pub Bytes);
+
+impl Wav {
+    /// Accept only what starts as a WAV file does.
+    fn checked(bytes: Bytes) -> Result<Self, AudioError> {
+        if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WAVE" {
+            Ok(Wav(bytes))
+        } else {
+            Err(AudioError::Failed(
+                "the audio server's answer is not a WAV file".into(),
+            ))
+        }
+    }
+}
+
+/// The audio.cpp server for one model, started when first asked and
+/// restarted when it crashes.
+pub struct AudioWorker {
+    supervisor: Arc<WorkerSupervisor>,
+    family: Family,
+}
+
+impl AudioWorker {
+    pub fn new(config: &AudioConfig, gate: Arc<dyn RamGate>) -> Self {
+        let supervisor = Arc::new(WorkerSupervisor::new(config.to_spec(), gate));
+        Self::with_supervisor(supervisor, config.family)
+    }
+
+    /// Around a supervisor already made, such as one with a test clock.
+    pub fn with_supervisor(supervisor: Arc<WorkerSupervisor>, family: Family) -> Self {
+        Self { supervisor, family }
+    }
+
+    pub fn supervisor(&self) -> &Arc<WorkerSupervisor> {
+        &self.supervisor
+    }
+
+    /// Speak `request.text`.
+    pub async fn speak(&self, request: &SpeechRequest) -> Result<Wav, AudioError> {
+        if !self.family.speaks() {
+            return Err(AudioError::WrongJob("music"));
+        }
+        let answer = self
+            .post("/v1/audio/speech", &SpeechBody::new(request))
+            .await?;
+        Wav::checked(answer.body)
+    }
+
+    /// Make music from `request.prompt`.
+    pub async fn make_music(&self, request: &MusicRequest) -> Result<Wav, AudioError> {
+        if self.family.speaks() {
+            return Err(AudioError::WrongJob("voice"));
+        }
+        let answer = self
+            .post("/v1/tasks/run", &TaskBody::music(request))
+            .await?;
+        let result: TaskResult = serde_json::from_slice(&answer.body)
+            .map_err(|e| AudioError::Failed(format!("unreadable answer: {e}")))?;
+        let audio = result
+            .audio
+            .ok_or_else(|| AudioError::Failed("the answer holds no sound".into()))?;
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(audio)
+            .map_err(|e| AudioError::Failed(format!("the sound is not Base64: {e}")))?;
+        Wav::checked(bytes.into())
+    }
+
+    /// Start the server if needed and send one request, keeping the model
+    /// loaded until the answer is in. A 200 answer comes back; any other is
+    /// turned into an error.
+    async fn post(&self, path: &str, body: &impl Serialize) -> Result<Answer, AudioError> {
+        let _activity = self.supervisor.activity();
+        let endpoint = self.supervisor.ensure_running().await?;
+        let socket = socket_of(&endpoint)?;
+        let json = serde_json::to_vec(body).map_err(|e| AudioError::Failed(e.to_string()))?;
+        let answer = post_json(socket, path, json)
+            .await
+            .map_err(AudioError::Failed)?;
+        if answer.status == StatusCode::OK {
+            return Ok(answer);
+        }
+        let error = serde_json::from_slice::<ErrorBody>(&answer.body).ok();
+        Err(match error {
+            Some(e)
+                if answer.status.is_client_error() && e.error.kind == "invalid_request_error" =>
+            {
+                AudioError::Refused {
+                    message: e.error.message,
+                }
+            }
+            Some(e) => AudioError::Failed(e.error.message),
+            None => AudioError::Failed(format!("HTTP {}", answer.status)),
+        })
+    }
+}
+
+fn socket_of(endpoint: &Endpoint) -> Result<&std::path::Path, AudioError> {
+    endpoint
+        .addr
+        .socket_path()
+        .ok_or_else(|| AudioError::Failed("the audio server is not on a socket".into()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_wav_file_is_taken_as_sound() {
+        let wav = Bytes::from_static(b"RIFF\x24\0\0\0WAVEfmt ");
+        assert!(Wav::checked(wav).is_ok());
+        for not in [&b"{\"audio\":1}"[..], b"RIFF", b"RIFF\0\0\0\0AVI "] {
+            assert!(Wav::checked(Bytes::copy_from_slice(not)).is_err());
+        }
+    }
+}

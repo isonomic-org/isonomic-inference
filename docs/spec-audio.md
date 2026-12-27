@@ -1,0 +1,53 @@
+# Audio: voice and music
+
+Part of [spec.md](spec.md). The crate `isonomic-audio`.
+
+The audio.cpp server (`audiocpp_server`, Apache-2.0) runs one model: a
+voice (Kokoro, `kokoro_tts`) or music (ACE-Step, `ace_step`). Its
+lifecycle is the worker's ([spec-worker.md](spec-worker.md)).
+
+## How it is started
+
+- **Socket.** The server takes no secret, so it listens on a Unix socket
+  in a private folder (`AudioConfig::socket_dir`), with
+  `--host unix:<path>`. No port is opened.
+- **One model.** `--task`, `--family` and `--model` name the one model file,
+  served under the id `model` (`--model-id`, `MODEL_ID`).
+  `--max-loaded-models 1`. Its web pages are off (`--no-ui`).
+- **Backend.** Always passed, since the server's own default is CUDA:
+  `metal` on macOS, `cpu` elsewhere (`Backend::for_this_machine`).
+- **Owned arguments.** `RESERVED_ARGS` may not be set as extras: where it
+  listens and what it loads, and every option that would open it to others
+  (web pages, cross-site access, other listeners), let it fetch or install
+  models, or load more than one.
+- **eSpeak.** Kokoro reads text with eSpeak-ng. The server must be built
+  with `AUDIOCPP_STATIC_ESPEAK=ON`, with `espeak-ng-data.bin` beside the
+  binary, where it is found with no option. Japanese also needs UniDic and
+  is not offered.
+- **Model files.** Each model is one GGUF from `audio-cpp/audio.cpp-gguf`.
+  Kokoro needs the files published on or after 22 Sep 2026 for its speed
+  control; the pinned revision is from 24 Dec 2026.
+
+## Requests
+
+- `AudioWorker::speak(SpeechRequest)`: `POST /v1/audio/speech` with
+  `model`, `input`, and `voice`, `language` and `speed` when set; the
+  answer is a WAV file.
+- `AudioWorker::make_music(MusicRequest)`: `POST /v1/tasks/run` with
+  `request: {text, task_route: "text2music", lyrics, duration_sec, seed}`;
+  the seed is sent as text so a large one keeps every digit. The answer's
+  `audio` is a Base64 WAV file.
+- Each request starts the server if needed and keeps the model loaded until
+  its answer is in. An answer must start as a WAV file does (`RIFF`,
+  `WAVE`) and is at most `MAX_ANSWER_BYTES` (256 MiB).
+- A 4xx answer of type `invalid_request_error` (an unknown voice, an option
+  the model does not take) is `AudioError::Refused`; any other failure is
+  `AudioError::Failed`. Speech from a music model, or music from a voice,
+  is `AudioError::WrongJob` without asking the server.
+
+## Not done yet
+
+- The engine `audio-cpp` stays `ready: false` in the catalogue: the runner
+  has been tested only against a stand-in for the server, never the real
+  one, and apps must know the voice and music kinds before it shows them.
+- No streamed speech, voice cloning, or other ACE-Step routes.

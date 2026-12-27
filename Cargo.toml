@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
+    "crates/audio",
     "crates/inference-core",
     "crates/library",
     "crates/llama",
