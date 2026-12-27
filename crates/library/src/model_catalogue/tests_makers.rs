@@ -104,6 +104,10 @@ fn a_mark_is_one_or_two_letters_and_a_logo_file_must_exist() {
     // the first letter; the built-in catalogue itself requires a mark.
     let bare: Maker = serde_json::from_str(r#"{"id":"x","name":"Xeno"}"#).unwrap();
     assert_eq!(bare.mark(), Mark::Monogram("X"));
+    let odd: Maker = serde_json::from_str(r#"{"id":"y","name":"(beta) Foo"}"#).unwrap();
+    assert_eq!(odd.mark(), Mark::Monogram("b"));
+    let blank: Maker = serde_json::from_str(r#"{"id":"z","name":""}"#).unwrap();
+    assert_eq!(blank.mark(), Mark::Monogram("?"));
     let mut files = Files::builtin();
     maker(&mut files, "mistral")["logo"]["file"] = "missing.svg".into();
     assert!(matches!(

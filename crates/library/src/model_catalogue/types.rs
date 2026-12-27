@@ -42,8 +42,8 @@ impl Maker {
         match &self.logo {
             Some(logo) if logo.permission.may_show_publicly() => Mark::Logo(logo),
             _ if self.mark.is_empty() => {
-                let end = self.name.chars().next().map_or(0, char::len_utf8);
-                Mark::Monogram(&self.name[..end])
+                let first = self.name.char_indices().find(|(_, c)| c.is_alphanumeric());
+                Mark::Monogram(first.map_or("?", |(at, c)| &self.name[at..at + c.len_utf8()]))
             }
             _ => Mark::Monogram(&self.mark),
         }
@@ -64,7 +64,7 @@ pub struct Logo {
     /// The file's name in `catalogue/logos/`; read it with `logo_bytes`.
     pub file: String,
     pub permission: LogoPermission,
-    /// Who gave the permission and when, for `granted`.
+    /// Who gave or cleared the permission, and when, for `granted`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub granted_by: Option<String>,
     /// Where the drawing came from.
@@ -104,11 +104,12 @@ pub enum Tile {
     Full,
 }
 
-/// What a maker has said about showing its mark.
+/// What we know of our right to show a maker's mark.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum LogoPermission {
-    /// The maker said yes, to us.
+    /// We hold leave to show it: from the maker, or cleared by our legal
+    /// department. `granted_by` says which, and when.
     Granted,
     /// The maker's published terms allow it.
     OpenTerms,
