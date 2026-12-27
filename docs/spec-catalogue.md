@@ -84,7 +84,10 @@ own file is the weights part and its size is all the parts together. Its
 engine must read every part's format. A file two packages share is kept
 once. A file name ends as its format does, and a package that is not GGUF
 is always listed as parts, so each file reaches its engine with its own
-ending.
+ending. A manifest is refused when two entries are the same weights, or
+when one file name (in any case) stands for two different files: a
+directory of files under their published names could hold only one of
+them. Two packages that share a file may give it different names.
 
 A licence has `name` (SPDX), `url`, `commercial` (`yes`, `limits`, `no`),
 and optionally `conditions` and `excluded_regions`. The picked list carries
