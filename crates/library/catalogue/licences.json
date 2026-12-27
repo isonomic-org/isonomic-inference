@@ -1,7 +1,15 @@
 {
   "licences": [
     {"id": "apache-2.0", "name": "Apache-2.0", "url": "https://www.apache.org/licenses/LICENSE-2.0", "commercial": "yes", "conditions": "Keep the licence and notices; state changes you made."},
+    {"id": "lfm-1.0", "name": "LFM-Open-1.0", "url": "https://huggingface.co/LiquidAI/LFM3-1.7B/blob/main/LICENSE", "commercial": "limits", "limit": "Commercial use is free only for companies under $10M a year in revenue."},
+    {"id": "llama-3.1", "name": "Llama-3.1-Community", "url": "https://huggingface.co/meta-llama/Llama-3.1-8B-Instruct/blob/main/LICENSE", "commercial": "limits", "limit": "Products over 700M monthly users need a licence from Meta; show “Built with Llama”."},
+    {"id": "llama-3.2", "name": "Llama-3.2-Community", "url": "https://huggingface.co/meta-llama/Llama-3.2-3B-Instruct/blob/main/LICENSE", "commercial": "limits", "limit": "Products over 700M monthly users need a licence from Meta; show “Built with Llama”."},
+    {"id": "llama-3.3", "name": "Llama-3.3-Community", "url": "https://huggingface.co/meta-llama/Llama-3.3-70B-Instruct/blob/main/LICENSE", "commercial": "limits", "limit": "Products over 700M monthly users need a licence from Meta; show “Built with Llama”."},
+    {"id": "minimax-community", "name": "MiniMax-Community", "url": "https://huggingface.co/MiniMaxAI/MiniMax-M3.1-Flash/blob/main/LICENSE", "commercial": "limits", "limit": "Commercial use must say “Built with MiniMax” and tell MiniMax; over $20M a year needs its approval."},
+    {"id": "mistral-5-ecosystem", "name": "Mistral-5-Ecosystem-Open-Weight", "url": "https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview/blob/main/LICENSE.md", "commercial": "limits", "limit": "Model hosts and companies over $1B a year in revenue need a licence from Mistral."},
     {"id": "mit", "name": "MIT", "url": "https://opensource.org/license/mit", "commercial": "yes", "conditions": "Keep the copyright and licence notice."},
-    {"id": "openmdw-1.1", "name": "OpenMDW-1.1", "url": "https://openmdw.ai/license/1.1/", "commercial": "yes", "conditions": "Keep the licence and the notices when you pass the model on."}
+    {"id": "openmdw-1.1", "name": "OpenMDW-1.1", "url": "https://openmdw.ai/license/1.1/", "commercial": "yes", "conditions": "Keep the licence and the notices when you pass the model on."},
+    {"id": "qwen-community-1.0", "name": "Qwen-Community-1.0", "url": "https://huggingface.co/Qwen/Qwen3.8-Flash-Next/blob/main/LICENSE", "commercial": "limits", "limit": "Model hosts and AI work assistant businesses need their own licence from Qwen."},
+    {"id": "tencent-hy-1.0", "name": "Tencent-Hy-1.0", "url": "https://huggingface.co/tencent/Hy4.1-flash/blob/main/LICENSE", "commercial": "limits", "limit": "Companies over $50M a year, or products over 100M monthly users, need a licence from Tencent."}
   ]
 }

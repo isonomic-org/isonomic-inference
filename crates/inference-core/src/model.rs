@@ -138,11 +138,24 @@ impl EmbedPrefixes {
 pub struct License {
     /// SPDX identifier where one exists, otherwise the license's own name.
     pub name: String,
-    /// Whether the license allows commercial use. The model library lists
-    /// only models for which this is true.
+    /// Whether the license allows commercial use at all, perhaps within
+    /// the limit below.
     pub commercial_use: bool,
     /// Where the license text can be read.
     pub url: String,
+    /// What the license forbids or asks of the person, in one plain
+    /// sentence ("Not for commercial use"), when it is not free for any
+    /// use. Show it before the download starts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<String>,
+}
+
+impl License {
+    /// Whether the license is free for any use, so a person need not be
+    /// told anything before the download.
+    pub fn is_free(&self) -> bool {
+        self.commercial_use && self.limit.is_none()
+    }
 }
 
 /// What is known about a model before it is loaded.
@@ -192,6 +205,7 @@ mod tests {
                 name: "MIT".to_string(),
                 commercial_use: true,
                 url: "https://example.invalid/license".to_string(),
+                limit: None,
             },
         }
     }

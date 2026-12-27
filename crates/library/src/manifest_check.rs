@@ -49,8 +49,10 @@ pub(crate) fn entry(entry: &ModelEntry) -> Result<(), ManifestError> {
         id: id.clone(),
         problem: problem.to_string(),
     };
-    if !entry.meta.license.commercial_use {
-        return Err(ManifestError::NonCommercialLicense(id));
+    if !entry.meta.license.commercial_use && entry.meta.license.limit.is_none() {
+        return Err(invalid(
+            "a licence without commercial use must state its limit",
+        ));
     }
     if entry.meta.license.name.trim().is_empty() {
         return Err(invalid("the license has no name"));

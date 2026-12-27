@@ -304,8 +304,9 @@ fn fill(entry: &mut Map<String, Value>, records: &Records) -> Result<(), String>
         "capabilities": model.jobs,
         "license": {
             "name": licence.name,
-            "commercial_use": licence.allows_picking(),
+            "commercial_use": licence.commercial != Commercial::No,
             "url": licence.url,
+            "limit": licence.limit,
         },
         "publisher": maker.name,
         "about": model.about,

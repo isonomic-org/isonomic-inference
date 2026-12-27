@@ -103,18 +103,40 @@ pub struct Licence {
     /// What one must do in return, in plain words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conditions: Option<String>,
+    /// What the licence forbids or asks of the person, in one plain
+    /// sentence, when `commercial` is not `yes`. Apps show it before the
+    /// download.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<String>,
     /// Where the licence grants no rights, as ISO 3166 country codes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub excluded_regions: Vec<String>,
 }
 
+/// The one country whose people every listed model must be free to use.
+const HOME_REGION: &str = "US";
+
 impl Licence {
-    /// Whether our picked list may carry a model under this licence: only
-    /// when commercial use is allowed without limits. A model whose licence
-    /// sets limits is left to a Hugging Face search, which shows the limit
-    /// before the download.
-    pub fn allows_picking(&self) -> bool {
+    /// Whether the licence is free for any use.
+    pub fn is_free(&self) -> bool {
         self.commercial == Commercial::Yes
+    }
+
+    /// Why a model under this licence cannot be listed, if it cannot: a
+    /// limit must be stated exactly when there is one, so none goes unsaid,
+    /// and the licence must grant rights in the US.
+    pub fn listing_problem(&self) -> Option<&'static str> {
+        let stated = self.limit.as_deref().is_some_and(|l| !l.trim().is_empty());
+        if self.is_free() && self.limit.is_some() {
+            return Some("a licence free for any use states no limit");
+        }
+        if !self.is_free() && !stated {
+            return Some("a licence with limits must state them in limit");
+        }
+        if self.excluded_regions.iter().any(|r| r == HOME_REGION) {
+            return Some("grants no rights in the US");
+        }
+        None
     }
 }
 

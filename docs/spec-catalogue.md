@@ -107,10 +107,14 @@ directory of files under their published names could hold only one of
 them. Two packages that share a file may give it different names.
 
 A licence has `name` (SPDX), `url`, `commercial` (`yes`, `limits`, `no`),
-and optionally `conditions` and `excluded_regions`. The picked list carries
-only models whose licence is `yes` (`Licence::allows_picking`); a model whose
-licence sets limits is left to a Hugging Face search, which shows the limit
-before the download.
+and optionally `conditions`, `limit` and `excluded_regions`. `limit` is one
+plain sentence of what the licence forbids or asks ("Not for commercial
+use"). It is set exactly when `commercial` is not `yes`, so no limit goes
+unsaid (`Licence::listing_problem`), and a licence that grants no rights in
+the US is refused. The limit reaches each package's `license.limit`, with
+`commercial_use` false only for `no`; apps show it before the download
+starts. No default model may have a limit (`ManifestError::DefaultHasLimit`):
+the person always chooses one of these.
 
 The catalogue is compiled in: new models arrive with an app update. A signed
 list that refreshes by itself comes later.
@@ -134,7 +138,7 @@ when it is not the model card's, such as `unsloth`).
 
 ## What is in it
 
-60 models from 27 makers: 27 for chat, 6 for embeddings and 1 for reranking
+69 models from 30 makers: 27 for chat, 6 for embeddings and 1 for reranking
 (the 34 local models of before), two for speech: Cohere Transcribe 2.0
 Nano (two packages) and Silero VAD v6.2; and the first default for each new
 kind, all drafts until their engine has run them: Z-Image Turbo and FLUX.2
@@ -146,10 +150,12 @@ From the wider list of popular open models, 15 more for chat, 3 for
 embeddings and 1 for reranking, each a draft with one GGUF package
 (`catalogue/models/text-more.json` and `search-more.json`; packages in
 `models/more-text.json`, `more-text-large.json` for those that need 128 GB
-or more, and `more-search.json`). Only models whose licence allows any
-use are listed; a model whose licence has limits stays out of the list and
-shows its limit when found in Hugging Face search. Models with no package
-from a trusted account, or whose smallest usual package is over 400 GB,
-are left out until one exists, and so is a package whose file does not
-say how to pool for search (its header lacks the pooling type, or the
-reranking head).
+or more, `more-text-huge.json` for 256 GB or more, and `more-search.json`).
+Models with no package from a trusted account, or whose smallest usual
+package is over 400 GB, are left out until one exists, and so is a package
+whose file does not say how to pool for search (its header lacks the
+pooling type, or the reranking head).
+
+Nine more for chat have licence limits, shown before the download: Qwen3.8
+Flash Next, MiniMax M3.1 Flash, Mistral NemoChonk Nano 95B, Hy4.1 Flash,
+LFM3 1.7B, LFM2.5 24B and Llama 3.1 8B, 3.2 3B and 3.3 70B.
