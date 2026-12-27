@@ -43,10 +43,12 @@ impl Turn {
         self.held = None;
     }
 
-    /// Stop the server now and wait until it is gone.
+    /// Stop the server now and wait until it is gone. The stop runs on its
+    /// own task, holding the turn, so it is finished even if this wait is
+    /// given up on.
     pub async fn abandon(mut self) {
         if let Some(held) = self.held.take() {
-            held.stop().await;
+            let _ = tokio::spawn(held.stop()).await;
         }
     }
 }

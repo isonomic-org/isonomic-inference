@@ -10,7 +10,7 @@ use bytes::Bytes;
 use hyper::StatusCode;
 use std::time::Duration;
 
-use isonomic_inference_core::{timeout, RamGate};
+use isonomic_inference_core::{timeout, Clock, RamGate, SystemClock};
 use isonomic_worker::{Endpoint, WorkerError, WorkerSupervisor};
 use serde::Serialize;
 
@@ -69,13 +69,14 @@ pub struct AudioWorker {
 
 impl AudioWorker {
     pub fn new(config: &AudioConfig, gate: Arc<dyn RamGate>) -> Self {
-        let supervisor = Arc::new(WorkerSupervisor::new(config.to_spec(), gate));
-        Self::with_supervisor(supervisor, config)
+        Self::with_clock(config, gate, Arc::new(SystemClock))
     }
 
-    /// Around a supervisor already made from `config`, such as one with a
-    /// test clock. Its waits use that clock.
-    pub fn with_supervisor(supervisor: Arc<WorkerSupervisor>, config: &AudioConfig) -> Self {
+    /// Like [`new`](Self::new), with an injected clock for every wait. The
+    /// worker makes its own supervisor, never shared with another worker,
+    /// so its requests are the only ones its server runs.
+    pub fn with_clock(config: &AudioConfig, gate: Arc<dyn RamGate>, clock: Arc<dyn Clock>) -> Self {
+        let supervisor = Arc::new(WorkerSupervisor::with_clock(config.to_spec(), gate, clock));
         Self {
             supervisor,
             family: config.family,
@@ -84,6 +85,7 @@ impl AudioWorker {
         }
     }
 
+    /// Its supervisor, for its state and metrics.
     pub fn supervisor(&self) -> &Arc<WorkerSupervisor> {
         &self.supervisor
     }
