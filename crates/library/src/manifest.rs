@@ -140,14 +140,20 @@ impl ModelEntry {
     /// address names a branch, a tag or nothing at all, so the file behind
     /// it may change.
     pub fn source_revision(&self) -> Option<&str> {
-        let (_, rest) = self.source_url.split_once("/resolve/")?;
-        let (revision, file) = rest.split_once('/')?;
-        let is_commit = revision.len() == 40
-            && revision
-                .bytes()
-                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
-        (is_commit && !file.is_empty()).then_some(revision)
+        pinned_revision(&self.source_url)
     }
+}
+
+/// The 40-character commit hash a `…/resolve/<revision>/<file>` address is
+/// pinned to; `None` for a branch, a tag or no revision at all.
+pub fn pinned_revision(url: &str) -> Option<&str> {
+    let (_, rest) = url.split_once("/resolve/")?;
+    let (revision, file) = rest.split_once('/')?;
+    let is_commit = revision.len() == 40
+        && revision
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+    (is_commit && !file.is_empty()).then_some(revision)
 }
 
 #[derive(Debug, Deserialize)]
