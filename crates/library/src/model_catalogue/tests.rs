@@ -544,6 +544,7 @@ fn a_limited_licence_is_listed_with_its_limit_and_never_on_a_default() {
     ));
     let mut files = Files::builtin();
     set(&mut files, "excluded_regions", serde_json::json!(["US"]));
+    set(&mut files, "limit", "Not for use in the US.".into());
     assert!(matches!(
         refused(&files),
         CatalogueError::Invalid {
@@ -551,6 +552,27 @@ fn a_limited_licence_is_listed_with_its_limit_and_never_on_a_default() {
             ..
         }
     ));
+
+    // A region left out is a limit too, stated and passed on to apps.
+    let mut files = Files::builtin();
+    set(&mut files, "excluded_regions", serde_json::json!(["KR"]));
+    let unstated = refused(&files);
+    assert!(matches!(
+        unstated,
+        CatalogueError::Invalid {
+            thing: "licence",
+            ..
+        }
+    ));
+    set(&mut files, "limit", "Not for use in Korea.".into());
+    let catalogue = files.load().unwrap();
+    let package = catalogue
+        .packages()
+        .find(|p| p.model.licence == "openmdw-1.1")
+        .unwrap();
+    let license = &package.entry.meta.license;
+    assert!(license.commercial_use && !license.is_free());
+    assert_eq!(license.excluded_regions, ["KR"]);
 
     // A default's licence is free: the person must choose a limited model.
     let mut files = Files::builtin();

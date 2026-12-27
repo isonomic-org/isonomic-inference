@@ -109,11 +109,13 @@ them. Two packages that share a file may give it different names.
 A licence has `name` (SPDX), `url`, `commercial` (`yes`, `limits`, `no`),
 and optionally `conditions`, `limit` and `excluded_regions`. `limit` is one
 plain sentence of what the licence forbids or asks ("Not for commercial
-use"). It is set exactly when `commercial` is not `yes`, so no limit goes
-unsaid (`Licence::listing_problem`), and a licence that grants no rights in
-the US is refused. The limit reaches each package's `license.limit`, with
-`commercial_use` false only for `no`; apps show it before the download
-starts. No default model may have a limit (`ManifestError::DefaultHasLimit`):
+use"). It is set exactly when the licence is not free for any use
+anywhere (`commercial` is not `yes`, or `excluded_regions` is not empty),
+so no limit goes unsaid (`Licence::listing_problem`), and a licence that
+grants no rights in the US is refused. The limit and the excluded regions
+reach each package's `license`, with `commercial_use` false only for `no`;
+apps and `cargo xtask models` and `fetch` show the limit before the
+download starts. No default model may have a limit (`ManifestError::DefaultHasLimit`):
 the person always chooses one of these.
 
 The catalogue is compiled in: new models arrive with an app update. A signed

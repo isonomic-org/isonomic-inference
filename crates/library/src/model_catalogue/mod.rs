@@ -307,6 +307,7 @@ fn fill(entry: &mut Map<String, Value>, records: &Records) -> Result<(), String>
             "commercial_use": licence.commercial != Commercial::No,
             "url": licence.url,
             "limit": licence.limit,
+            "excluded_regions": licence.excluded_regions,
         },
         "publisher": maker.name,
         "about": model.about,

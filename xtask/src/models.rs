@@ -34,6 +34,9 @@ pub fn list() -> Result<(), String> {
         if entry.always_reasons {
             notes.push("always reasons");
         }
+        if let Some(limit) = &meta.license.limit {
+            notes.push(limit);
+        }
         crate::say!(
             "{}\n    {} · {:.2} GB · {} · {}{}",
             meta.id,
@@ -62,6 +65,9 @@ pub fn fetch(argv: &[String]) -> Result<(), String> {
         .get(&ModelRef::new(id.as_str()))
         .ok_or_else(|| format!("no model named {id}; run `cargo xtask models`"))?;
     let dir = PathBuf::from(args.get("dir").unwrap_or("models"));
+    if let Some(limit) = &entry.meta.license.limit {
+        crate::note!("licence {}: {limit}", entry.meta.license.name);
+    }
     for spec in entry.specs() {
         fetch_one(&spec, &dir)?;
     }

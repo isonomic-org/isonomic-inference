@@ -104,7 +104,8 @@ pub struct Licence {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conditions: Option<String>,
     /// What the licence forbids or asks of the person, in one plain
-    /// sentence, when `commercial` is not `yes`. Apps show it before the
+    /// sentence, when it is not free for any use anywhere (`commercial` is
+    /// not `yes`, or some regions are excluded). Apps show it before the
     /// download.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit: Option<String>,
@@ -117,9 +118,9 @@ pub struct Licence {
 const HOME_REGION: &str = "US";
 
 impl Licence {
-    /// Whether the licence is free for any use.
+    /// Whether the licence is free for any use, anywhere.
     pub fn is_free(&self) -> bool {
-        self.commercial == Commercial::Yes
+        self.commercial == Commercial::Yes && self.excluded_regions.is_empty()
     }
 
     /// Why a model under this licence cannot be listed, if it cannot: a
