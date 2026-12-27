@@ -53,6 +53,22 @@ fn a_limit_goes_unsaid_nowhere_and_never_on_a_default() {
         Manifest::from_json(&unsaid).unwrap_err(),
         ManifestError::Invalid { problem, .. } if problem.contains("limit")
     ));
+    let blank = unsaid.replace(
+        r#""url":"https://example.invalid/l""#,
+        r#""url":"https://example.invalid/l","limit":" ""#,
+    );
+    assert!(matches!(
+        Manifest::from_json(&blank).unwrap_err(),
+        ManifestError::Invalid { .. }
+    ));
+    let regions = one("", true, &good_sha(), url).replace(
+        r#""url":"https://example.invalid/l""#,
+        r#""url":"https://example.invalid/l","excluded_regions":["KR"]"#,
+    );
+    assert!(matches!(
+        Manifest::from_json(&regions).unwrap_err(),
+        ManifestError::Invalid { .. }
+    ));
     let stated = unsaid.replace(
         r#""url":"https://example.invalid/l""#,
         r#""url":"https://example.invalid/l","limit":"Not for commercial use""#,

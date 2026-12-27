@@ -115,7 +115,10 @@ so no limit goes unsaid (`Licence::listing_problem`), and a licence that
 grants no rights in the US is refused. The limit and the excluded regions
 reach each package's `license`, with `commercial_use` false only for `no`;
 apps and `cargo xtask models` and `fetch` show the limit before the
-download starts. No default model may have a limit (`ManifestError::DefaultHasLimit`):
+download starts. The library does not ask for it itself: the app that
+starts a download (the Models page, setup and the offer in Chat) shows
+`license.limit` first. A manifest entry that is not free must state a
+limit too, wherever the manifest came from. No default model may have a limit (`ManifestError::DefaultHasLimit`):
 the person always chooses one of these.
 
 The catalogue is compiled in: new models arrive with an app update. A signed
