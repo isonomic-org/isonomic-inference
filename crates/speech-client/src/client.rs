@@ -135,8 +135,11 @@ impl SpeechWorker {
     pub async fn open(&self, language: &str, rules: Rules) -> Result<SpeechStream, SpeechFailure> {
         let activity = self.supervisor.activity();
         let endpoint = self.supervisor.ensure_running().await?;
+        let base = endpoint
+            .base_url()
+            .ok_or_else(|| SpeechFailure::Failed("the worker listens on a socket".into()))?;
         let mut stream = SpeechStream {
-            url: format!("{}/v1/streams", endpoint.base_url()),
+            url: format!("{base}/v1/streams"),
             endpoint,
             supervisor: Arc::clone(&self.supervisor),
             client: self.client.clone(),

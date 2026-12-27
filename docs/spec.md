@@ -192,14 +192,16 @@ How a worker is started:
 - **Exposure.** Loopback only, on a port chosen at every launch, never
   hardcoded. A random secret per launch, handed to the worker through its
   environment and sent on every request.
-- **Socket.** A worker that takes no secret listens on a Unix socket
-  instead (`ListenOn::UnixSocket`): a fresh name at every launch
+- **Socket.** A server that takes no secret is put on a Unix socket
+  instead (`ListenOn::UnixSocket`, set by its spec; the default is a
+  port): a fresh name at every launch
   (`<name>-<random>.sock`), in a folder that is made with mode 0700 and
   must be a real folder of this user that no one else can open, or the
   start is refused with a permission error before anything runs. The path
   may be at most 100 bytes (`MAX_SOCKET_PATH`). The endpoint is then
   `WorkerAddress::Unix`; the probe and clients connect to the socket, with
-  `Host: localhost`. No listening line is waited for and no taken port is
+  `Host: localhost`, and `base_url` is `None`. The socket keeps out other
+  users, not other programs of the same user. No listening line is waited for and no taken port is
   retried, since no other program holds a fresh name. The file is removed
   once its launch ends.
 - **Process group.** The worker leads its own process group and dies with

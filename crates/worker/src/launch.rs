@@ -71,8 +71,10 @@ pub(crate) fn launch(
         }
     };
     let pid = spawned.pid;
-    // A socket has a fresh name at every launch, so nothing else can answer
-    // on it: there is no line to wait for.
+    // A socket has a fresh name at every launch in a folder only this user
+    // can open, so no other user can answer on it: there is no line to wait
+    // for. (Another program of the same user could, but it can also read
+    // this user's files, secrets included.)
     let ready = Arc::new(AtomicBool::new(
         spec.ready_line.is_none() || addr.socket_path().is_some(),
     ));

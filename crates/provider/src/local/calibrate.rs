@@ -82,7 +82,7 @@ impl LocalLlama {
         let mut last = None;
         let mut parser = SseParser::new(Limits::default());
         let mut time_is_up = clock.sleep(FIRST_TOKEN_LIMIT);
-        let request = Box::pin(self.post(endpoint, "/completion").json(&body).send());
+        let request = Box::pin(self.post(endpoint, "/completion")?.json(&body).send());
         let response = match select(request, time_is_up).await {
             Either::Left((response, rest)) => {
                 time_is_up = rest;

@@ -6,8 +6,9 @@
 //!
 //! A worker that takes a secret listens on a loopback port: any local
 //! program can connect, but only the holder of the secret is served. A
-//! worker with no secret option listens on a socket in a private folder
-//! instead, so the folder's permissions keep other users out.
+//! server with no secret option is to be put on a socket in a private
+//! folder instead (the spec says so; nothing picks it by itself), so the
+//! folder's permissions keep other users out.
 
 use std::fmt;
 use std::net::SocketAddr;
@@ -73,8 +74,11 @@ pub enum ListenOn {
     #[default]
     Loopback,
     /// A socket with a fresh name at every launch, in this folder. The
-    /// folder is made if missing; it must belong to this user and be closed
-    /// to everyone else, or the worker is not started.
+    /// folder (and any missing folder above it) is made if missing, open to
+    /// this user only; it must belong to this user and be closed to
+    /// everyone else, or the worker is not started. The socket keeps out
+    /// other users, not other programs of the same user, which can read
+    /// this user's files and memory anyway.
     UnixSocket { dir: PathBuf },
 }
 
@@ -117,7 +121,11 @@ fn socket_in(dir: &Path, name: &str) -> std::io::Result<PathBuf> {
 #[cfg(unix)]
 fn private_dir(dir: &Path) -> std::io::Result<()> {
     use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
-    match std::fs::DirBuilder::new().mode(0o700).create(dir) {
+    match std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(dir)
+    {
         Ok(()) => {}
         Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {}
         Err(err) => return Err(err),
@@ -204,6 +212,14 @@ mod tests {
 
         let deep = real.join("d".repeat(MAX_SOCKET_PATH));
         assert!(socket_in(&deep, "w").is_err());
+    }
+
+    #[test]
+    fn missing_folders_above_are_made_too() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("a").join("b");
+        assert!(socket_in(&dir, "w").is_ok());
+        assert!(dir.is_dir());
     }
 
     #[test]

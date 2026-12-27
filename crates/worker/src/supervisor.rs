@@ -41,11 +41,11 @@ pub struct Endpoint {
 }
 
 impl Endpoint {
-    /// `http://<host>`: the port address, or `http://localhost` for a
-    /// worker on a socket, which a client reaches through
-    /// [`socket_path`](WorkerAddress::socket_path) instead of the network.
-    pub fn base_url(&self) -> String {
-        format!("http://{}", self.addr.host())
+    /// `http://<address>` for a worker on a port. `None` for one on a
+    /// socket, which no URL reaches: a client of such a worker connects to
+    /// [`socket_path`](WorkerAddress::socket_path) itself.
+    pub fn base_url(&self) -> Option<String> {
+        self.addr.tcp().map(|addr| format!("http://{addr}"))
     }
 }
 

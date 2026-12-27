@@ -222,13 +222,21 @@ impl LocalLlama {
         Ok(body)
     }
 
-    /// A POST to the running server, carrying this launch's secret.
-    fn post(&self, endpoint: &Endpoint, path: &str) -> reqwest::RequestBuilder {
-        let request = self.client.post(format!("{}{path}", endpoint.base_url()));
-        match &endpoint.api_key {
+    /// A POST to the running server, carrying this launch's secret. The
+    /// server is reached on a port only.
+    fn post(
+        &self,
+        endpoint: &Endpoint,
+        path: &str,
+    ) -> Result<reqwest::RequestBuilder, GatewayError> {
+        let base = endpoint.base_url().ok_or_else(|| {
+            GatewayError::Unavailable("the model server listens on a socket".to_string())
+        })?;
+        let request = self.client.post(format!("{base}{path}"));
+        Ok(match &endpoint.api_key {
             Some(key) => request.bearer_auth(key),
             None => request,
-        }
+        })
     }
 }
 
@@ -278,7 +286,7 @@ impl InferenceProvider for LocalLlama {
         // clock, and kept in its metrics.
         let sent_at = self.supervisor.now();
         let response = self
-            .post(&endpoint, "/v1/chat/completions")
+            .post(&endpoint, "/v1/chat/completions")?
             .json(&body)
             .send()
             .await?

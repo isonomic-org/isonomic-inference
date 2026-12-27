@@ -75,7 +75,7 @@ async fn a_worker_on_a_socket_is_started_probed_and_cleaned_up() {
     let endpoint = starting.await.unwrap().unwrap();
     assert_eq!(endpoint.addr, WorkerAddress::Unix(socket.clone()));
     assert_eq!(endpoint.api_key, None);
-    assert_eq!(endpoint.base_url(), "http://localhost");
+    assert_eq!(endpoint.base_url(), None);
     assert_eq!(sup.state(), ServiceState::Healthy);
 
     let pid = sup.pid().await.unwrap();
