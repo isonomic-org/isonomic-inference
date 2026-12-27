@@ -316,12 +316,20 @@ fn a_package_takes_every_filled_fact_from_its_record() {
 }
 
 #[test]
-fn apps_are_sent_records_of_usable_packages_of_shown_kinds() {
+fn apps_are_sent_records_of_offered_packages_of_shown_kinds() {
     let catalogue = Catalogue::builtin();
     let records = catalogue.records();
-    let usable: Vec<_> = catalogue.usable().map(|p| p.record()).collect();
-    assert_eq!(records, usable);
-    assert!(records.iter().all(|r| r.proven));
+    let ids: Vec<&str> = records.iter().map(|r| r.id.as_str()).collect();
+    let manifest = Manifest::builtin();
+    let listed: Vec<&str> = manifest
+        .entries()
+        .iter()
+        .map(|e| e.meta.id.as_str())
+        .collect();
+    // What apps are told of is what they can download.
+    assert_eq!(ids, listed);
+    // Drafts of ready engines are sent, marked.
+    assert!(records.iter().any(|r| !r.proven));
     let kinds = catalogue.kinds();
     assert!(records.iter().all(|r| kinds.contains(&r.kind)));
 }
@@ -477,15 +485,17 @@ fn only_kinds_that_can_be_used_here_are_listed() {
     let shown = [Kind::Text, Kind::Search, Kind::Speech];
     assert_eq!(Catalogue::builtin().kinds(), shown);
     let mut files = Files::builtin();
-    for engine in files.engines["engines"].as_array_mut().unwrap() {
-        engine["ready"] = true.into();
-    }
-    // A ready engine is not enough: its models must be proven too.
-    assert_eq!(files.load().unwrap().kinds(), shown);
-    let kokoro = files.package("kokoro-82m-q8-0");
-    kokoro["draft"] = false.into();
-    let with_voice = [Kind::Text, Kind::Search, Kind::Speech, Kind::Voice];
-    assert_eq!(files.load().unwrap().kinds(), with_voice);
+    let engines = files.engines["engines"].as_array_mut().unwrap();
+    let audio = engines.iter_mut().find(|e| e["id"] == "audio-cpp").unwrap();
+    audio["ready"] = true.into();
+    let with_audio = [
+        Kind::Text,
+        Kind::Search,
+        Kind::Speech,
+        Kind::Voice,
+        Kind::Music,
+    ];
+    assert_eq!(files.load().unwrap().kinds(), with_audio);
     let mut files = Files::builtin();
     files.models[2]["models"] = serde_json::json!([]);
     files.packages[4]["models"] = serde_json::json!([]);

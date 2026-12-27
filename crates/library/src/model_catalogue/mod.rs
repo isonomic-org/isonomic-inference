@@ -150,16 +150,13 @@ impl Catalogue {
         self.manifest
     }
 
-    /// The manifest of the packages whose engine is ready: what this
-    /// repository can fetch and run. The others stay in the catalogue, for
-    /// planning, and out of every list that offers a download.
+    /// The manifest of the packages whose engine is ready
+    /// ([`offered`](Self::offered)): what this repository can fetch and
+    /// run. The others stay in the catalogue, for planning, and out of
+    /// every list that offers a download.
     pub fn runnable_manifest(&self) -> Manifest {
         let mut manifest = self.manifest.clone();
-        manifest.retain(|entry| {
-            self.model_of(entry)
-                .and_then(|m| self.engine(&m.engine))
-                .is_some_and(|e| e.ready)
-        });
+        manifest.retain(|entry| self.package(&entry.meta.id).is_some_and(|p| p.offered()));
         manifest
     }
     pub fn makers(&self) -> &[Maker] {
@@ -194,28 +191,30 @@ impl Catalogue {
         self.records.model(id)
     }
 
-    /// The kinds an app shows, in the order it lists them: those with a
-    /// package that can be used here, proven and run by a ready engine.
-    /// An app shows these and no others.
+    /// The kinds an app shows, in the order it lists them: those of the
+    /// packages it is [`offered`](Self::offered). An app shows these and
+    /// no others.
     pub fn kinds(&self) -> Vec<Kind> {
         Kind::ALL
             .into_iter()
-            .filter(|k| self.usable().any(|p| p.model.kind() == *k))
+            .filter(|k| self.offered().any(|p| p.model.kind() == *k))
             .collect()
     }
 
-    /// The packages an app may offer: proven, and run by an engine this
-    /// repository runs. The others are listed for planning only.
-    pub fn usable(&self) -> impl Iterator<Item = Package<'_>> {
-        self.packages().filter(Package::usable)
+    /// The packages apps are offered: those whose engine this repository
+    /// runs, drafts too, each saying whether it is proven. The one rule
+    /// behind [`kinds`](Self::kinds), [`records`](Self::records) and
+    /// [`runnable_manifest`](Self::runnable_manifest).
+    pub fn offered(&self) -> impl Iterator<Item = Package<'_>> {
+        self.packages().filter(Package::offered)
     }
 
-    /// What an engine sends to apps: the record of every usable package,
+    /// What an engine sends to apps: the record of every offered package,
     /// in manifest order, so every record is of a kind in
     /// [`kinds`](Self::kinds). Marking an engine ready adds records of its
     /// kinds: apps must know those kinds first.
     pub fn records(&self) -> Vec<CatalogueRecord> {
-        self.usable().map(|p| p.record()).collect()
+        self.offered().map(|p| p.record()).collect()
     }
 
     /// The record for the model a manifest entry is a package of.

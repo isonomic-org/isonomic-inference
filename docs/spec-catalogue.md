@@ -78,10 +78,11 @@ From the jobs follow, in code (one table, `facts` in `types.rs`): the
 
 A kind exists only once an engine is chosen for it, so kinds that nothing
 can run (vision tools, 3D, biology) never reach an app. An engine is
-`ready` once this repository runs it. `Catalogue::usable()` gives the
-packages an app may offer: proven, with a ready engine. `Catalogue::kinds()`
-gives the kinds that have one, in the order an app lists them; an app
-shows those and no others. Until sd-server and audio.cpp are ready, their
+`ready` once this repository runs it. `Catalogue::offered()` gives the
+packages apps are offered: those of ready engines, drafts too, each with
+`proven`. It is the one rule behind `kinds()` (the kinds an app shows, in
+the order it lists them, and no others), `records()` and
+`runnable_manifest()`. Until sd-server and audio.cpp are ready, their
 models are in the catalogue for planning only: `Manifest::builtin()` holds
 only the packages of ready engines (`Catalogue::runnable_manifest`), so no
 list that offers a download shows them.
@@ -117,7 +118,7 @@ list that refreshes by itself comes later.
 ## The record an engine sends
 
 `Catalogue::records()` is what an engine sends to apps: one record for each
-usable package, so each is of a kind `kinds()` shows. Marking an engine
+offered package, so each is of a kind `kinds()` shows. Marking an engine
 ready adds records of its kinds, so apps (the SDK's record) must know those
 kinds before an engine that serves them is marked ready. The `cargo xtask`
 tools (`models`, `fetch`, `check`) work on every package, those of engines
