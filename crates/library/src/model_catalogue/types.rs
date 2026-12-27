@@ -29,6 +29,30 @@ pub struct Maker {
     pub logo: Option<Logo>,
 }
 
+impl Maker {
+    /// What an app shows for this maker: its logo where a public build may
+    /// show it, and otherwise the first letter of its name.
+    pub fn mark(&self) -> Mark<'_> {
+        match &self.logo {
+            Some(logo) if logo.permission.may_show_publicly() => Mark::Logo(logo),
+            _ => Mark::Letter(
+                self.name
+                    .chars()
+                    .find(|c| c.is_alphanumeric())
+                    .map_or('?', |c| c.to_uppercase().next().unwrap_or(c)),
+            ),
+        }
+    }
+}
+
+/// What stands for a maker beside its models.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mark<'a> {
+    Logo(&'a Logo),
+    /// Drawn on a chip until the maker agrees to its logo being shown.
+    Letter(char),
+}
+
 /// A maker's mark.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Logo {
@@ -84,6 +108,16 @@ pub struct Licence {
     pub excluded_regions: Vec<String>,
 }
 
+impl Licence {
+    /// Whether our picked list may carry a model under this licence: only
+    /// when commercial use is allowed without limits. A model whose licence
+    /// sets limits is left to a Hugging Face search, which shows the limit
+    /// before the download.
+    pub fn allows_picking(&self) -> bool {
+        self.commercial == Commercial::Yes
+    }
+}
+
 /// Whether a licence allows commercial use.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -134,13 +168,20 @@ impl Ability {
     }
 }
 
-/// What a person looks for. Follows from a model's jobs.
+/// What a person looks for. Follows from a model's jobs. A kind is added
+/// only once an engine here can run it, so a kind that nothing runs yet
+/// (vision tools, 3D, biology) never reaches an app.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
     Text,
     Search,
     Speech,
+}
+
+impl Kind {
+    /// Every kind, in the order an app lists them.
+    pub const ALL: [Kind; 3] = [Kind::Text, Kind::Search, Kind::Speech];
 }
 
 /// What goes into a model or comes out of it.
