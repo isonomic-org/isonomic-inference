@@ -9,8 +9,7 @@ use std::collections::HashSet;
 use serde::Deserialize;
 
 use super::{
-    CatalogueError, CatalogueFiles, Commercial, Engine, Family, Licence, Maker, ModelRecord,
-    MAX_ABOUT_CHARS,
+    CatalogueError, CatalogueFiles, Engine, Family, Licence, Maker, ModelRecord, MAX_ABOUT_CHARS,
 };
 
 #[derive(Deserialize)]
@@ -149,11 +148,11 @@ impl Records {
             return Err(invalid("model", id, "its family belongs to another maker"));
         }
         let licence = self.licence(&model.licence).expect("checked above");
-        if licence.commercial == Commercial::No {
+        if !licence.allows_picking() {
             return Err(invalid(
                 "model",
                 id,
-                "its licence does not allow commercial use",
+                "its licence does not allow commercial use without limits",
             ));
         }
         if model.jobs.is_empty() {

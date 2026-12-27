@@ -300,7 +300,6 @@ fn a_package_takes_every_filled_fact_from_its_record() {
     model["jobs"] = serde_json::json!(["embeddings"]);
     let apache = &mut files.licences["licences"][0];
     apache["url"] = "https://example.invalid/licence".into();
-    apache["commercial"] = "limits".into();
     let catalogue = files.load().unwrap();
     let package = catalogue
         .package(&ModelRef::new("qwen3.5-2b-q4-k-m"))
@@ -312,7 +311,7 @@ fn a_package_takes_every_filled_fact_from_its_record() {
     assert_eq!(entry.publisher.as_deref(), Some("Qwen"));
     assert_eq!(entry.meta.license.name, "Apache-2.0");
     assert_eq!(entry.meta.license.url, "https://example.invalid/licence");
-    assert!(entry.meta.license.commercial_use, "limits still allow it");
+    assert!(entry.meta.license.commercial_use);
 }
 
 #[test]
@@ -357,9 +356,14 @@ fn bad_values_are_refused() {
             "{field}"
         );
     }
-    let mut files = Files::builtin();
-    files.licences["licences"][0]["commercial"] = "no".into();
-    assert!(matches!(refused(&files), CatalogueError::Invalid { .. }));
+    for limited in ["limits", "no"] {
+        let mut files = Files::builtin();
+        files.licences["licences"][0]["commercial"] = limited.into();
+        assert!(
+            matches!(refused(&files), CatalogueError::Invalid { .. }),
+            "{limited}"
+        );
+    }
     let mut files = Files::builtin();
     files.makers["makers"][0] = serde_json::json!({"id": "alibaba", "name": "Alibaba"});
     assert!(matches!(
@@ -408,4 +412,42 @@ fn days_are_checked() {
     ] {
         assert!(!is_day(bad), "{bad}");
     }
+}
+
+#[test]
+fn a_maker_shows_its_first_letter_until_its_logo_may_be_shown() {
+    let catalogue = Catalogue::builtin();
+    for maker in catalogue.makers() {
+        let first = maker.name.chars().next().unwrap().to_ascii_uppercase();
+        assert_eq!(maker.mark(), Mark::Letter(first), "{}", maker.id);
+    }
+    let mut maker = catalogue.maker("mistral").unwrap().clone();
+    for (permission, shown) in [
+        (LogoPermission::Granted, true),
+        (LogoPermission::OpenTerms, true),
+        (LogoPermission::NotAsked, false),
+        (LogoPermission::Refused, false),
+    ] {
+        let logo = Logo {
+            file: "mistral.svg".into(),
+            permission,
+            terms: None,
+        };
+        maker.logo = Some(logo.clone());
+        let expected = if shown {
+            Mark::Logo(&logo)
+        } else {
+            Mark::Letter('M')
+        };
+        assert_eq!(maker.mark(), expected, "{permission:?}");
+    }
+}
+
+#[test]
+fn only_kinds_with_a_model_are_listed() {
+    assert_eq!(Catalogue::builtin().kinds(), Kind::ALL);
+    let mut files = Files::builtin();
+    files.models[2]["models"] = serde_json::json!([]);
+    files.packages[4]["models"] = serde_json::json!([]);
+    assert_eq!(files.load().unwrap().kinds(), [Kind::Text, Kind::Search]);
 }

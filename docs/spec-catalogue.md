@@ -65,15 +65,26 @@ R is required. A value we do not have is left out, never guessed.
 From the jobs follow, in code: the **kind** (`text` for chat, `search` for
 embeddings and rerank, `speech` for transcription and speech detection),
 what it **accepts** and **makes** (`text`, `image`, `audio`, `vectors`,
-`scores`, `segments`), and Hugging Face's task name.
+`scores`, `segments`), and Hugging Face's task name. A kind exists only once
+an engine here runs it, so kinds that nothing runs yet (vision tools, 3D,
+biology) never reach an app. `Catalogue::kinds()` gives the kinds that have
+a model, in the order an app lists them; an app shows those and no others.
 
 A maker has at least one of `website`, `github`, `hugging_face`. A `logo`
 is optional, with a `permission` of `granted`, `open-terms`, `not-asked` or
 `refused`; a public build shows it only for the first two, and otherwise
-draws the name's first letter. No maker has a logo yet.
+draws the name's first letter. `Maker::mark()` makes that choice, so every
+app follows the same rule: `Mark::Logo` or `Mark::Letter`. No maker has a
+logo yet, so every maker shows its letter until it agrees to its logo.
 
 A licence has `name` (SPDX), `url`, `commercial` (`yes`, `limits`, `no`),
-and optionally `conditions` and `excluded_regions`.
+and optionally `conditions` and `excluded_regions`. The picked list carries
+only models whose licence is `yes` (`Licence::allows_picking`); a model whose
+licence sets limits is left to a Hugging Face search, which shows the limit
+before the download.
+
+The catalogue is compiled in: new models arrive with an app update. A signed
+list that refreshes by itself comes later.
 
 ## The record an engine sends
 

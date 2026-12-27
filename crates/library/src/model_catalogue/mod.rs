@@ -32,7 +32,7 @@ use records::{invalid, Records};
 pub use record::{CatalogueRecord, FamilyRef, Package};
 pub use types::{
     hugging_face_task, job_media, kind_of, Ability, Commercial, Engine, Family, Kind, Licence,
-    Links, Logo, LogoPermission, Maker, Medium, ModelRecord,
+    Links, Logo, LogoPermission, Maker, Mark, Medium, ModelRecord,
 };
 
 /// The longest a model's one line may be, in characters.
@@ -177,6 +177,15 @@ impl Catalogue {
         self.records.model(id)
     }
 
+    /// The kinds that have at least one model, in the order an app lists
+    /// them. An app shows these and no others.
+    pub fn kinds(&self) -> Vec<Kind> {
+        Kind::ALL
+            .into_iter()
+            .filter(|k| self.models().iter().any(|m| m.kind() == *k))
+            .collect()
+    }
+
     /// The record for the model a manifest entry is a package of.
     pub fn model_of(&self, entry: &ModelEntry) -> Option<&ModelRecord> {
         self.model(entry.family.as_deref()?)
@@ -254,7 +263,7 @@ fn fill(entry: &mut Map<String, Value>, records: &Records) -> Result<(), String>
         "capabilities": model.jobs,
         "license": {
             "name": licence.name,
-            "commercial_use": licence.commercial != Commercial::No,
+            "commercial_use": licence.allows_picking(),
             "url": licence.url,
         },
         "publisher": maker.name,
