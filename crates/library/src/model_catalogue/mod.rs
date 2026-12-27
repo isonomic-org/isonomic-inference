@@ -210,11 +210,13 @@ impl Catalogue {
         self.packages().filter(Package::usable)
     }
 
-    /// What an engine sends to apps: the record of every usable package,
-    /// in manifest order. A package nothing here can run is never sent, so
-    /// an app built before its kind existed still reads every record.
+    /// What an engine sends to apps: the record of every package whose
+    /// engine is ready, in manifest order, each saying whether it is
+    /// `proven`. A package nothing here can run is never sent, so an app
+    /// built before its kind existed still reads every record.
     pub fn records(&self) -> Vec<CatalogueRecord> {
-        self.usable().map(|p| p.record()).collect()
+        let ready = self.packages().filter(|p| p.engine.ready);
+        ready.map(|p| p.record()).collect()
     }
 
     /// The record for the model a manifest entry is a package of.

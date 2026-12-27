@@ -117,7 +117,8 @@ list that refreshes by itself comes later.
 ## The record an engine sends
 
 `Catalogue::records()` is what an engine sends to apps: one record for each
-usable package, so an app built before a kind existed never meets one.
+package whose engine is ready, each with `proven`, so an app built before a
+kind existed never meets one.
 `Package::record()` gives a `CatalogueRecord`, flat, for apps: `id` (the
 package), `model`, `name`, `kind`, `jobs`, `accepts`, `makes`, `about`,
 `maker` (the whole maker), `family` (`id`, `name`), `links`, `licence` (the
