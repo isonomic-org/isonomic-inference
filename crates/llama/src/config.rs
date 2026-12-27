@@ -5,7 +5,6 @@
 //! a worker spec.
 
 use std::ffi::OsString;
-use std::net::SocketAddr;
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -13,7 +12,9 @@ use std::time::Duration;
 use crate::build::{self, DEFAULT_VERSION_TIMEOUT};
 use crate::reserved::RESERVED_ARGS;
 use crate::tuning::LaunchTuning;
-use isonomic_worker::{restart_backoff_secs, HttpProbe, SecretMode, WorkerError, WorkerSpec};
+use isonomic_worker::{
+    restart_backoff_secs, HttpProbe, SecretMode, WorkerAddress, WorkerError, WorkerSpec,
+};
 
 /// Name of the worker in log lines.
 pub const WORKER_NAME: &str = "llama-server";
@@ -229,7 +230,7 @@ impl LlamaConfig {
     }
 
     /// The server command line for a launch on `addr`.
-    pub fn server_args(&self, addr: SocketAddr) -> Vec<OsString> {
+    pub fn server_args(&self, addr: &WorkerAddress) -> Vec<OsString> {
         let mut args = owned_args(addr, &self.model_path, &self.server_options());
         args.extend(self.extra_args.iter().map(OsString::from));
         args
@@ -337,15 +338,19 @@ impl LlamaConfig {
 /// The arguments the supervisor owns: where to listen, what to load, what
 /// the instance is for, how much memory it may reserve, and how it uses the
 /// machine.
-fn owned_args(addr: SocketAddr, model: &Path, options: &ServerOptions) -> Vec<OsString> {
-    let mut args: Vec<OsString> = vec![
-        "--host".into(),
-        addr.ip().to_string().into(),
-        "--port".into(),
-        addr.port().to_string().into(),
-        "-m".into(),
-        model.as_os_str().to_owned(),
-    ];
+fn owned_args(addr: &WorkerAddress, model: &Path, options: &ServerOptions) -> Vec<OsString> {
+    let mut args: Vec<OsString> = match addr {
+        WorkerAddress::Tcp(addr) => vec![
+            "--host".into(),
+            addr.ip().to_string().into(),
+            "--port".into(),
+            addr.port().to_string().into(),
+        ],
+        // The server listens on a socket when its host ends in `.sock`,
+        // as every socket the supervisor names does.
+        WorkerAddress::Unix(path) => vec!["--host".into(), path.as_os_str().to_owned()],
+    };
+    args.extend(["-m".into(), model.as_os_str().to_owned()]);
     match options.mode {
         ServerMode::Embedding => {
             args.push("--embeddings".into());
@@ -386,7 +391,11 @@ mod tests;
 
 /// Whether `line` is the server saying it listens on `addr`, and not on a
 /// longer port that starts with the same digits.
-fn says_it_listens(line: &str, addr: std::net::SocketAddr) -> bool {
+fn says_it_listens(line: &str, addr: &WorkerAddress) -> bool {
+    // Never asked for a socket: the supervisor waits for no line there.
+    let Some(addr) = addr.tcp() else {
+        return false;
+    };
     let needle = format!("listening on http://{addr}");
     line.match_indices(&needle)
         .any(|(at, _)| !line[at + needle.len()..].starts_with(|c: char| c.is_ascii_digit()))

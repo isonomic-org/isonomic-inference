@@ -1,26 +1,50 @@
 // Copyright 2026 Anud Inc.
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Two-phase health probe: TCP connect (the port check) then an HTTP GET (the
-//! protocol probe). It speaks HTTP itself and reads nothing from the
-//! environment, so it cannot be redirected by proxy settings.
+//! Two-phase health probe: connect (the port or socket check) then an HTTP
+//! GET (the protocol probe). It speaks HTTP itself and reads nothing from
+//! the environment, so it cannot be redirected by proxy settings.
 
 use std::net::SocketAddr;
 
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
+
+use crate::address::WorkerAddress;
 
 /// TCP connect + `GET {path}`; healthy iff a 200 status line arrives. The
 /// caller bounds the wait. `bearer` is sent as an `Authorization` header.
 pub async fn probe_http(addr: SocketAddr, path: &str, bearer: Option<&str>) -> bool {
-    let Ok(mut stream) = TcpStream::connect(addr).await else {
-        return false;
-    };
+    probe_http_at(&WorkerAddress::Tcp(addr), path, bearer).await
+}
+
+/// Like [`probe_http`], at a port or a Unix socket.
+pub async fn probe_http_at(address: &WorkerAddress, path: &str, bearer: Option<&str>) -> bool {
+    match address {
+        WorkerAddress::Tcp(addr) => match TcpStream::connect(addr).await {
+            Ok(stream) => get(stream, address, path, bearer).await,
+            Err(_) => false,
+        },
+        #[cfg(unix)]
+        WorkerAddress::Unix(socket) => match tokio::net::UnixStream::connect(socket).await {
+            Ok(stream) => get(stream, address, path, bearer).await,
+            Err(_) => false,
+        },
+        #[cfg(not(unix))]
+        WorkerAddress::Unix(_) => false,
+    }
+}
+
+async fn get<S>(mut stream: S, address: &WorkerAddress, path: &str, bearer: Option<&str>) -> bool
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
     let auth = match bearer {
         Some(key) => format!("Authorization: Bearer {key}\r\n"),
         None => String::new(),
     };
-    let request = format!("GET {path} HTTP/1.1\r\nHost: {addr}\r\n{auth}Connection: close\r\n\r\n");
+    let host = address.host();
+    let request = format!("GET {path} HTTP/1.1\r\nHost: {host}\r\n{auth}Connection: close\r\n\r\n");
     if stream.write_all(request.as_bytes()).await.is_err() {
         return false;
     }
@@ -82,5 +106,27 @@ mod tests {
                 .await;
         });
         assert!(!probe_http(addr, "/health", None).await);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn probes_a_server_on_a_unix_socket() {
+        let dir = tempfile::tempdir().unwrap();
+        let socket = dir.path().join("w.sock");
+        let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+        let seen = tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 512];
+            let n = sock.read(&mut buf).await.unwrap();
+            let _ = sock
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
+                .await;
+            String::from_utf8_lossy(&buf[..n]).to_string()
+        });
+        let address = WorkerAddress::Unix(socket.clone());
+        assert!(probe_http_at(&address, "/health", None).await);
+        assert!(seen.await.unwrap().contains("Host: localhost\r\n"));
+        let gone = WorkerAddress::Unix(dir.path().join("none.sock"));
+        assert!(!probe_http_at(&gone, "/health", None).await);
     }
 }

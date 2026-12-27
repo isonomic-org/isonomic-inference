@@ -493,7 +493,7 @@ async fn a_worker_killed_while_it_works_is_restarted_once_and_the_caller_told() 
     wait_until("the worker to be gone", || process_gone(pid)).await;
     // The clock stands still, so it is not restarted yet. Whatever takes its
     // port meanwhile gets nothing.
-    let address = supervisor.endpoint().await.unwrap().addr;
+    let address = supervisor.endpoint().await.unwrap().addr.tcp().unwrap();
     let stranger = TcpListener::bind(address).await.unwrap();
     while supervisor.pid().await.is_some() {
         tokio::task::yield_now().await;

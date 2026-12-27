@@ -3,7 +3,7 @@
 
 //! Lifecycle of a model worker process.
 //!
-//! Spec: docs/spec.md. Status and deviations: docs/status.md.
+//! Spec: docs/spec-worker.md. Status and deviations: docs/status.md.
 //!
 //! A worker is an external program that serves one model. This crate starts
 //! it lazily on the first request, probes it until healthy, probes it again
@@ -17,6 +17,7 @@
 //! arguments and its health probe. `isonomic-llama` is the first user.
 
 mod actor;
+mod address;
 mod health;
 mod launch;
 mod metrics;
@@ -27,7 +28,8 @@ mod state;
 mod supervisor;
 
 pub use actor::{BREAKER_WINDOW, MAX_PORT_RETRIES};
-pub use health::probe_http;
+pub use address::{ListenOn, WorkerAddress, MAX_SOCKET_PATH};
+pub use health::{probe_http, probe_http_at};
 pub use metrics::{StateChange, StateReason, WorkerMetrics};
 pub use preflight::{run_once, Preflight, PreflightFuture, RunError, RunOutput, MAX_RUN_OUTPUT};
 pub use spec::{HealthProbe, HttpProbe, ReadyLine, SecretMode, WorkerError, WorkerSpec};

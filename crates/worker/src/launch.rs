@@ -3,7 +3,6 @@
 
 //! One launch of the worker process, its health probe and its log capture.
 
-use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -11,6 +10,7 @@ use isonomic_inference_core::{timeout, Reservation};
 use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
 use tokio::process::Child;
 
+use crate::address::{self, WorkerAddress};
 use crate::process::{self, Guardian};
 use crate::spec::{ReadyLine, SecretMode, WorkerError};
 use crate::supervisor::{push_log, Endpoint, Shared, MAX_LOG_LINE};
@@ -35,7 +35,15 @@ impl Launch {
     }
 }
 
-/// Start the worker: a loopback address and a secret chosen for this launch,
+impl Drop for Launch {
+    /// A launch is dropped once its worker is ended, so its socket file,
+    /// if it has one, is no longer wanted.
+    fn drop(&mut self) {
+        address::remove_socket(&self.endpoint.addr);
+    }
+}
+
+/// Start the worker: an address and a secret chosen for this launch,
 /// an environment built from the allow-list, its own process group.
 pub(crate) fn launch(
     shared: &Arc<Shared>,
@@ -43,7 +51,7 @@ pub(crate) fn launch(
 ) -> Result<Launch, WorkerError> {
     let spec = &shared.spec;
     spec.validate()?;
-    let addr = process::alloc_loopback_addr(spec.port)?;
+    let addr = address::for_launch(&spec.listen, spec.port, &spec.name)?;
     let mut env = spec.env.clone();
     env.extend(spec.owned_env.iter().cloned());
     let api_key = match &spec.secret {
@@ -54,15 +62,26 @@ pub(crate) fn launch(
         }
         SecretMode::Disabled => None,
     };
-    let args = spec.command_line(addr);
-    let mut spawned =
-        process::spawn_worker(&spec.binary_path, &args, &env).map_err(WorkerError::Spawn)?;
+    let args = spec.command_line(&addr);
+    let mut spawned = match process::spawn_worker(&spec.binary_path, &args, &env) {
+        Ok(spawned) => spawned,
+        Err(err) => {
+            address::remove_socket(&addr);
+            return Err(WorkerError::Spawn(err));
+        }
+    };
     let pid = spawned.pid;
-    let ready = Arc::new(AtomicBool::new(spec.ready_line.is_none()));
+    // A socket has a fresh name at every launch in a folder only this user
+    // can open, so no other user can answer on it: there is no line to wait
+    // for. (Another program of the same user could, but it can also read
+    // this user's files, secrets included.)
+    let ready = Arc::new(AtomicBool::new(
+        spec.ready_line.is_none() || addr.socket_path().is_some(),
+    ));
     let listen = Listen {
         ready: Arc::clone(&ready),
         line: spec.ready_line.clone(),
-        addr,
+        addr: addr.clone(),
     };
     if let Some(stdout) = spawned.child.stdout.take() {
         spawn_log_pump(Arc::clone(shared), stdout, "stdout", listen.clone());
@@ -95,13 +114,13 @@ pub(crate) fn launch(
 struct Listen {
     ready: Arc<AtomicBool>,
     line: Option<ReadyLine>,
-    addr: SocketAddr,
+    addr: WorkerAddress,
 }
 
 impl Listen {
     fn see(&self, line: &str) {
         if let Some(accepts) = &self.line {
-            if !self.ready.load(Ordering::SeqCst) && accepts(line, self.addr) {
+            if !self.ready.load(Ordering::SeqCst) && accepts(line, &self.addr) {
                 self.ready.store(true, Ordering::SeqCst);
             }
         }

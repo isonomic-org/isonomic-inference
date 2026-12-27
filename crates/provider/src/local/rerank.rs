@@ -83,7 +83,11 @@ impl LocalLlama {
             "documents": documents,
             "top_n": documents.len(),
         });
-        let response = self.post(endpoint, "/v1/rerank").json(&body).send().await?;
+        let response = self
+            .post(endpoint, "/v1/rerank")?
+            .json(&body)
+            .send()
+            .await?;
         let status = response.status().as_u16();
         if matches!(status, 400 | 413 | 500) {
             let http_error = response.error_for_status_ref().err();

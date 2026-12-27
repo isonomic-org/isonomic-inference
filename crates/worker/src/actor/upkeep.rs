@@ -130,8 +130,12 @@ impl Actor {
         if self.start_error.is_some() || self.shared.spec.port.is_some() {
             return false;
         }
-        let port = ended.endpoint.addr.port();
-        if !process::port_taken(ended.endpoint.addr) {
+        // A socket has a fresh name at every launch: no one else holds it.
+        let Some(addr) = ended.endpoint.addr.tcp() else {
+            return false;
+        };
+        let port = addr.port();
+        if !process::port_taken(addr) {
             return false;
         }
         if self.port_retries >= MAX_PORT_RETRIES {

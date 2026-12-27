@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use common::Rig;
 use isonomic_inference_testkit::{pump_until, wait_until};
-use isonomic_llama::{LlamaError, ServiceState};
+use isonomic_llama::{LlamaError, ServiceState, WorkerAddress};
 
 /// Prints the server's listening line for the address it was given
 /// (`--host H --port P`) once a file `go` exists, then stays up.
@@ -88,13 +88,13 @@ fn the_check_is_on_by_default() {
     assert!(off.to_spec().ready_line.is_none());
     // The line the tested server build logs, for its own address only.
     let accepts = config.to_spec().ready_line.unwrap();
-    let addr = "127.0.0.1:18999".parse().unwrap();
+    let addr = &WorkerAddress::Tcp("127.0.0.1:18999".parse().unwrap());
     assert!(accepts(
         "srv  server_on_li: listening on http://127.0.0.1:18999",
         addr
     ));
     assert!(!accepts("listening on http://127.0.0.1:18998", addr));
-    let short = "127.0.0.1:1899".parse().unwrap();
+    let short = &WorkerAddress::Tcp("127.0.0.1:1899".parse().unwrap());
     assert!(!accepts("listening on http://127.0.0.1:18990", short));
     assert!(accepts(
         "listening on http://127.0.0.1:1899 - started",

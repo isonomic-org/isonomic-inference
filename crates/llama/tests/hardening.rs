@@ -97,7 +97,7 @@ async fn the_worker_listens_on_loopback_with_a_new_secret_for_every_launch() {
         &args[..5],
         ["--host", "127.0.0.1", "--port", port.as_str(), "-m"]
     );
-    assert!(first.addr.ip().is_loopback());
+    assert!(first.addr.tcp().unwrap().ip().is_loopback());
 
     // The secret reaches the server through its environment, never its
     // command line. The health probe does not carry it: the health path is

@@ -45,8 +45,8 @@ async fn lazy_start_reaches_healthy_and_exposes_state() {
     assert_eq!(sup.state(), ServiceState::Stopped);
     assert!(sup.pid().await.is_none());
     let endpoint = sup.ensure_running().await.unwrap();
-    assert_eq!(endpoint.addr.port(), rig.server.port());
-    assert!(endpoint.addr.ip().is_loopback());
+    assert_eq!(endpoint.addr.tcp().unwrap().port(), rig.server.port());
+    assert!(endpoint.addr.tcp().unwrap().ip().is_loopback());
     assert_eq!(sup.state(), ServiceState::Healthy);
     assert!(sup.pid().await.is_some());
     // A second request reuses the running worker.

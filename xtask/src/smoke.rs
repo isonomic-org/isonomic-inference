@@ -265,7 +265,12 @@ async fn chat(
         .build()
         .map_err(|e| e.to_string())?;
     let bare = client
-        .get(format!("{}/v1/models", endpoint.base_url()))
+        .get(format!(
+            "{}/v1/models",
+            endpoint
+                .base_url()
+                .ok_or("the server listens on a socket")?
+        ))
         .send()
         .await
         .map_err(|e| e.to_string())?

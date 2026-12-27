@@ -19,8 +19,8 @@ fn strings(args: Vec<OsString>) -> Vec<String> {
 
 #[test]
 fn the_command_line_binds_the_given_loopback_address_and_model() {
-    let addr: SocketAddr = "127.0.0.1:41234".parse().unwrap();
-    let args = strings(config().server_args(addr));
+    let addr = WorkerAddress::Tcp("127.0.0.1:41234".parse().unwrap());
+    let args = strings(config().server_args(&addr));
     assert_eq!(
         args,
         [
@@ -43,11 +43,11 @@ fn the_command_line_binds_the_given_loopback_address_and_model() {
 
 #[test]
 fn embedding_mode_adds_its_flag_and_extra_args_come_last() {
-    let addr: SocketAddr = "127.0.0.1:1".parse().unwrap();
+    let addr = WorkerAddress::Tcp("127.0.0.1:1".parse().unwrap());
     let mut cfg = config();
     cfg.mode = ServerMode::Embedding;
     cfg.extra_args = vec!["--threads".to_string(), "4".to_string()];
-    let args = strings(cfg.server_args(addr));
+    let args = strings(cfg.server_args(&addr));
     assert_eq!(
         &args[6..],
         [
@@ -68,12 +68,12 @@ fn embedding_mode_adds_its_flag_and_extra_args_come_last() {
 
 #[test]
 fn rerank_mode_adds_its_flag_and_nothing_of_the_other_modes() {
-    let addr: SocketAddr = "127.0.0.1:1".parse().unwrap();
+    let addr = WorkerAddress::Tcp("127.0.0.1:1".parse().unwrap());
     let mut cfg = config();
     cfg.mode = ServerMode::Rerank;
     // Pooling is the reranking switch's own: the typed field is ignored.
     cfg.pooling = Some(Pooling::Mean);
-    let args = strings(cfg.server_args(addr));
+    let args = strings(cfg.server_args(&addr));
     assert_eq!(
         &args[6..],
         [
@@ -88,7 +88,7 @@ fn rerank_mode_adds_its_flag_and_nothing_of_the_other_modes() {
             "8192"
         ]
     );
-    assert_eq!(strings((cfg.to_spec().args)(addr)), args);
+    assert_eq!(strings((cfg.to_spec().args)(&addr)), args);
     // Only the mode can turn reranking on.
     for arg in ["--rerank", "--reranking"] {
         let mut chat = config();
@@ -99,11 +99,11 @@ fn rerank_mode_adds_its_flag_and_nothing_of_the_other_modes() {
 
 #[test]
 fn a_split_model_is_served_from_its_first_file() {
-    let addr: SocketAddr = "127.0.0.1:1".parse().unwrap();
+    let addr = WorkerAddress::Tcp("127.0.0.1:1".parse().unwrap());
     let files = ["m-00001-of-00002.gguf", "m-00002-of-00002.gguf"]
         .map(|name| PathBuf::from("/models").join(name));
     let cfg = LlamaConfig::for_model_files(PathBuf::from("/bin/server"), &files).unwrap();
-    let args = strings(cfg.server_args(addr));
+    let args = strings(cfg.server_args(&addr));
     let at = args.iter().position(|a| a == "-m").unwrap();
     assert_eq!(args[at + 1], "/models/m-00001-of-00002.gguf");
     assert!(!args.iter().any(|a| a.contains("00002-of")));
@@ -112,25 +112,25 @@ fn a_split_model_is_served_from_its_first_file() {
 
 #[test]
 fn pooling_is_a_typed_setting_of_embedding_launches_only() {
-    let addr: SocketAddr = "127.0.0.1:1".parse().unwrap();
+    let addr = WorkerAddress::Tcp("127.0.0.1:1".parse().unwrap());
     let mut cfg = config();
     cfg.mode = ServerMode::Embedding;
     // Unset: the model's own pooling, no flag.
-    assert!(!strings(cfg.server_args(addr)).contains(&"--pooling".to_string()));
+    assert!(!strings(cfg.server_args(&addr)).contains(&"--pooling".to_string()));
     for (pooling, arg) in [
         (Pooling::Mean, "mean"),
         (Pooling::Cls, "cls"),
         (Pooling::Last, "last"),
     ] {
         cfg.pooling = Some(pooling);
-        let args = strings(cfg.server_args(addr));
+        let args = strings(cfg.server_args(&addr));
         assert_eq!(&args[6..9], ["--embeddings", "--pooling", arg]);
         // The same command line through the worker spec.
-        assert_eq!(strings((cfg.to_spec().args)(addr)), args);
+        assert_eq!(strings((cfg.to_spec().args)(&addr)), args);
     }
     // A chat launch has nothing to pool.
     cfg.mode = ServerMode::Chat;
-    assert!(!strings(cfg.server_args(addr)).contains(&"--pooling".to_string()));
+    assert!(!strings(cfg.server_args(&addr)).contains(&"--pooling".to_string()));
     // The typed field is the only way to set it.
     cfg.extra_args = vec!["--pooling=cls".to_string()];
     assert!(matches!(cfg.validate(), Err(WorkerError::ReservedArg(_))));
@@ -156,33 +156,33 @@ fn the_defaults_are_the_production_values() {
 
 #[test]
 fn context_slots_and_reasoning_are_set_by_the_config() {
-    let addr: SocketAddr = "127.0.0.1:1".parse().unwrap();
+    let addr = WorkerAddress::Tcp("127.0.0.1:1".parse().unwrap());
     let mut cfg = config();
     cfg.context_size = 32768;
     cfg.parallel = 2;
     cfg.reasoning = Reasoning::On;
-    let args = strings(cfg.server_args(addr));
+    let args = strings(cfg.server_args(&addr));
     assert_eq!(
         &args[6..],
         ["-c", "32768", "-np", "2", "-rea", "on", "--jinja"]
     );
     cfg.reasoning = Reasoning::Auto;
-    let args = strings(cfg.server_args(addr));
+    let args = strings(cfg.server_args(&addr));
     assert_eq!(args[args.len() - 2], "auto");
 }
 
 #[test]
 fn chat_launches_turn_the_template_engine_on_for_tool_calls() {
-    let addr: SocketAddr = "127.0.0.1:1".parse().unwrap();
+    let addr = WorkerAddress::Tcp("127.0.0.1:1".parse().unwrap());
     let mut cfg = config();
-    let args = strings(cfg.server_args(addr));
+    let args = strings(cfg.server_args(&addr));
     assert_eq!(args.iter().filter(|a| *a == "--jinja").count(), 1);
     // The same command line through the worker spec.
-    let spec_args: Vec<String> = strings((cfg.to_spec().args)(addr));
+    let spec_args: Vec<String> = strings((cfg.to_spec().args)(&addr));
     assert!(spec_args.contains(&"--jinja".to_string()));
     // Embedding launches have no chat template to run.
     cfg.mode = ServerMode::Embedding;
-    assert!(!strings(cfg.server_args(addr)).contains(&"--jinja".to_string()));
+    assert!(!strings(cfg.server_args(&addr)).contains(&"--jinja".to_string()));
 }
 
 #[test]
@@ -224,4 +224,12 @@ fn reserved_arguments_are_refused_in_either_spelling() {
             "{arg} must be refused"
         );
     }
+}
+
+#[test]
+fn on_a_socket_the_host_is_the_socket_path() {
+    let addr = WorkerAddress::Unix(PathBuf::from("/run/me/llama-1.sock"));
+    let args = strings(config().server_args(&addr));
+    assert_eq!(args[..2], ["--host", "/run/me/llama-1.sock"]);
+    assert!(!args.iter().any(|a| a == "--port"));
 }

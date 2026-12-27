@@ -5,12 +5,12 @@
 //! fetching a model or reaching another machine refused.
 
 use std::ffi::OsString;
-use std::net::SocketAddr;
 use std::num::NonZeroU32;
 use std::path::PathBuf;
 
 use isonomic_llama::{
-    GpuLayers, LaunchTuning, LlamaConfig, LlamaError, Pooling, ServerMode, RESERVED_ARGS,
+    GpuLayers, LaunchTuning, LlamaConfig, LlamaError, Pooling, ServerMode, WorkerAddress,
+    RESERVED_ARGS,
 };
 
 #[cfg(unix)]
@@ -23,8 +23,8 @@ fn config() -> LlamaConfig {
     )
 }
 
-fn addr() -> SocketAddr {
-    "127.0.0.1:41234".parse().unwrap()
+fn addr() -> WorkerAddress {
+    WorkerAddress::Tcp("127.0.0.1:41234".parse().unwrap())
 }
 
 fn strings(args: Vec<OsString>) -> Vec<String> {
@@ -38,10 +38,10 @@ fn strings(args: Vec<OsString>) -> Vec<String> {
 fn tuning_args(tuning: LaunchTuning) -> Vec<String> {
     let mut cfg = config();
     cfg.tuning = tuning;
-    let args = strings(cfg.server_args(addr()));
+    let args = strings(cfg.server_args(&addr()));
     let after = args.iter().position(|a| a == "--jinja").unwrap() + 1;
     // The worker spec builds the same command line.
-    assert_eq!(strings((cfg.to_spec().args)(addr())), args);
+    assert_eq!(strings((cfg.to_spec().args)(&addr())), args);
     args[after..].to_vec()
 }
 
@@ -55,7 +55,7 @@ const TUNING_FLAGS: &[&str] = &["-ngl", "-t", "-b", "-ub", "--cache-ram", "--loa
 fn unset_tuning_sends_nothing() {
     assert_eq!(config().tuning, LaunchTuning::default());
     assert!(tuning_args(LaunchTuning::default()).is_empty());
-    let args = strings(config().server_args(addr()));
+    let args = strings(config().server_args(&addr()));
     for flag in TUNING_FLAGS {
         assert!(!args.iter().any(|a| a == flag), "{flag} sent while unset");
     }
@@ -120,7 +120,7 @@ fn every_field_together_in_a_fixed_order_before_extra_args() {
     cfg.pooling = Some(Pooling::Mean);
     cfg.extra_args = vec!["--threads-http".to_string(), "2".to_string()];
     assert!(cfg.validate().is_ok());
-    let args = strings(cfg.server_args(addr()));
+    let args = strings(cfg.server_args(&addr()));
     assert_eq!(
         &args[6..],
         [
@@ -147,7 +147,7 @@ fn every_field_together_in_a_fixed_order_before_extra_args() {
     );
     // Only a chat launch has conversations to set aside.
     cfg.mode = ServerMode::Chat;
-    let args = strings(cfg.server_args(addr()));
+    let args = strings(cfg.server_args(&addr()));
     let at = args.iter().position(|a| a == "--cache-ram").unwrap();
     assert_eq!(args[at + 1], "0");
 }
@@ -155,7 +155,7 @@ fn every_field_together_in_a_fixed_order_before_extra_args() {
 #[test]
 fn embedding_and_reranking_read_a_whole_input_in_one_step() {
     let batches = |cfg: &LlamaConfig| {
-        let args = strings(cfg.server_args(addr()));
+        let args = strings(cfg.server_args(&addr()));
         ["-b", "-ub"].map(|flag| {
             let at = args.iter().position(|a| a == flag)?;
             args[at + 1].parse::<u32>().ok()

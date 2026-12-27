@@ -86,7 +86,7 @@ impl LocalLlama {
     ) -> Result<BatchReply, GatewayError> {
         let body = serde_json::json!({ "model": model, "input": inputs });
         let response = self
-            .post(endpoint, "/v1/embeddings")
+            .post(endpoint, "/v1/embeddings")?
             .json(&body)
             .send()
             .await?;
