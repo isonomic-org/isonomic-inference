@@ -148,6 +148,18 @@ fn private_dir(dir: &Path) -> std::io::Result<()> {
     if meta.permissions().mode() & 0o077 != 0 {
         return refuse("others can open it");
     }
+    // A folder above that others may write in, without the sticky bit that
+    // stops them renaming what is not theirs, would let them swap this one.
+    for above in dir
+        .ancestors()
+        .skip(1)
+        .filter(|p| !p.as_os_str().is_empty())
+    {
+        let mode = std::fs::metadata(above)?.permissions().mode();
+        if mode & 0o022 != 0 && mode & 0o1000 == 0 {
+            return refuse("a folder above it can be changed by others");
+        }
+    }
     Ok(())
 }
 
@@ -209,6 +221,15 @@ mod tests {
         let link = root.path().join("link");
         std::os::unix::fs::symlink(&real, &link).unwrap();
         assert!(socket_in(&link, "w").is_err());
+
+        let shared = root.path().join("shared");
+        std::fs::create_dir(&shared).unwrap();
+        std::fs::set_permissions(&shared, std::fs::Permissions::from_mode(0o777)).unwrap();
+        let inside = shared.join("inner");
+        assert!(
+            socket_in(&inside, "w").is_err(),
+            "a folder others can change is above"
+        );
 
         let deep = real.join("d".repeat(MAX_SOCKET_PATH));
         assert!(socket_in(&deep, "w").is_err());

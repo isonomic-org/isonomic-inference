@@ -88,7 +88,8 @@ How a worker is started:
   instead (`ListenOn::UnixSocket`, set by its spec; the default is a
   port): a fresh name at every launch
   (`<name>-<random>.sock`), in a folder that is made with mode 0700 and
-  must be a real folder of this user that no one else can open, or the
+  must be a real folder of this user that no one else can open, under
+  folders no one else can change (or that have the sticky bit), or the
   start is refused with a permission error before anything runs. The path
   may be at most 100 bytes (`MAX_SOCKET_PATH`). The endpoint is then
   `WorkerAddress::Unix`; the probe and clients connect to the socket, with
