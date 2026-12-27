@@ -33,22 +33,30 @@ pub const START_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 pub const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Arguments the supervisor owns. They may not appear in `extra_args`:
-/// where it listens, what it loads and with how many threads, the folders
-/// it reads and writes, and every option that would open it to others
-/// (keys, cross-site access, other machines), let it fetch models, or serve
-/// other files. With those that make it print and exit instead of serving.
+/// where it listens, every file it loads (model parts, inputs, prompts read
+/// from files) and every folder it reads or writes, its thread count, and
+/// every option that would open it to others (keys, cross-site access,
+/// other machines, other pages) or let it fetch models. With those that
+/// make it print and exit instead of serving. Short forms are listed with
+/// their long ones; the list is checked against the pinned server's option
+/// tables.
 pub const RESERVED_ARGS: &[&str] = &[
+    // Listening and access.
     "--listen-ip",
+    "-l",
     "--listen-port",
     "--api-key",
     "--api-key-file",
     "--cors-origins",
     "--rpc-servers",
     "--serve-html-path",
+    "--no-media-view",
+    // Fetching models.
     "--autodl",
     "--allow-download-dir",
     "--allow-download-host",
     "--download-threads",
+    // Model files.
     "--model",
     "-m",
     "--model-args",
@@ -56,21 +64,47 @@ pub const RESERVED_ARGS: &[&str] = &[
     "--high-noise-diffusion-model",
     "--uncond-diffusion-model",
     "--llm",
+    "--llm_vision",
+    "--qwen2vl",
+    "--qwen2vl_vision",
     "--t5xxl",
+    "--clip_l",
+    "--clip_g",
+    "--clip_vision",
     "--vae",
     "--tae",
     "--taesd",
     "--tokenizer",
+    "--audio-encoder",
+    "--audio-vae",
+    "--embeddings-connectors",
     "--control-net",
     "--upscale-model",
+    "--hires-upscaler",
+    "--eager-load",
+    // Inputs read from files.
+    "--init-img",
+    "-i",
+    "--end-img",
+    "--mask",
+    "--ref-image",
+    "-r",
+    "--ref-audio",
+    "--ref-video",
+    "--ref-video-audio",
+    "--audio",
+    "--control-image",
+    "--control-video",
+    "--prompt-file",
+    "--negative-prompt-file",
+    // Folders.
     "--model-dir",
     "--lora-model-dir",
     "--hires-upscalers-dir",
     "--embd-dir",
     "--dgl-dir",
     "--output-dir",
-    "--no-media-view",
-    "--eager-load",
+    // Threads, and print-and-exit.
     "--threads",
     "-t",
     "--help",
@@ -253,14 +287,22 @@ impl ImageConfig {
 /// The server's folders, inside `work_dir`.
 const FOLDERS: [&str; 3] = ["models", "scripts", "output"];
 
-/// Make the server's folders before each start, open to this user only.
+/// Make the server's folders before each start. Each one, and `work_dir`,
+/// must be a real folder this user owns that no one else can enter; one
+/// left from before with wider permissions, or a link, fails the start.
+#[cfg(unix)]
+fn make_folders(work_dir: &Path) -> std::io::Result<()> {
+    let work_dir = isonomic_worker::private_dir(work_dir)?;
+    for name in FOLDERS {
+        isonomic_worker::private_dir(&work_dir.join(name))?;
+    }
+    Ok(())
+}
+
+#[cfg(not(unix))]
 fn make_folders(work_dir: &Path) -> std::io::Result<()> {
     for name in FOLDERS {
-        let mut builder = std::fs::DirBuilder::new();
-        builder.recursive(true);
-        #[cfg(unix)]
-        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-        builder.create(work_dir.join(name))?;
+        std::fs::create_dir_all(work_dir.join(name))?;
     }
     Ok(())
 }
@@ -412,6 +454,10 @@ mod tests {
             "--serve-html-path",
             "--lora-model-dir",
             "-t",
+            "-l",
+            "--clip-l",
+            "--init-img",
+            "--prompt-file",
         ] {
             let mut cfg = config(Family::ZImage);
             cfg.extra_args = vec![arg.to_string()];

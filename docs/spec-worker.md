@@ -131,4 +131,8 @@ socket shares.
   turn starts a fresh one and never reaches one being stopped. Not if the
   server has meanwhile crashed and been started again. One `Turns` per
   supervisor.
+- **A job that ends with the server busy.** `Turns::take_settled` takes a
+  job that says, as it ends, whether the server may still be at it
+  (`Settled::Busy`, such as a job whose progress could no longer be read).
+  That server is stopped before the next turn, as for one out of time.
 

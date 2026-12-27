@@ -28,6 +28,8 @@ mod state;
 mod supervisor;
 
 pub use actor::{BREAKER_WINDOW, MAX_PORT_RETRIES};
+#[cfg(unix)]
+pub use address::private_dir;
 pub use address::{ListenOn, WorkerAddress, MAX_SOCKET_PATH};
 pub use health::{probe_http, probe_http_at};
 pub use metrics::{StateChange, StateReason, WorkerMetrics};

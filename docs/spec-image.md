@@ -21,16 +21,21 @@ worker's ([spec-worker.md](spec-worker.md)).
   take 5 minutes (`START_TIMEOUT`).
 - **Folders.** Its model, script and output folders (`--model-dir`,
   `--dgl-dir`, `--output-dir`) are `models`, `scripts` and `output` in
-  `ImageConfig::work_dir`, made open to this user only before each start.
+  `ImageConfig::work_dir`, made before each start. Each, and `work_dir`,
+  must be a real folder of this user's that no one else can enter, as the
+  socket folder must; one with wider permissions, or a link, fails the
+  start.
   Nothing is read from or written to the folder it starts in. Its media
   pages are off (`--no-media-view`).
 - **Health.** `GET /sdcpp/v1/capabilities`. Each probe may take 10 s
   (`PROBE_TIMEOUT`), since a job may keep every core busy.
-- **Owned arguments.** `RESERVED_ARGS` may not be set as extras: where it
-  listens, what it loads and with how many threads, its folders, and every
-  option that would open it to others (keys, cross-site access, other
-  machines, other pages) or let it fetch models, and those that make it
-  print and exit.
+- **Owned arguments.** `RESERVED_ARGS` may not be set as extras, with
+  their short forms: where it listens, every file it loads (model parts,
+  input pictures, sound and video, prompts read from files), every folder,
+  its thread count, every option that would open it to others (keys,
+  cross-site access, other machines, other pages) or let it fetch models,
+  and those that make it print and exit. The list is checked against the
+  pinned server's option tables.
 
 ## Requests
 
@@ -48,13 +53,15 @@ worker's ([spec-worker.md](spec-worker.md)).
 - A job is submitted (202, with its id) and asked after
   (`GET /sdcpp/v1/jobs/{id}`, every `poll_interval`, 500 ms by default)
   until it is `completed`, `failed` or `cancelled`. An id that is not
-  plain letters, digits, `-` and `_` is not put in a path.
+  plain letters, digits, `-` and `_` is not put in a path. A job whose
+  progress can no longer be read once it was taken has the server stopped
+  (`Settled::Busy`), as it may still be at it.
 - Jobs take turns (`Turns`, [spec-worker.md](spec-worker.md#clients-of-a-worker-on-a-socket)),
   each of at most `request_timeout` (an hour by default,
   `DEFAULT_REQUEST_TIMEOUT`). A job that runs out of time or is given up
   on has the server stopped, which ends it; the next starts a fresh one.
 - A submission turned down with 400 (a size or picture it does not take)
-  is `ImageError::Refused`. A full queue, no model, a failed job, or an
+  is `ImageError::Refused`, its reason read as text or as `{message}`. A full queue, no model, a failed job, or an
   answer that is not a PNG picture or a video is `ImageError::Failed`. A
   job the model does not do is `ImageError::WrongJob` without asking the
   server. An answer is at most `MAX_ANSWER_BYTES` (1 GiB).

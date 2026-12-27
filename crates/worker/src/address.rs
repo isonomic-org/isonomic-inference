@@ -123,7 +123,7 @@ fn socket_in(dir: &Path, name: &str) -> std::io::Result<PathBuf> {
 /// Returns the folder with links resolved. Permission bits are read, not
 /// access lists, which this crate never sets.
 #[cfg(unix)]
-fn private_dir(dir: &Path) -> std::io::Result<PathBuf> {
+pub fn private_dir(dir: &Path) -> std::io::Result<PathBuf> {
     use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
     match std::fs::DirBuilder::new()
         .recursive(true)
@@ -140,7 +140,7 @@ fn private_dir(dir: &Path) -> std::io::Result<PathBuf> {
     let refuse = |why: &str| {
         Err(std::io::Error::new(
             std::io::ErrorKind::PermissionDenied,
-            format!("socket folder {}: {why}", dir.display()),
+            format!("folder {}: {why}", dir.display()),
         ))
     };
     if !meta.file_type().is_dir() {

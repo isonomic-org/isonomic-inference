@@ -191,10 +191,27 @@ pub(crate) struct JobError {
     pub message: String,
 }
 
-/// A turned-down submission: `{"error": "<why>"}`.
+/// A turned-down submission: `{"error": "<why>"}`, or, as the server
+/// gives a job's failure, `{"error": {"code", "message"}}`.
 #[derive(Debug, Deserialize)]
 pub(crate) struct Refusal {
-    pub error: String,
+    error: Why,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+enum Why {
+    Said(String),
+    Detailed(JobError),
+}
+
+impl Refusal {
+    pub fn message(self) -> String {
+        match self.error {
+            Why::Said(message) => message,
+            Why::Detailed(error) => error.message,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -242,6 +259,17 @@ mod tests {
         assert_eq!(body["ref_images"], serde_json::json!(["cG5n"]));
         assert_eq!(body["seed"], 9);
         assert_eq!(body["sample_params"]["sample_steps"], 4);
+    }
+
+    #[test]
+    fn a_refusal_is_read_in_either_shape() {
+        for body in [
+            r#"{"error":"width must be a multiple of 16"}"#,
+            r#"{"error":{"code":"invalid","message":"width must be a multiple of 16"}}"#,
+        ] {
+            let refusal: Refusal = serde_json::from_str(body).unwrap();
+            assert_eq!(refusal.message(), "width must be a multiple of 16");
+        }
     }
 
     #[test]

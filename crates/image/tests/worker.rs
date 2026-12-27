@@ -80,6 +80,9 @@ async fn answer(request: SocketRequest, seen: Shared) -> (StatusCode, Bytes) {
         seen.polls += 1;
         seen.polls % 2 == 1
     };
+    if id == "vanish" {
+        return (StatusCode::NOT_FOUND, Bytes::new());
+    }
     if first || id == "forever" {
         return reply(StatusCode::OK, json!({ "id": id, "status": "generating" }));
     }
@@ -103,21 +106,25 @@ struct Rig {
     socket: PathBuf,
 }
 
-/// A worker for `family` whose server has started; the test serves on the
-/// socket it was told to use.
-async fn rig(family: Family, request_timeout: Duration) -> Rig {
-    let dir = tempfile::tempdir().unwrap();
-    let bin = write_script(dir.path(), "sd-server", RECORDING_STANDIN);
-    let weights = write_model(dir.path());
+fn config(dir: &std::path::Path, family: Family) -> ImageConfig {
+    let bin = write_script(dir, "sd-server", RECORDING_STANDIN);
+    let weights = write_model(dir);
     let files = ModelFiles {
         text_encoder: weights.clone(),
         decoder: weights.clone(),
         weights,
     };
-    let sockets = dir.path().join("s");
-    let mut config = ImageConfig::new(bin, files, family, sockets, dir.path().join("work"));
-    config.request_timeout = request_timeout;
+    let mut config = ImageConfig::new(bin, files, family, dir.join("s"), dir.join("work"));
     config.poll_interval = Duration::from_millis(10);
+    config
+}
+
+/// A worker for `family` whose server has started; the test serves on the
+/// socket it was told to use.
+async fn rig(family: Family, request_timeout: Duration) -> Rig {
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = config(dir.path(), family);
+    config.request_timeout = request_timeout;
     let worker = ImageWorker::new(&config, Arc::new(FixedGate::unlimited()));
     let starting = tokio::spawn({
         let supervisor = Arc::clone(worker.supervisor());
@@ -252,4 +259,35 @@ async fn a_job_past_its_time_limit_has_its_server_stopped() {
     assert!(err.to_string().contains("no answer within"), "{err}");
     assert!(process_gone(pid), "the server was left running its job");
     assert!(!rig.socket.exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_whose_progress_is_lost_has_its_server_stopped() {
+    let rig = rig(Family::ZImage, Duration::from_secs(30)).await;
+    let pid = rig.worker.supervisor().pid().await.unwrap();
+    let err = rig.worker.make_image(&prompt("vanish")).await.unwrap_err();
+    assert!(matches!(err, ImageError::Failed(_)), "{err}");
+    assert!(
+        process_gone(pid),
+        "the server was left running a job no one follows"
+    );
+    assert!(!rig.socket.exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_folder_others_can_enter_fails_the_start() {
+    let dir = tempfile::tempdir().unwrap();
+    let output = dir.path().join("work").join("output");
+    std::fs::create_dir_all(&output).unwrap();
+    std::fs::set_permissions(&output, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let worker = ImageWorker::new(
+        &config(dir.path(), Family::ZImage),
+        Arc::new(FixedGate::unlimited()),
+    );
+    let err = worker.make_image(&prompt("a")).await.unwrap_err();
+    assert!(matches!(err, ImageError::Start(_)), "{err}");
+    assert!(
+        !dir.path().join("args.txt").exists(),
+        "the server was started"
+    );
 }
