@@ -8,6 +8,82 @@ The spec is [spec.md](spec.md). Entries of 13 and 14 December 2026 are in
 [status-archive-2.md](status-archive-2.md), and earlier ones in
 [status-archive.md](status-archive.md).
 
+## 2026-12-26 · gpt-oss 20B confirmed; it always reasons
+
+- gpt-oss 20B (MXFP4, 12.1 GB) was downloaded with `cargo xtask fetch`
+  (size and SHA-256 matched) and passed `cargo xtask smoke --max-tokens
+  1024` on the tested server build 12387, on a Linux x86_64 machine with 4
+  Xeon threads at 2.1 GHz, 16 GB and no GPU: load 14.2 s, a chat answer, a
+  second turn reusing 500 prompt tokens (15.0 read and 9.3 written per
+  second), a tool call, and an embedding. It is no longer a draft.
+- With `enable_thinking` false it still reasoned before answering, and
+  with the smoke run's default limit of 64 tokens it wrote no text at all.
+  The entry is now `always_reasons`.
+- Gemma 4 26B-A4B (estimate 15.9 GB) was stopped by the system for lack
+  of memory on the same machine. It and the other nine drafts of 14 GB or
+  more still need a machine with more memory.
+
+## 2026-12-26 · Speech to text checked in all 14 languages
+
+Spec: [spec-speech.md](spec-speech.md).
+
+Cohere Transcribe 2.0 Nano was run with `examples/transcribe.rs` on the
+first three clips of each language's test set in FLEURS (42 clips, 8
+minutes of read speech), on a Linux x86_64 machine with 4 Xeon threads at
+2.1 GHz and no GPU. Errors are counted after lowercasing and removing
+punctuation, by word, or by character for Chinese and Japanese. Speed is
+seconds of sound per second of work.
+
+| Language | Counted by | Errors, Q8_0 | Errors, Q4_K_M | Speed, Q8_0 / Q4_K_M |
+| --- | --- | --- | --- | --- |
+| Arabic | words | 22% | 22% | 13× / 19× |
+| Chinese | characters | 2% | 2% | 16× / 21× |
+| Dutch | words | 2% | 2% | 13× / 18× |
+| English | words | 7% | 7% | 15× / 22× |
+| French | words | 4% | 4% | 15× / 20× |
+| German | words | 3% | 3% | 16× / 22× |
+| Greek | words | 7% | 7% | 11× / 18× |
+| Italian | words | 0% | 0% | 15× / 21× |
+| Japanese | characters | 6% | 4% | 13× / 20× |
+| Korean | words | 25% | 25% | 16× / 20× |
+| Polish | words | 6% | 6% | 15× / 18× |
+| Portuguese | words | 5% | 8% | 16× / 21× |
+| Spanish | words | 2% | 2% | 15× / 21× |
+| Vietnamese | words | 5% | 5% | 15× / 19× |
+
+- Every language gives the right text. Most of what is counted as an
+  error in Arabic and Korean is spelling, not hearing: Arabic references
+  carry vowel marks the model leaves out, and Korean ones write numbers
+  and spaces differently (`15미터` and `15m`, `일만` and `1만`). The one
+  real slip in Arabic was a time, "06:30 and 07:30", heard as "36 and 37".
+- With the speech detector, a French clip was cut to its one stretch of
+  speech and gave the same text.
+- Three clips a language is a check that each works, not a measure of
+  accuracy. The clips were downloaded for the run and are not in the
+  repository.
+
+## 2026-12-26 · A package holds only its own facts
+
+Spec: [spec-catalogue.md](spec-catalogue.md).
+
+- The package files no longer repeat their model record: `capabilities`,
+  `license`, `publisher`, `about` and `tags` are filled in from it when
+  the catalogue loads, and a package file that spells one out is refused.
+  `Manifest::builtin()` is now `Catalogue::builtin().into_manifest()`.
+- `CatalogueFiles` names the package files too; `Catalogue::from_files`
+  takes no manifest. The checks that a package agreed with its record are
+  gone, because it cannot disagree.
+- Tests: `crates/library/src/model_catalogue/tests.rs`.
+
+What a reader of an entry sees change:
+
+- No entry has the `vision` tag (17 had it; reading pictures is not built).
+- A licence's URL is the licence text, not the model's page.
+- Eight entries' lines are now their record's, which were written later:
+  EmbeddingGemma 2, Qwen3 Reranker 0.6B, Gemma 4 E4B and 26B-A4B, Phi-4
+  mini (which no longer claims function calling), DeepSeek R1 0528 Qwen3
+  8B, Qwen3.5 4B and the smaller Cohere Transcribe package.
+
 ## 2026-12-25 · Draft catalogue models downloaded and tried
 
 Every entry still marked as a draft was downloaded with `cargo xtask fetch`
@@ -37,7 +113,8 @@ Text v2 MoE (768), BGE-M3 (1024), Qwen3 Embedding 4B (2560). All PASS.
 - Phi-4 mini answered but made no tool call in two runs, so it loses its
   `tools` tag. Phi-4 never had one.
 - Still drafts, with their hashes now confirmed: Gemma 4 26B-A4B and 31B,
-  Mistral Small 3.2 24B, Devstral Small 2 24B, gpt-oss 20B, Granite 4.2
+  Mistral Small 3.2 24B, Devstral Small 2 24B, gpt-oss 20B (confirmed on
+  26 December), Granite 4.2
   30B, GLM 4.7 Flash, Qwen3.6 27B and 35B-A3B, Qwen3.8 27B, Qwen3 Coder
   30B-A3B. They need 12 GB or more and did not fit this machine's memory,
   and an entry joins the catalogue only once it has been loaded and has
@@ -184,7 +261,8 @@ Spec: [spec-speech.md](spec-speech.md), "Models".
 Deviations and deferrals, stated plainly:
 
 - Not run on a Mac yet.
-- One recording in one language. The 13 other languages are not checked.
+- One recording in one language. The 13 other languages were checked on
+  26 December (see that entry).
 - Adding capabilities to `Capability` breaks an exhaustive `match` on it
   in another crate.
 

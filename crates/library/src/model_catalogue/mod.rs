@@ -9,19 +9,25 @@
 //! and one record for each model, split by kind under `catalogue/models/`.
 //! A model is described once; the manifest's entries are its packages (one
 //! quantisation each), found through the entry's `family`, which names the
-//! model. Every link between the parts is checked when the catalogue is
-//! loaded, so an unknown maker, family, licence or engine is refused.
+//! model. A package file holds only the package's own facts; its jobs,
+//! licence, maker, one line and abilities are filled in from its model
+//! record, and a package that spells one out itself is refused. Every link
+//! between the parts is checked when the catalogue is loaded, so an unknown
+//! maker, family, licence or engine is refused.
 
 mod record;
+mod records;
 #[cfg(test)]
 mod tests;
 mod types;
 
-use std::collections::HashSet;
+use serde_json::{Map, Value};
 
-use crate::manifest::{Manifest, ModelEntry};
+use crate::manifest::{Manifest, ManifestError, ModelEntry, BUILTIN, BUILTIN_MORE};
 use isonomic_inference_core::ModelRef;
-use serde::Deserialize;
+#[cfg(test)]
+use records::is_day;
+use records::{invalid, Records};
 
 pub use record::{CatalogueRecord, FamilyRef, Package};
 pub use types::{
@@ -64,30 +70,21 @@ pub enum CatalogueError {
     },
     #[error("package {package}: {problem}")]
     Package { package: String, problem: String },
+    #[error(transparent)]
+    Manifest(#[from] ManifestError),
 }
 
-#[derive(Deserialize)]
-struct MakersFile {
-    makers: Vec<Maker>,
-}
-#[derive(Deserialize)]
-struct FamiliesFile {
-    families: Vec<Family>,
-}
-#[derive(Deserialize)]
-struct LicencesFile {
-    licences: Vec<Licence>,
-}
-#[derive(Deserialize)]
-struct EnginesFile {
-    engines: Vec<Engine>,
-}
-#[derive(Deserialize)]
-struct ModelsFile {
-    models: Vec<ModelRecord>,
-}
+/// The fields of a manifest entry that belong to its model record. A
+/// package file never spells them out; they are filled in from the record.
+pub const FILLED_FROM_RECORD: [&str; 5] = ["capabilities", "license", "publisher", "about", "tags"];
 
-/// The catalogue's files, as text.
+/// The same facts as a model record names them. A package file that uses
+/// one of these is refused too, rather than having it silently ignored.
+const RECORD_NAMES: [&str; 4] = ["jobs", "licence", "maker", "abilities"];
+
+/// The catalogue's files, as text: its own, and the manifest's package
+/// files. `manifest` holds the defaults and packages, `packages` further
+/// packages only. Packages leave out the fields in [`FILLED_FROM_RECORD`].
 #[derive(Debug, Clone, Copy)]
 pub struct CatalogueFiles<'a> {
     pub makers: &'a str,
@@ -95,6 +92,23 @@ pub struct CatalogueFiles<'a> {
     pub licences: &'a str,
     pub engines: &'a str,
     pub models: &'a [&'a str],
+    pub manifest: &'a str,
+    pub packages: &'a [&'a str],
+}
+
+impl CatalogueFiles<'static> {
+    /// The files compiled into this crate.
+    pub fn builtin() -> Self {
+        Self {
+            makers: MAKERS,
+            families: FAMILIES,
+            licences: LICENCES,
+            engines: ENGINES,
+            models: &MODELS,
+            manifest: BUILTIN,
+            packages: &BUILTIN_MORE,
+        }
+    }
 }
 
 /// Makers, families, licences, engines and model records, joined to the
@@ -102,84 +116,65 @@ pub struct CatalogueFiles<'a> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Catalogue {
     manifest: Manifest,
-    makers: Vec<Maker>,
-    families: Vec<Family>,
-    licences: Vec<Licence>,
-    engines: Vec<Engine>,
-    models: Vec<ModelRecord>,
+    records: Records,
 }
 
 impl Catalogue {
-    /// The catalogue compiled into this crate, over [`Manifest::builtin`].
+    /// The catalogue compiled into this crate.
     pub fn builtin() -> Self {
-        let files = CatalogueFiles {
-            makers: MAKERS,
-            families: FAMILIES,
-            licences: LICENCES,
-            engines: ENGINES,
-            models: &MODELS,
-        };
-        Self::from_files(files, Manifest::builtin())
+        Self::from_files(CatalogueFiles::builtin())
             .expect("the built-in catalogue is checked by this crate's tests")
     }
 
-    /// Parse the files and check every link, in them and to `manifest`.
-    pub fn from_files(
-        files: CatalogueFiles<'_>,
-        manifest: Manifest,
-    ) -> Result<Self, CatalogueError> {
-        fn parse<T: for<'de> Deserialize<'de>>(json: &str) -> Result<T, CatalogueError> {
-            serde_json::from_str(json).map_err(|e| CatalogueError::Parse(e.to_string()))
-        }
-        let mut models = Vec::new();
-        for part in files.models {
-            models.extend(parse::<ModelsFile>(part)?.models);
-        }
-        let catalogue = Self {
-            manifest,
-            makers: parse::<MakersFile>(files.makers)?.makers,
-            families: parse::<FamiliesFile>(files.families)?.families,
-            licences: parse::<LicencesFile>(files.licences)?.licences,
-            engines: parse::<EnginesFile>(files.engines)?.engines,
-            models,
-        };
-        catalogue.check()?;
+    /// Parse the files, fill each package in from its model record, and
+    /// check every link.
+    pub fn from_files(files: CatalogueFiles<'_>) -> Result<Self, CatalogueError> {
+        let records = Records::read(&files)?;
+        let manifest = Manifest::from_parts_filled(files.manifest, files.packages, |entry| {
+            fill(entry, &records)
+        })?;
+        let catalogue = Self { manifest, records };
+        catalogue.check_packages()?;
         Ok(catalogue)
     }
 
     pub fn manifest(&self) -> &Manifest {
         &self.manifest
     }
+    /// The manifest alone, its entries filled in.
+    pub fn into_manifest(self) -> Manifest {
+        self.manifest
+    }
     pub fn makers(&self) -> &[Maker] {
-        &self.makers
+        &self.records.makers
     }
     pub fn families(&self) -> &[Family] {
-        &self.families
+        &self.records.families
     }
     pub fn licences(&self) -> &[Licence] {
-        &self.licences
+        &self.records.licences
     }
     pub fn engines(&self) -> &[Engine] {
-        &self.engines
+        &self.records.engines
     }
     pub fn models(&self) -> &[ModelRecord] {
-        &self.models
+        &self.records.models
     }
 
     pub fn maker(&self, id: &str) -> Option<&Maker> {
-        self.makers.iter().find(|m| m.id == id)
+        self.records.maker(id)
     }
     pub fn family(&self, id: &str) -> Option<&Family> {
-        self.families.iter().find(|f| f.id == id)
+        self.records.family(id)
     }
     pub fn licence(&self, id: &str) -> Option<&Licence> {
-        self.licences.iter().find(|l| l.id == id)
+        self.records.licence(id)
     }
     pub fn engine(&self, id: &str) -> Option<&Engine> {
-        self.engines.iter().find(|e| e.id == id)
+        self.records.engine(id)
     }
     pub fn model(&self, id: &str) -> Option<&ModelRecord> {
-        self.models.iter().find(|m| m.id == id)
+        self.records.model(id)
     }
 
     /// The record for the model a manifest entry is a package of.
@@ -208,236 +203,67 @@ impl Catalogue {
             .map(|e| Package::new(self, e).expect("checked when the catalogue was loaded"))
     }
 
-    fn check(&self) -> Result<(), CatalogueError> {
-        unique("maker", self.makers.iter().map(|m| &m.id))?;
-        unique("family", self.families.iter().map(|f| &f.id))?;
-        unique("licence", self.licences.iter().map(|l| &l.id))?;
-        unique("engine", self.engines.iter().map(|e| &e.id))?;
-        unique("model", self.models.iter().map(|m| &m.id))?;
-        for maker in &self.makers {
-            self.check_maker(maker)?;
-        }
-        for family in &self.families {
-            self.known("family", &family.id, "maker", &family.maker, |id| {
-                self.maker(id).is_some()
-            })?;
-        }
-        for licence in &self.licences {
-            https("licence", &licence.id, &licence.url)?;
-        }
-        for model in &self.models {
-            self.check_model(model)?;
-        }
-        for entry in self.manifest.entries() {
-            self.check_package(entry)?;
-        }
-        Ok(())
-    }
-
-    fn known(
-        &self,
-        thing: &'static str,
-        id: &str,
-        field: &'static str,
-        value: &str,
-        exists: impl Fn(&str) -> bool,
-    ) -> Result<(), CatalogueError> {
-        if exists(value) {
-            return Ok(());
-        }
-        Err(CatalogueError::Unknown {
-            thing,
-            id: id.to_string(),
-            field,
-            value: value.to_string(),
-        })
-    }
-
-    fn check_maker(&self, maker: &Maker) -> Result<(), CatalogueError> {
-        if let Some(parent) = &maker.parent {
-            self.known("maker", &maker.id, "parent", parent, |id| {
-                id != maker.id && self.maker(id).is_some()
-            })?;
-        }
-        let links = [&maker.website, &maker.github, &maker.hugging_face];
-        if links.iter().all(|l| l.is_none()) {
-            return Err(invalid(
-                "maker",
-                &maker.id,
-                "has no website, GitHub or Hugging Face page",
-            ));
-        }
-        for link in links.into_iter().flatten() {
-            https("maker", &maker.id, link)?;
-        }
-        Ok(())
-    }
-
-    fn check_model(&self, model: &ModelRecord) -> Result<(), CatalogueError> {
-        let id = model.id.as_str();
-        self.known("model", id, "maker", &model.maker, |v| {
-            self.maker(v).is_some()
-        })?;
-        self.known("model", id, "family", &model.family, |v| {
-            self.family(v).is_some()
-        })?;
-        self.known("model", id, "licence", &model.licence, |v| {
-            self.licence(v).is_some()
-        })?;
-        self.known("model", id, "engine", &model.engine, |v| {
-            self.engine(v).is_some()
-        })?;
-        if let Some(replaces) = &model.replaces {
-            self.known("model", id, "replaces", replaces, |v| {
-                v != id && self.model(v).is_some()
-            })?;
-        }
-        let family = self.family(&model.family).expect("checked above");
-        if family.maker != model.maker {
-            return Err(invalid("model", id, "its family belongs to another maker"));
-        }
-        if self
-            .licence(&model.licence)
-            .expect("checked above")
-            .commercial
-            == Commercial::No
-        {
-            return Err(invalid(
-                "model",
-                id,
-                "its licence does not allow commercial use",
-            ));
-        }
-        if model.jobs.is_empty() {
-            return Err(invalid("model", id, "has no jobs"));
-        }
-        let engine = self.engine(&model.engine).expect("checked above");
-        if let Some(job) = model.jobs.iter().find(|j| !engine.jobs.contains(j)) {
-            let problem = format!("engine {} cannot do {}", engine.id, job.as_str());
-            return Err(invalid("model", id, &problem));
-        }
-        let about = model.about.trim();
-        if about.is_empty() || model.about.chars().count() > MAX_ABOUT_CHARS {
-            let problem = format!("about must be 1 to {MAX_ABOUT_CHARS} characters");
-            return Err(invalid("model", id, &problem));
-        }
-        for link in model.links.all() {
-            https("model", id, link)?;
-        }
-        if let Some(day) = &model.released {
-            if !is_day(day) {
-                return Err(invalid("model", id, "released must be YYYY-MM-DD"));
+    /// Every model has a package, and every package's engine reads its
+    /// format. That a package has a record was settled when it was filled.
+    fn check_packages(&self) -> Result<(), CatalogueError> {
+        for model in self.models() {
+            if self.packages_of(&model.id).next().is_none() {
+                return Err(invalid(
+                    "model",
+                    &model.id,
+                    "no manifest entry is a package of it",
+                ));
             }
         }
-        if self.packages_of(id).next().is_none() {
-            return Err(invalid("model", id, "no manifest entry is a package of it"));
-        }
-        Ok(())
-    }
-
-    fn check_package(&self, entry: &ModelEntry) -> Result<(), CatalogueError> {
-        let package = entry.meta.id.to_string();
-        let fail = |problem: String| CatalogueError::Package {
-            package: package.clone(),
-            problem,
-        };
-        let model = self
-            .model_of(entry)
-            .ok_or_else(|| fail(format!("no model record for family {:?}", entry.family)))?;
-        let licence = self
-            .licence(&model.licence)
-            .expect("checked with the model");
-        let maker = self.maker(&model.maker).expect("checked with the model");
-        let engine = self.engine(&model.engine).expect("checked with the model");
-        if entry.meta.capabilities != model.jobs {
-            return Err(fail(format!(
-                "its capabilities differ from model {}'s jobs",
-                model.id
-            )));
-        }
-        if entry.meta.license.name != licence.name {
-            return Err(fail(format!("its licence is not {}", licence.name)));
-        }
-        if entry.publisher.as_deref() != Some(maker.name.as_str()) {
-            return Err(fail(format!("its publisher is not {}", maker.name)));
-        }
-        if !engine.formats.contains(&entry.format) {
-            return Err(fail(format!("engine {} cannot read its format", engine.id)));
-        }
-        // One way only: the record leads. A tag the record lacks is one a
-        // real run disproved (Phi-4 mini makes no tool calls) or one not yet
-        // working (`vision`); the entry's tag follows when the tags leave
-        // the manifest entries.
-        if let Some(ability) = model
-            .abilities
-            .iter()
-            .find(|a| !entry.tags.iter().any(|t| t == a.as_str()))
-        {
-            return Err(fail(format!(
-                "model {} has {} but the entry's tags do not",
-                model.id,
-                ability.as_str()
-            )));
+        for package in self.packages() {
+            if !package.engine.formats.contains(&package.entry.format) {
+                return Err(CatalogueError::Package {
+                    package: package.entry.meta.id.to_string(),
+                    problem: format!("engine {} cannot read its format", package.engine.id),
+                });
+            }
         }
         Ok(())
     }
 }
 
-fn unique<'a>(
-    thing: &'static str,
-    ids: impl Iterator<Item = &'a String>,
-) -> Result<(), CatalogueError> {
-    let mut seen = HashSet::new();
-    for id in ids {
-        if id.trim().is_empty() {
-            return Err(invalid(thing, id, "has an empty id"));
-        }
-        if !seen.insert(id) {
-            return Err(CatalogueError::Duplicate {
-                thing,
-                id: id.clone(),
-            });
-        }
+/// Fill a package as written with the fields of its model record: what it
+/// can do, its licence, its maker's name, its one line and its abilities.
+fn fill(entry: &mut Map<String, Value>, records: &Records) -> Result<(), String> {
+    let mut repeated = FILLED_FROM_RECORD.iter().chain(&RECORD_NAMES);
+    if let Some(field) = repeated.find(|f| entry.contains_key(**f)) {
+        return Err(format!(
+            "{field} belongs to the model record, not to the package"
+        ));
     }
+    let family = entry
+        .get("family")
+        .and_then(Value::as_str)
+        .ok_or("names no model record in family")?;
+    let model = records
+        .model(family)
+        .ok_or_else(|| format!("no model record for family {family}"))?;
+    let licence = records
+        .licence(&model.licence)
+        .expect("checked with the records");
+    let maker = records
+        .maker(&model.maker)
+        .expect("checked with the records");
+    let tags: Vec<&str> = model.abilities.iter().map(|a| a.as_str()).collect();
+    let filled = serde_json::json!({
+        "capabilities": model.jobs,
+        "license": {
+            "name": licence.name,
+            "commercial_use": licence.commercial != Commercial::No,
+            "url": licence.url,
+        },
+        "publisher": maker.name,
+        "about": model.about,
+        "tags": tags,
+    });
+    let Value::Object(filled) = filled else {
+        unreachable!("an object literal")
+    };
+    entry.extend(filled);
     Ok(())
-}
-
-fn https(thing: &'static str, id: &str, url: &str) -> Result<(), CatalogueError> {
-    if url.starts_with("https://")
-        && url.len() > "https://".len()
-        && !url.contains(char::is_whitespace)
-    {
-        return Ok(());
-    }
-    Err(invalid(
-        thing,
-        id,
-        &format!("{url:?} is not an https address"),
-    ))
-}
-
-fn invalid(thing: &'static str, id: &str, problem: &str) -> CatalogueError {
-    CatalogueError::Invalid {
-        thing,
-        id: id.to_string(),
-        problem: problem.to_string(),
-    }
-}
-
-/// `YYYY-MM-DD` with a month of 1 to 12 and a day of 1 to 31.
-fn is_day(s: &str) -> bool {
-    let b = s.as_bytes();
-    let digits = |r: std::ops::Range<usize>| b[r].iter().all(u8::is_ascii_digit);
-    if b.len() != 10
-        || b[4] != b'-'
-        || b[7] != b'-'
-        || !digits(0..4)
-        || !digits(5..7)
-        || !digits(8..10)
-    {
-        return false;
-    }
-    let month: u32 = s[5..7].parse().unwrap_or(0);
-    let day: u32 = s[8..10].parse().unwrap_or(0);
-    (1..=12).contains(&month) && (1..=31).contains(&day)
 }

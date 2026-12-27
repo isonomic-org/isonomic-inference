@@ -5,6 +5,7 @@ use isonomic_inference_core::{Capability, ModelRef};
 use serde_json::Value;
 
 use super::*;
+use crate::manifest::ManifestError;
 
 /// The built-in files, as JSON values a test may change.
 struct Files {
@@ -13,18 +14,32 @@ struct Files {
     licences: Value,
     engines: Value,
     models: Vec<Value>,
+    manifest: Value,
+    packages: Vec<Value>,
 }
 
 impl Files {
     fn builtin() -> Self {
         let v = |s: &str| serde_json::from_str::<Value>(s).unwrap();
+        let files = CatalogueFiles::builtin();
         Self {
-            makers: v(MAKERS),
-            families: v(FAMILIES),
-            licences: v(LICENCES),
-            engines: v(ENGINES),
-            models: MODELS.iter().map(|s| v(s)).collect(),
+            makers: v(files.makers),
+            families: v(files.families),
+            licences: v(files.licences),
+            engines: v(files.engines),
+            models: files.models.iter().map(|s| v(s)).collect(),
+            manifest: v(files.manifest),
+            packages: files.packages.iter().map(|s| v(s)).collect(),
         }
+    }
+
+    /// The first package whose id is `id`.
+    fn package(&mut self, id: &str) -> &mut Value {
+        std::iter::once(&mut self.manifest)
+            .chain(self.packages.iter_mut())
+            .flat_map(|f| f["models"].as_array_mut().unwrap().iter_mut())
+            .find(|p| p["id"] == id)
+            .unwrap()
     }
 
     /// The first model record whose id is `id`.
@@ -37,13 +52,16 @@ impl Files {
     }
 
     fn load(&self) -> Result<Catalogue, CatalogueError> {
-        let models: Vec<String> = self.models.iter().map(Value::to_string).collect();
+        let texts = |values: &[Value]| values.iter().map(Value::to_string).collect::<Vec<_>>();
+        let (models, packages) = (texts(&self.models), texts(&self.packages));
         let models: Vec<&str> = models.iter().map(String::as_str).collect();
-        let (makers, families, licences, engines) = (
+        let packages: Vec<&str> = packages.iter().map(String::as_str).collect();
+        let (makers, families, licences, engines, manifest) = (
             self.makers.to_string(),
             self.families.to_string(),
             self.licences.to_string(),
             self.engines.to_string(),
+            self.manifest.to_string(),
         );
         let files = CatalogueFiles {
             makers: &makers,
@@ -51,8 +69,10 @@ impl Files {
             licences: &licences,
             engines: &engines,
             models: &models,
+            manifest: &manifest,
+            packages: &packages,
         };
-        Catalogue::from_files(files, Manifest::builtin())
+        Catalogue::from_files(files)
     }
 }
 
@@ -224,37 +244,86 @@ fn an_unknown_maker_licence_engine_or_family_is_refused() {
 #[test]
 fn a_package_without_a_record_or_a_record_without_a_package_is_refused() {
     let mut files = Files::builtin();
-    files.model("qwen3.5-4b")["id"] = "qwen3.5-4b-renamed".into();
-    // The renamed record has no package, or the package has no record;
-    // whichever is found first.
+    files.package("qwen3.5-4b-q4-k-m")["family"] = "no-such-model".into();
+    match refused(&files) {
+        CatalogueError::Manifest(ManifestError::Invalid { id, problem }) => {
+            assert_eq!(id, "qwen3.5-4b-q4-k-m");
+            assert!(problem.contains("no model record"), "{problem}");
+        }
+        other => panic!("{other}"),
+    }
+    let mut files = Files::builtin();
+    files
+        .package("qwen3.5-4b-q4-k-m")
+        .as_object_mut()
+        .unwrap()
+        .remove("family");
     assert!(matches!(
         refused(&files),
-        CatalogueError::Invalid { thing: "model", .. } | CatalogueError::Package { .. }
+        CatalogueError::Manifest(ManifestError::Invalid { .. })
+    ));
+    let mut files = Files::builtin();
+    files.models[0]["models"]
+        .as_array_mut()
+        .unwrap()
+        .push(serde_json::json!({
+            "id": "unused", "name": "Unused", "family": "qwen3.5", "maker": "qwen",
+            "about": "Nobody packages it.", "jobs": ["chat"], "engine": "llama-server",
+            "licence": "apache-2.0", "links": {"model_card": "https://huggingface.co/x/y"}
+        }));
+    assert!(matches!(
+        refused(&files),
+        CatalogueError::Invalid { thing: "model", .. }
     ));
 }
 
 #[test]
-fn records_that_disagree_with_their_packages_are_refused() {
-    let cases: [(&str, Value); 4] = [
-        ("jobs", serde_json::json!(["embeddings"])),
-        ("licence", "mit".into()),
-        ("maker", "google".into()),
-        ("abilities", serde_json::json!(["word-times"])),
-    ];
-    for (field, value) in cases {
+fn a_package_that_spells_out_a_fact_of_its_record_is_refused() {
+    for field in FILLED_FROM_RECORD.into_iter().chain(RECORD_NAMES) {
         let mut files = Files::builtin();
-        let model = files.model("qwen3.5-4b");
-        model[field] = value;
-        if field == "maker" {
-            model["family"] = "gemma-4".into();
+        files.package("qwen3.5-4b-q4-k-m")[field] = "repeated".into();
+        match refused(&files) {
+            CatalogueError::Manifest(ManifestError::Invalid { problem, .. }) => {
+                assert!(problem.contains(field), "{field}: {problem}");
+            }
+            other => panic!("{field}: {other}"),
         }
-        let err = refused(&files);
+    }
+}
+
+#[test]
+fn a_package_takes_every_filled_fact_from_its_record() {
+    let mut files = Files::builtin();
+    let model = files.model("qwen3.5-2b");
+    model["about"] = "Changed in one place.".into();
+    model["abilities"] = serde_json::json!(["code"]);
+    model["jobs"] = serde_json::json!(["embeddings"]);
+    let apache = &mut files.licences["licences"][0];
+    apache["url"] = "https://example.invalid/licence".into();
+    apache["commercial"] = "limits".into();
+    let catalogue = files.load().unwrap();
+    let package = catalogue
+        .package(&ModelRef::new("qwen3.5-2b-q4-k-m"))
+        .unwrap();
+    let entry = package.entry;
+    assert_eq!(entry.about.as_deref(), Some("Changed in one place."));
+    assert_eq!(entry.tags, ["code"]);
+    assert_eq!(entry.meta.capabilities, [Capability::Embeddings]);
+    assert_eq!(entry.publisher.as_deref(), Some("Qwen"));
+    assert_eq!(entry.meta.license.name, "Apache-2.0");
+    assert_eq!(entry.meta.license.url, "https://example.invalid/licence");
+    assert!(entry.meta.license.commercial_use, "limits still allow it");
+}
+
+#[test]
+fn the_builtin_manifest_is_the_catalogues_and_shows_no_vision_tag() {
+    let manifest = Manifest::builtin();
+    assert_eq!(&manifest, Catalogue::builtin().manifest());
+    for entry in manifest.entries() {
         assert!(
-            matches!(
-                err,
-                CatalogueError::Package { .. } | CatalogueError::Invalid { .. }
-            ),
-            "{field}: {err}"
+            !entry.tags.iter().any(|t| t == "vision"),
+            "{}",
+            entry.meta.id
         );
     }
 }

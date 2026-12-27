@@ -18,26 +18,31 @@ Maker ──makes──► Family ──has──► Model ──comes as──�
 | Maker | Who trained it; may have a parent (Qwen, parent Alibaba) | `crates/library/catalogue/makers.json` |
 | Family | A name shared by sizes and releases (Qwen3.5) | `catalogue/families.json` |
 | Model | One trained model; every fact about it, once | `catalogue/models/{text,search,speech}.json` |
-| Package | One way to install it: a quantisation and its files | the manifest's entries, as before |
+| Package | One way to install it: a quantisation and its files | the manifest's entries (`crates/library/models.json`, `models/*.json`) |
 | Licence | What anyone may do with it | `catalogue/licences.json` |
 | Engine | The program that runs a package | `catalogue/engines.json` |
 
 - A package is a manifest entry. Its `family` field names its model
   record. Package ids are unchanged, so installed models, presets and
   settings keep working.
-- `Catalogue::builtin()` (module `model_catalogue`) loads the files over `Manifest::builtin()` and
-  checks every link. It refuses: an id listed twice; a model, family or
+- `Catalogue::builtin()` (module `model_catalogue`) loads its files and
+  the package files, and checks every link. It refuses: an id listed twice; a model, family or
   maker that names an unknown maker, family, licence, engine, parent or
   replaced model; a family and its model from different makers; a licence
   that refuses commercial use; an engine that cannot do one of its model's
   jobs or read its package's format; a model with no package; a package
   with no model.
-- Until the duplicated fields leave the manifest entries, a package must
-  agree with its model: its capabilities are the model's jobs, its
-  licence name is the licence's name, its publisher is the maker's name,
-  and every ability of the model is among its tags. The record leads: a
-  tag the record leaves out was disproved by a real run (Phi-4 mini makes
-  no tool calls) or does not work yet (`vision`).
+- A fact has one home. A package file holds only the package's own
+  facts: its id, name, `family` (its model record), format, quantisation,
+  file name, source address, SHA-256, split files, size, context, memory,
+  embedding prefixes, `always_reasons` and draft flag. Its capabilities (the model's jobs), licence (name, URL and
+  whether commercial use is allowed), publisher (the maker's name), one
+  line (`about`) and tags (the model's abilities) are filled in from its
+  model record when the catalogue is loaded, and a package file that
+  spells one of them out, under the entry's name or the record's (`jobs`,
+  `licence`, `maker`, `abilities`), is refused. `Manifest::builtin()` is the
+  catalogue's manifest, so every reader of an entry gets the record's
+  values. `vision` is among no tags until reading pictures works.
 
 ## A model record
 
