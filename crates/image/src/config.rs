@@ -155,6 +155,15 @@ pub struct Defaults {
     pub flow_shift: Option<f32>,
     pub width: u32,
     pub height: u32,
+    /// Sizes are a multiple of this many pixels.
+    pub step: u32,
+}
+
+impl Defaults {
+    /// The most pixels a job may ask for: four times the usual size.
+    pub fn max_pixels(&self) -> u64 {
+        4 * u64::from(self.width) * u64::from(self.height)
+    }
 }
 
 impl Family {
@@ -182,6 +191,7 @@ impl Family {
                 flow_shift: None,
                 width: 1024,
                 height: 1024,
+                step: 16,
             },
             Family::Flux2Klein => Defaults {
                 steps: 4,
@@ -189,6 +199,7 @@ impl Family {
                 flow_shift: None,
                 width: 1024,
                 height: 1024,
+                step: 16,
             },
             Family::Wan22 => Defaults {
                 steps: 20,
@@ -196,6 +207,8 @@ impl Family {
                 flow_shift: Some(3.0),
                 width: 832,
                 height: 480,
+                // Its decoder shrinks 16 times, then it works on 2 × 2 patches.
+                step: 32,
             },
         }
     }

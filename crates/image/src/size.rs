@@ -4,9 +4,6 @@
 //! The size to ask for when a job starts from a picture: the picture's own
 //! shape, at no more pixels than the model's usual size.
 
-/// Sizes go to the model in steps of this many pixels.
-const STEP: u32 = 16;
-
 /// The width and height of a PNG or JPEG picture, read from its header;
 /// `None` for anything else.
 pub(crate) fn picture_size(bytes: &[u8]) -> Option<(u32, u32)> {
@@ -65,17 +62,17 @@ fn nonzero(width: u32, height: u32) -> Option<(u32, u32)> {
 }
 
 /// A picture's shape at no more pixels than `budget` (the model's usual
-/// width × height), in steps of 16, and never smaller than one step. A
+/// width × height), in steps of `step`, and never smaller than one. A
 /// picture so thin that its short side is raised to one step has its long
 /// side cut to keep within the budget.
-pub(crate) fn fit(picture: (u32, u32), budget: (u32, u32)) -> (u32, u32) {
+pub(crate) fn fit(picture: (u32, u32), budget: (u32, u32), step: u32) -> (u32, u32) {
     let (width, height) = (f64::from(picture.0), f64::from(picture.1));
     let most = u64::from(budget.0) * u64::from(budget.1);
     let scale = (most as f64 / (width * height)).sqrt().min(1.0);
-    let (mut w, mut h) = (snap(width * scale), snap(height * scale));
+    let (mut w, mut h) = (snap(width * scale, step), snap(height * scale, step));
     if u64::from(w) * u64::from(h) > most {
         let short = w.min(h);
-        let long = snap((most / u64::from(short)) as f64);
+        let long = snap((most / u64::from(short)) as f64, step);
         if w >= h {
             w = long;
         } else {
@@ -86,13 +83,16 @@ pub(crate) fn fit(picture: (u32, u32), budget: (u32, u32)) -> (u32, u32) {
 }
 
 /// The other side of a picture's shape, for one side the caller set.
-pub(crate) fn matching(side: u32, picture_side: u32, picture_other: u32) -> u32 {
-    snap(f64::from(side) * f64::from(picture_other) / f64::from(picture_side))
+pub(crate) fn matching(side: u32, picture_side: u32, picture_other: u32, step: u32) -> u32 {
+    snap(
+        f64::from(side) * f64::from(picture_other) / f64::from(picture_side),
+        step,
+    )
 }
 
 /// Down to a step, and at least one.
-fn snap(side: f64) -> u32 {
-    ((side as u32) / STEP).max(1) * STEP
+fn snap(side: f64, step: u32) -> u32 {
+    ((side as u32) / step).max(1) * step
 }
 
 #[cfg(test)]
@@ -122,14 +122,15 @@ mod tests {
 
     #[test]
     fn a_picture_keeps_its_shape_within_the_budget() {
-        assert_eq!(fit((1920, 1080), (1024, 1024)), (1360, 768));
-        assert_eq!(fit((480, 640), (832, 480)), (480, 640));
-        assert_eq!(fit((1080, 1920), (832, 480)), (464, 832));
-        assert_eq!(fit((3, 2), (1024, 1024)), (16, 16));
+        assert_eq!(fit((1920, 1080), (1024, 1024), 16), (1360, 768));
+        assert_eq!(fit((480, 640), (832, 480), 32), (480, 640));
+        assert_eq!(fit((1080, 1920), (832, 480), 32), (448, 832));
+        assert_eq!(fit((3, 2), (1024, 1024), 16), (16, 16));
         // Too thin to keep its shape: the long side is cut to the budget.
-        let (w, h) = fit((8, 2_000_000), (1024, 1024));
+        let (w, h) = fit((8, 2_000_000), (1024, 1024), 16);
         assert_eq!(w, 16);
         assert!(u64::from(w) * u64::from(h) <= 1024 * 1024, "{h}");
-        assert_eq!(matching(512, 1920, 1080), 288);
+        assert_eq!(matching(512, 1920, 1080, 16), 288);
+        assert_eq!(matching(832, 1920, 1080, 32), 448);
     }
 }

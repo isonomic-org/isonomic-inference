@@ -130,7 +130,7 @@ impl ImageWorker {
         };
         self.check(job)?;
         refuse_loras(&request.prompt, &request.negative_prompt)?;
-        let body = ImageBody::new(self.family, request);
+        let body = ImageBody::new(self.family, request).map_err(refused)?;
         let result = self.run("/sdcpp/v1/img_gen", &body).await?;
         let first = result
             .images
@@ -158,7 +158,7 @@ impl ImageWorker {
             }
         }
         refuse_loras(&request.prompt, &request.negative_prompt)?;
-        let body = VideoBody::new(self.family, request);
+        let body = VideoBody::new(self.family, request).map_err(refused)?;
         let result = self.run("/sdcpp/v1/vid_gen", &body).await?;
         let encoded = result
             .b64_json
@@ -199,12 +199,23 @@ impl ImageWorker {
 /// have taken it all the same: unless it answered with an error status, it
 /// may.
 async fn submit(socket: &Path, path: &str, json: Vec<u8>) -> Result<String, (ImageError, Settled)> {
-    let answer = send(socket, Method::POST, path, Some(json))
+    let answer = request(socket, Method::POST, path, Some(json), MAX_ANSWER_BYTES)
         .await
-        .map_err(|err| (err, Settled::Busy))?;
+        .map_err(|err| {
+            // Never sent, it cannot have been taken.
+            let settled = if err.sent {
+                Settled::Busy
+            } else {
+                Settled::Idle
+            };
+            (ImageError::Failed(err.message), settled)
+        })?;
     // Any success may mean it was taken, even one not in the server's API.
-    let taken = answer.status.is_success();
-    let settled = if taken { Settled::Busy } else { Settled::Idle };
+    let settled = if answer.status.is_success() {
+        Settled::Busy
+    } else {
+        Settled::Idle
+    };
     read::<Submitted>(answer, StatusCode::ACCEPTED)
         .map(|submitted| submitted.id)
         .map_err(|err| (err, settled))
@@ -252,18 +263,13 @@ async fn call<T: DeserializeOwned>(
     path: &str,
     expected: StatusCode,
 ) -> Result<T, ImageError> {
-    read(send(socket, method, path, None).await?, expected)
+    read(send(socket, method, path).await?, expected)
 }
 
-async fn send(
-    socket: &Path,
-    method: Method,
-    path: &str,
-    body: Option<Vec<u8>>,
-) -> Result<Answer, ImageError> {
-    request(socket, method, path, body, MAX_ANSWER_BYTES)
+async fn send(socket: &Path, method: Method, path: &str) -> Result<Answer, ImageError> {
+    request(socket, method, path, None, MAX_ANSWER_BYTES)
         .await
-        .map_err(ImageError::Failed)
+        .map_err(|err| ImageError::Failed(err.message))
 }
 
 /// An answer's body as `T` when its status is `expected`; otherwise the
@@ -283,6 +289,10 @@ fn read<T: DeserializeOwned>(answer: Answer, expected: StatusCode) -> Result<T, 
     } else {
         ImageError::Failed(why)
     })
+}
+
+fn refused(message: String) -> ImageError {
+    ImageError::Refused { message }
 }
 
 fn refuse_loras(prompt: &str, negative: &Option<String>) -> Result<(), ImageError> {

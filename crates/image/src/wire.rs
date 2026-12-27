@@ -93,10 +93,10 @@ pub(crate) struct ImageBody {
 }
 
 impl ImageBody {
-    pub fn new(family: Family, request: &ImageRequest) -> Self {
+    pub fn new(family: Family, request: &ImageRequest) -> Result<Self, String> {
         let defaults = family.defaults();
-        let (width, height) = size(&defaults, request.width, request.height, &request.image);
-        Self {
+        let (width, height) = size(&defaults, request.width, request.height, &request.image)?;
+        Ok(Self {
             prompt: request.prompt.clone(),
             negative_prompt: request.negative_prompt.clone().unwrap_or_default(),
             width,
@@ -108,7 +108,7 @@ impl ImageBody {
             sample_params: SampleParams::of(&defaults, request.steps),
             preview: "none",
             output_format: "png",
-        }
+        })
     }
 }
 
@@ -129,10 +129,10 @@ pub(crate) struct VideoBody {
 }
 
 impl VideoBody {
-    pub fn new(family: Family, request: &VideoRequest) -> Self {
+    pub fn new(family: Family, request: &VideoRequest) -> Result<Self, String> {
         let defaults = family.defaults();
-        let (width, height) = size(&defaults, request.width, request.height, &request.image);
-        Self {
+        let (width, height) = size(&defaults, request.width, request.height, &request.image)?;
+        Ok(Self {
             prompt: request.prompt.clone(),
             negative_prompt: request.negative_prompt.clone().unwrap_or_default(),
             width,
@@ -145,30 +145,44 @@ impl VideoBody {
             // write depends on how it was built, and the answer names it.
             sample_params: SampleParams::of(&defaults, request.steps),
             preview: "none",
-        }
+        })
     }
 }
 
 /// The size asked for. Starting from a picture whose size can be read:
 /// both sides as set; one side as set and the other in the picture's
 /// shape; or, with neither, the picture's shape within the model's usual
-/// size. Otherwise each side as set, or the usual one.
+/// size. Otherwise each side as set, or the usual one. A side that is not a
+/// multiple of the model's step, or more pixels than it takes, is refused.
 fn size(
     defaults: &Defaults,
     width: Option<u32>,
     height: Option<u32>,
     image: &Option<Bytes>,
-) -> (u32, u32) {
+) -> Result<(u32, u32), String> {
     let usual = (defaults.width, defaults.height);
-    let Some((pw, ph)) = image.as_deref().and_then(picture_size) else {
-        return (width.unwrap_or(usual.0), height.unwrap_or(usual.1));
+    let step = defaults.step;
+    let (w, h) = match image.as_deref().and_then(picture_size) {
+        None => (width.unwrap_or(usual.0), height.unwrap_or(usual.1)),
+        Some((pw, ph)) => match (width, height) {
+            (Some(w), Some(h)) => (w, h),
+            (Some(w), None) => (w, matching(w, pw, ph, step)),
+            (None, Some(h)) => (matching(h, ph, pw, step), h),
+            (None, None) => fit((pw, ph), usual, step),
+        },
     };
-    match (width, height) {
-        (Some(w), Some(h)) => (w, h),
-        (Some(w), None) => (w, matching(w, pw, ph)),
-        (None, Some(h)) => (matching(h, ph, pw), h),
-        (None, None) => fit((pw, ph), usual),
+    if w == 0 || h == 0 || w % step != 0 || h % step != 0 {
+        return Err(format!(
+            "a size is a multiple of {step} pixels on each side, not {w} × {h}"
+        ));
     }
+    if u64::from(w) * u64::from(h) > defaults.max_pixels() {
+        return Err(format!(
+            "{w} × {h} is more than this model's {} pixels",
+            defaults.max_pixels()
+        ));
+    }
+    Ok((w, h))
 }
 
 /// Why a prompt is not sent, if it names a LoRA. The server reads
@@ -261,7 +275,7 @@ mod tests {
             steps: Some(6),
             ..Default::default()
         };
-        let body = serde_json::to_value(ImageBody::new(Family::ZImage, &request)).unwrap();
+        let body = serde_json::to_value(ImageBody::new(Family::ZImage, &request).unwrap()).unwrap();
         assert_eq!(
             body,
             serde_json::json!({
@@ -291,7 +305,8 @@ mod tests {
             seed: Some(9),
             ..Default::default()
         };
-        let body = serde_json::to_value(ImageBody::new(Family::Flux2Klein, &request)).unwrap();
+        let body =
+            serde_json::to_value(ImageBody::new(Family::Flux2Klein, &request).unwrap()).unwrap();
         assert_eq!(body["ref_images"], serde_json::json!(["cG5n"]));
         assert_eq!(body["seed"], 9);
         assert_eq!(body["sample_params"]["sample_steps"], 4);
@@ -317,7 +332,8 @@ mod tests {
             image: Some(photo.clone().into()),
             ..Default::default()
         };
-        let body = serde_json::to_value(ImageBody::new(Family::Flux2Klein, &edit)).unwrap();
+        let body =
+            serde_json::to_value(ImageBody::new(Family::Flux2Klein, &edit).unwrap()).unwrap();
         assert_eq!(
             (body["width"].clone(), body["height"].clone()),
             (1360.into(), 768.into())
@@ -326,17 +342,42 @@ mod tests {
             image: Some(photo.into()),
             ..Default::default()
         };
-        let body = serde_json::to_value(VideoBody::new(Family::Wan22, &frame)).unwrap();
+        let body = serde_json::to_value(VideoBody::new(Family::Wan22, &frame).unwrap()).unwrap();
         assert_eq!(
             (body["width"].clone(), body["height"].clone()),
-            (832.into(), 464.into())
+            (832.into(), 448.into())
         );
         let narrower = ImageRequest {
             width: Some(512),
             ..edit
         };
-        let body = serde_json::to_value(ImageBody::new(Family::Flux2Klein, &narrower)).unwrap();
+        let body =
+            serde_json::to_value(ImageBody::new(Family::Flux2Klein, &narrower).unwrap()).unwrap();
         assert_eq!(body["height"], 288);
+    }
+
+    #[test]
+    fn a_size_off_the_step_or_too_large_is_refused() {
+        let ask = |width, height| ImageRequest {
+            width: Some(width),
+            height: Some(height),
+            ..Default::default()
+        };
+        assert!(ImageBody::new(Family::ZImage, &ask(2048, 2048)).is_ok());
+        for (w, h) in [(0, 512), (1000, 512), (4096, 4096)] {
+            assert!(
+                ImageBody::new(Family::ZImage, &ask(w, h)).is_err(),
+                "{w} × {h}"
+            );
+        }
+        let video = VideoRequest {
+            width: Some(848),
+            ..Default::default()
+        };
+        assert!(
+            VideoBody::new(Family::Wan22, &video).is_err(),
+            "not a step of 32"
+        );
     }
 
     #[test]
@@ -354,7 +395,7 @@ mod tests {
             image: Some(Bytes::from_static(b"png")),
             ..Default::default()
         };
-        let body = serde_json::to_value(VideoBody::new(Family::Wan22, &request)).unwrap();
+        let body = serde_json::to_value(VideoBody::new(Family::Wan22, &request).unwrap()).unwrap();
         assert_eq!(body["init_image"], "cG5n");
         assert_eq!(body["video_frames"], 33);
         assert_eq!(body["fps"], 16);

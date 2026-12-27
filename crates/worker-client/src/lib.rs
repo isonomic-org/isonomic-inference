@@ -16,5 +16,5 @@ mod http;
 mod turn;
 mod turns;
 
-pub use http::{request, Answer, Method, StatusCode};
+pub use http::{request, Answer, Method, RequestError, StatusCode};
 pub use turns::{Settled, TurnError, Turns};

@@ -36,8 +36,12 @@ async fn a_request_is_sent_over_the_socket_and_its_answer_capped() {
     let err = request(&socket, Method::GET, "/long", None, 4)
         .await
         .unwrap_err();
-    assert!(err.contains("could not be read"), "{err}");
+    assert!(
+        err.message.contains("could not be read") && err.sent,
+        "{err}"
+    );
 
     let gone = dir.path().join("none.sock");
-    assert!(request(&gone, Method::GET, "/", None, 4).await.is_err());
+    let err = request(&gone, Method::GET, "/", None, 4).await.unwrap_err();
+    assert!(!err.sent, "a request to no server was taken as sent");
 }
