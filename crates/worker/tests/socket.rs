@@ -67,7 +67,9 @@ async fn a_worker_on_a_socket_is_started_probed_and_cleaned_up() {
     let args = read_lines(&args_file);
     assert_eq!(args[0], "--host");
     let socket = PathBuf::from(args[1].strip_prefix("unix:").unwrap());
-    assert_eq!(socket.parent(), Some(sockets.as_path()));
+    // Links resolved: on macOS the temporary folder is under one.
+    let real = std::fs::canonicalize(&sockets).unwrap();
+    assert_eq!(socket.parent(), Some(real.as_path()));
     let mode = std::fs::metadata(&sockets).unwrap().permissions().mode();
     assert_eq!(mode & 0o777, 0o700);
     serve_health(&socket);

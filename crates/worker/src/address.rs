@@ -94,9 +94,11 @@ pub(crate) fn for_launch(
     }
 }
 
-/// A new socket path in `dir`, which is made private first.
+/// A new socket path in `dir`, which is made private first. The path is
+/// built on the folder as checked, links resolved, so a link changed later
+/// cannot move it.
 fn socket_in(dir: &Path, name: &str) -> std::io::Result<PathBuf> {
-    private_dir(dir)?;
+    let dir = private_dir(dir)?;
     let stem: String = name
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
@@ -118,8 +120,10 @@ fn socket_in(dir: &Path, name: &str) -> std::io::Result<PathBuf> {
 
 /// Make `dir` if missing, open to this user only, and check that it is a
 /// real folder (not a link) that this user owns and no one else can enter.
+/// Returns the folder with links resolved. Permission bits are read, not
+/// access lists, which this crate never sets.
 #[cfg(unix)]
-fn private_dir(dir: &Path) -> std::io::Result<()> {
+fn private_dir(dir: &Path) -> std::io::Result<PathBuf> {
     use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
     match std::fs::DirBuilder::new()
         .recursive(true)
@@ -162,11 +166,11 @@ fn private_dir(dir: &Path) -> std::io::Result<()> {
             return refuse("a folder above it can be changed by others");
         }
     }
-    Ok(())
+    Ok(real)
 }
 
 #[cfg(not(unix))]
-fn private_dir(_dir: &Path) -> std::io::Result<()> {
+fn private_dir(_dir: &Path) -> std::io::Result<PathBuf> {
     Err(std::io::Error::new(
         std::io::ErrorKind::Unsupported,
         "Unix sockets need a Unix system",
@@ -196,7 +200,8 @@ mod tests {
         let two = for_launch(&listen, None, "audio cpp").unwrap();
         assert_ne!(one, two);
         let path = one.socket_path().unwrap();
-        assert_eq!(path.parent(), Some(dir.as_path()));
+        let real = std::fs::canonicalize(&dir).unwrap();
+        assert_eq!(path.parent(), Some(real.as_path()));
         assert!(path
             .file_name()
             .unwrap()
