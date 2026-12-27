@@ -163,7 +163,13 @@ fn private_dir(dir: &Path) -> std::io::Result<PathBuf> {
         let mode = meta.permissions().mode();
         let owner_ok = meta.uid() == me || meta.uid() == 0;
         if !owner_ok || (mode & 0o022 != 0 && mode & 0o1000 == 0) {
-            return refuse("a folder above it can be changed by others");
+            // Group write counts too: a group may hold other users (on
+            // macOS every user is in `staff`), and which it holds cannot be
+            // told reliably here.
+            return refuse(&format!(
+                "{} above it can be changed by others; use a folder under one that only this user can change",
+                above.display()
+            ));
         }
     }
     Ok(real)

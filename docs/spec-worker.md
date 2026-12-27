@@ -92,7 +92,9 @@ How a worker is started:
   folders (links resolved, and the socket named on the resolved path)
   that belong to this user or root and that no
   one else can write in unless they have the sticky bit, or the
-  start is refused with a permission error before anything runs. The path
+  start is refused with a permission error, naming the folder, before
+  anything runs. A group-writable folder above is refused too, since the
+  group may hold other users. The path
   may be at most 100 bytes (`MAX_SOCKET_PATH`). The endpoint is then
   `WorkerAddress::Unix`; the probe and clients connect to the socket, with
   `Host: localhost`, and `base_url` is `None`. The socket keeps out other

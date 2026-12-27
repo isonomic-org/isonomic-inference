@@ -223,7 +223,8 @@ impl LocalLlama {
     }
 
     /// A POST to the running server, carrying this launch's secret. The
-    /// server is reached on a port only.
+    /// server is reached on a port only, which is all a `LlamaConfig` asks
+    /// for, so the refusal below is never met before a model is loaded.
     fn post(
         &self,
         endpoint: &Endpoint,

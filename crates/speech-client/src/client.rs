@@ -9,7 +9,8 @@ use std::sync::Arc;
 
 use isonomic_inference_core::RamGate;
 use isonomic_worker::{
-    ActivityGuard, Endpoint, HttpProbe, SecretMode, WorkerError, WorkerSpec, WorkerSupervisor,
+    ActivityGuard, Endpoint, HttpProbe, ListenOn, SecretMode, WorkerError, WorkerSpec,
+    WorkerSupervisor,
 };
 use serde::de::DeserializeOwned;
 
@@ -133,6 +134,12 @@ impl SpeechWorker {
     /// Open a stream for one source of sound. The worker stays loaded while
     /// the stream exists.
     pub async fn open(&self, language: &str, rules: Rules) -> Result<SpeechStream, SpeechFailure> {
+        // This client speaks to a port only: refuse before loading anything.
+        if self.supervisor.spec().listen != ListenOn::Loopback {
+            return Err(SpeechFailure::Failed(
+                "the worker listens on a socket".into(),
+            ));
+        }
         let activity = self.supervisor.activity();
         let endpoint = self.supervisor.ensure_running().await?;
         let base = endpoint
