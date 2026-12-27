@@ -49,8 +49,13 @@ pub(crate) fn entry(entry: &ModelEntry) -> Result<(), ManifestError> {
         id: id.clone(),
         problem: problem.to_string(),
     };
-    if !entry.meta.license.commercial_use {
-        return Err(ManifestError::NonCommercialLicense(id));
+    let license = &entry.meta.license;
+    let stated = license
+        .limit
+        .as_deref()
+        .is_some_and(|l| !l.trim().is_empty());
+    if !license.is_free() && !stated {
+        return Err(invalid("a licence with limits must state them in limit"));
     }
     if entry.meta.license.name.trim().is_empty() {
         return Err(invalid("the license has no name"));

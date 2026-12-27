@@ -97,6 +97,9 @@ impl Records {
         }
         for licence in &self.licences {
             https("licence", &licence.id, &licence.url)?;
+            if let Some(problem) = licence.listing_problem() {
+                return Err(invalid("licence", &licence.id, problem));
+            }
         }
         for model in &self.models {
             self.check_model(model)?;
@@ -146,14 +149,6 @@ impl Records {
         let family = self.family(&model.family).expect("checked above");
         if family.maker != model.maker {
             return Err(invalid("model", id, "its family belongs to another maker"));
-        }
-        let licence = self.licence(&model.licence).expect("checked above");
-        if !licence.allows_picking() {
-            return Err(invalid(
-                "model",
-                id,
-                "its licence does not allow commercial use without limits",
-            ));
         }
         if model.jobs.is_empty() {
             return Err(invalid("model", id, "has no jobs"));

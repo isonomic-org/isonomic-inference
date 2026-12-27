@@ -97,7 +97,7 @@ fn the_builtin_catalogue_loads_and_gives_every_package_a_full_record() {
     // local models; three speech packages of two models; the first
     // default for each of pictures, video, voice and music; and from the
     // full list, 15 more for chat, 3 for search by meaning and 1 for
-    // sorting results.
+    // sorting results; and 9 more for chat whose licences have limits.
     let count = |kind| {
         catalogue
             .packages()
@@ -105,8 +105,8 @@ fn the_builtin_catalogue_loads_and_gives_every_package_a_full_record() {
             .count()
     };
     let counts: Vec<usize> = Kind::ALL.into_iter().map(count).collect();
-    assert_eq!(counts, [42, 11, 3, 2, 1, 1, 1]);
-    assert_eq!(catalogue.models().len(), 60);
+    assert_eq!(counts, [51, 11, 3, 2, 1, 1, 1]);
+    assert_eq!(catalogue.models().len(), 69);
 }
 
 #[test]
@@ -392,8 +392,14 @@ fn bad_values_are_refused() {
         let mut files = Files::builtin();
         files.licences["licences"][0]["commercial"] = limited.into();
         assert!(
-            matches!(refused(&files), CatalogueError::Invalid { .. }),
-            "{limited}"
+            matches!(
+                refused(&files),
+                CatalogueError::Invalid {
+                    thing: "licence",
+                    ..
+                }
+            ),
+            "{limited}: a limit must be stated"
         );
     }
     let mut files = Files::builtin();
@@ -502,4 +508,78 @@ fn only_kinds_that_can_be_used_here_are_listed() {
     files.models[2]["models"] = serde_json::json!([]);
     files.packages[4]["models"] = serde_json::json!([]);
     assert_eq!(files.load().unwrap().kinds(), [Kind::Text, Kind::Search]);
+}
+
+#[test]
+fn a_limited_licence_is_listed_with_its_limit_and_never_on_a_default() {
+    let set = |files: &mut Files, key: &str, value: Value| {
+        let licences = files.licences["licences"].as_array_mut().unwrap();
+        let licence = licences.iter_mut().find(|l| l["id"] == "openmdw-1.1");
+        licence.unwrap()[key] = value;
+    };
+    let mut files = Files::builtin();
+    set(&mut files, "commercial", "no".into());
+    set(&mut files, "limit", "Not for commercial use.".into());
+    let catalogue = files.load().unwrap();
+    let limited: Vec<_> = catalogue
+        .packages()
+        .filter(|p| p.model.licence == "openmdw-1.1")
+        .collect();
+    assert!(!limited.is_empty());
+    for package in limited {
+        let license = &package.entry.meta.license;
+        assert!(!license.commercial_use && !license.is_free());
+        assert_eq!(license.limit.as_deref(), Some("Not for commercial use."));
+    }
+
+    // A free licence states no limit, and a licence must grant rights in the US.
+    let mut files = Files::builtin();
+    set(&mut files, "limit", "Something.".into());
+    assert!(matches!(
+        refused(&files),
+        CatalogueError::Invalid {
+            thing: "licence",
+            ..
+        }
+    ));
+    let mut files = Files::builtin();
+    set(&mut files, "excluded_regions", serde_json::json!(["US"]));
+    set(&mut files, "limit", "Not for use in the US.".into());
+    assert!(matches!(
+        refused(&files),
+        CatalogueError::Invalid {
+            thing: "licence",
+            ..
+        }
+    ));
+
+    // A region left out is a limit too, stated and passed on to apps.
+    let mut files = Files::builtin();
+    set(&mut files, "excluded_regions", serde_json::json!(["KR"]));
+    let unstated = refused(&files);
+    assert!(matches!(
+        unstated,
+        CatalogueError::Invalid {
+            thing: "licence",
+            ..
+        }
+    ));
+    set(&mut files, "limit", "Not for use in Korea.".into());
+    let catalogue = files.load().unwrap();
+    let package = catalogue
+        .packages()
+        .find(|p| p.model.licence == "openmdw-1.1")
+        .unwrap();
+    let license = &package.entry.meta.license;
+    assert!(license.commercial_use && !license.is_free());
+    assert_eq!(license.excluded_regions, ["KR"]);
+
+    // A default's licence is free: the person must choose a limited model.
+    let mut files = Files::builtin();
+    files.licences["licences"][0]["commercial"] = "limits".into();
+    files.licences["licences"][0]["limit"] = "Free under $1M a year.".into();
+    assert!(matches!(
+        refused(&files),
+        CatalogueError::Manifest(ManifestError::DefaultHasLimit(_))
+    ));
 }

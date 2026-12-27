@@ -1,153 +1,6 @@
 {
   "models": [
     {
-      "id": "inkling-2-small-q4-k",
-      "family": "inkling-2-small",
-      "quantisation": "Q4_K",
-      "name": "Inkling 2 Small (Q4_K)",
-      "file_name": "Inkling-2-Small-UD-Q4_K_XL-00001-of-00009.gguf",
-      "source_url": "https://huggingface.co/unsloth/Inkling-2-Small-GGUF/resolve/42593c63926d23380ea03d643ab2cde742427608/UD-Q4_K_XL/Inkling-2-Small-UD-Q4_K_XL-00001-of-00009.gguf",
-      "sha256": "19b2c9d2221a06ad0d6d57b98965a9d85a454de8990062116e638f86075bac47",
-      "size_bytes": 354150001600,
-      "context_length": null,
-      "min_ram_gb": 512,
-      "draft": true,
-      "files": [
-        {
-          "file_name": "Inkling-2-Small-UD-Q4_K_XL-00001-of-00009.gguf",
-          "source_url": "https://huggingface.co/unsloth/Inkling-2-Small-GGUF/resolve/42593c63926d23380ea03d643ab2cde742427608/UD-Q4_K_XL/Inkling-2-Small-UD-Q4_K_XL-00001-of-00009.gguf",
-          "sha256": "19b2c9d2221a06ad0d6d57b98965a9d85a454de8990062116e638f86075bac47",
-          "size_bytes": 11953184
-        },
-        {
-          "file_name": "Inkling-2-Small-UD-Q4_K_XL-00002-of-00009.gguf",
-          "source_url": "https://huggingface.co/unsloth/Inkling-2-Small-GGUF/resolve/42593c63926d23380ea03d643ab2cde742427608/UD-Q4_K_XL/Inkling-2-Small-UD-Q4_K_XL-00002-of-00009.gguf",
-          "sha256": "edff97ce46a4172ef2d9e7de3663f13c2de76fdd9605b60957e0249ce1cbb657",
-          "size_bytes": 46317226880
-        },
-        {
-          "file_name": "Inkling-2-Small-UD-Q4_K_XL-00003-of-00009.gguf",
-          "source_url": "https://huggingface.co/unsloth/Inkling-2-Small-GGUF/resolve/42593c63926d23380ea03d643ab2cde742427608/UD-Q4_K_XL/Inkling-2-Small-UD-Q4_K_XL-00003-of-00009.gguf",
-          "sha256": "d2faaebbeeaa8a52c2e235658e177ddf77ba8e5ec986966682ca31eefd3202de",
-          "size_bytes": 48942529824
-        },
-        {
-          "file_name": "Inkling-2-Small-UD-Q4_K_XL-00004-of-00009.gguf",
-          "source_url": "https://huggingface.co/unsloth/Inkling-2-Small-GGUF/resolve/42593c63926d23380ea03d643ab2cde742427608/UD-Q4_K_XL/Inkling-2-Small-UD-Q4_K_XL-00004-of-00009.gguf",
-          "sha256": "c9553ebe3e793696c97991ba0ae404cdb8846b74c23850636068a6bc3c847168",
-          "size_bytes": 48942529888
-        },
-        {
-          "file_name": "Inkling-2-Small-UD-Q4_K_XL-00005-of-00009.gguf",
-          "source_url": "https://huggingface.co/unsloth/Inkling-2-Small-GGUF/resolve/42593c63926d23380ea03d643ab2cde742427608/UD-Q4_K_XL/Inkling-2-Small-UD-Q4_K_XL-00005-of-00009.gguf",
-          "sha256": "7bba270a8dd8e9924ba0078ee41ed413e8e77f80a6f2835c2a5c334641cda043",
-          "size_bytes": 48942529888
-        },
-        {
-          "file_name": "Inkling-2-Small-UD-Q4_K_XL-00006-of-00009.gguf",
-          "source_url": "https://huggingface.co/unsloth/Inkling-2-Small-GGUF/resolve/42593c63926d23380ea03d643ab2cde742427608/UD-Q4_K_XL/Inkling-2-Small-UD-Q4_K_XL-00006-of-00009.gguf",
-          "sha256": "684c434c572e24a5fdd7028334e52212862a55a6bd39ac3c9c8e94dafe4a855e",
-          "size_bytes": 48942529888
-        },
-        {
-          "file_name": "Inkling-2-Small-UD-Q4_K_XL-00007-of-00009.gguf",
-          "source_url": "https://huggingface.co/unsloth/Inkling-2-Small-GGUF/resolve/42593c63926d23380ea03d643ab2cde742427608/UD-Q4_K_XL/Inkling-2-Small-UD-Q4_K_XL-00007-of-00009.gguf",
-          "sha256": "355ec2146a2d07a93a16e4da6aee7c436b18191f3c8d0d86ac9ae97d0ff1ac44",
-          "size_bytes": 48719643840
-        },
-        {
-          "file_name": "Inkling-2-Small-UD-Q4_K_XL-00008-of-00009.gguf",
-          "source_url": "https://huggingface.co/unsloth/Inkling-2-Small-GGUF/resolve/42593c63926d23380ea03d643ab2cde742427608/UD-Q4_K_XL/Inkling-2-Small-UD-Q4_K_XL-00008-of-00009.gguf",
-          "sha256": "6c2e61a16c30e880fa7d041dd3e1aaea80b2ad5af1fdf17f50e9c26aac9060a1",
-          "size_bytes": 48654931680
-        },
-        {
-          "file_name": "Inkling-2-Small-UD-Q4_K_XL-00009-of-00009.gguf",
-          "source_url": "https://huggingface.co/unsloth/Inkling-2-Small-GGUF/resolve/42593c63926d23380ea03d643ab2cde742427608/UD-Q4_K_XL/Inkling-2-Small-UD-Q4_K_XL-00009-of-00009.gguf",
-          "sha256": "82f7d5d495c1c941df4d9bd47e808e40c9bcb82a58fc4b6139b6306a151a2640",
-          "size_bytes": 14676126528
-        }
-      ]
-    },
-    {
-      "id": "glm-5.3-flash-q4-k",
-      "family": "glm-5.3-flash",
-      "quantisation": "Q4_K",
-      "name": "GLM-5.3 Flash (Q4_K)",
-      "file_name": "GLM-5.3-Flash-UD-Q4_K_XL-00001-of-00006.gguf",
-      "source_url": "https://huggingface.co/unsloth/GLM-5.3-Flash-GGUF/resolve/a38483c8cd5df544f53d70fb281afe97369d5ab6/UD-Q4_K_XL/GLM-5.3-Flash-UD-Q4_K_XL-00001-of-00006.gguf",
-      "sha256": "b59c030090f012b38213bc8c4f78ce10767f2693d730d0dbcd3dc16a5f69e2bc",
-      "size_bytes": 199707321472,
-      "context_length": 1048576,
-      "min_ram_gb": 256,
-      "draft": true,
-      "files": [
-        {
-          "file_name": "GLM-5.3-Flash-UD-Q4_K_XL-00001-of-00006.gguf",
-          "source_url": "https://huggingface.co/unsloth/GLM-5.3-Flash-GGUF/resolve/a38483c8cd5df544f53d70fb281afe97369d5ab6/UD-Q4_K_XL/GLM-5.3-Flash-UD-Q4_K_XL-00001-of-00006.gguf",
-          "sha256": "b59c030090f012b38213bc8c4f78ce10767f2693d730d0dbcd3dc16a5f69e2bc",
-          "size_bytes": 9429984
-        },
-        {
-          "file_name": "GLM-5.3-Flash-UD-Q4_K_XL-00002-of-00006.gguf",
-          "source_url": "https://huggingface.co/unsloth/GLM-5.3-Flash-GGUF/resolve/a38483c8cd5df544f53d70fb281afe97369d5ab6/UD-Q4_K_XL/GLM-5.3-Flash-UD-Q4_K_XL-00002-of-00006.gguf",
-          "sha256": "d3ecb6ff3957a99878f9a0352676a0913748a431a9a4a1b1ffa5ade9b8947a74",
-          "size_bytes": 49198039200
-        },
-        {
-          "file_name": "GLM-5.3-Flash-UD-Q4_K_XL-00003-of-00006.gguf",
-          "source_url": "https://huggingface.co/unsloth/GLM-5.3-Flash-GGUF/resolve/a38483c8cd5df544f53d70fb281afe97369d5ab6/UD-Q4_K_XL/GLM-5.3-Flash-UD-Q4_K_XL-00003-of-00006.gguf",
-          "sha256": "328073c004e7c5395b208247feed26089db247b94dd8fa4ab0f2569d86c1d770",
-          "size_bytes": 49988626304
-        },
-        {
-          "file_name": "GLM-5.3-Flash-UD-Q4_K_XL-00004-of-00006.gguf",
-          "source_url": "https://huggingface.co/unsloth/GLM-5.3-Flash-GGUF/resolve/a38483c8cd5df544f53d70fb281afe97369d5ab6/UD-Q4_K_XL/GLM-5.3-Flash-UD-Q4_K_XL-00004-of-00006.gguf",
-          "sha256": "6803ab7effa6da4a0b02c9c7865952fdd6c5b2e10e53903348da369e90bd13f9",
-          "size_bytes": 48700701344
-        },
-        {
-          "file_name": "GLM-5.3-Flash-UD-Q4_K_XL-00005-of-00006.gguf",
-          "source_url": "https://huggingface.co/unsloth/GLM-5.3-Flash-GGUF/resolve/a38483c8cd5df544f53d70fb281afe97369d5ab6/UD-Q4_K_XL/GLM-5.3-Flash-UD-Q4_K_XL-00005-of-00006.gguf",
-          "sha256": "852f3df9dacde3d196796f9fe738468e80c8701555ff0a8c30bc010fb8974dd8",
-          "size_bytes": 49026026752
-        },
-        {
-          "file_name": "GLM-5.3-Flash-UD-Q4_K_XL-00006-of-00006.gguf",
-          "source_url": "https://huggingface.co/unsloth/GLM-5.3-Flash-GGUF/resolve/a38483c8cd5df544f53d70fb281afe97369d5ab6/UD-Q4_K_XL/GLM-5.3-Flash-UD-Q4_K_XL-00006-of-00006.gguf",
-          "sha256": "c6ba510fafc1e12cc0addbc361a329c0c592ab96980098e7e25e107d8faa983e",
-          "size_bytes": 2784497888
-        }
-      ]
-    },
-    {
-      "id": "mimo-v2.6-flash-mxfp4",
-      "family": "mimo-v2.6-flash",
-      "quantisation": "MXFP4",
-      "name": "MiMo V2.6 Flash (MXFP4)",
-      "file_name": "MiMo-V2.6-Flash-RL-MXFP4-00001-of-00002.gguf",
-      "source_url": "https://huggingface.co/ggml-org/MiMo-V2.6-Flash-RL-GGUF/resolve/1220766716ad53d4121358d60c878fe30cd9c94c/MiMo-V2.6-Flash-RL-MXFP4-00001-of-00002.gguf",
-      "sha256": "025d2e675af162e1cfef1a096f3ddd4cecc9272675be875ccd890155162e5763",
-      "size_bytes": 167369465248,
-      "context_length": 1048576,
-      "min_ram_gb": 256,
-      "draft": true,
-      "files": [
-        {
-          "file_name": "MiMo-V2.6-Flash-RL-MXFP4-00001-of-00002.gguf",
-          "source_url": "https://huggingface.co/ggml-org/MiMo-V2.6-Flash-RL-GGUF/resolve/1220766716ad53d4121358d60c878fe30cd9c94c/MiMo-V2.6-Flash-RL-MXFP4-00001-of-00002.gguf",
-          "sha256": "025d2e675af162e1cfef1a096f3ddd4cecc9272675be875ccd890155162e5763",
-          "size_bytes": 5948736
-        },
-        {
-          "file_name": "MiMo-V2.6-Flash-RL-MXFP4-00002-of-00002.gguf",
-          "source_url": "https://huggingface.co/ggml-org/MiMo-V2.6-Flash-RL-GGUF/resolve/1220766716ad53d4121358d60c878fe30cd9c94c/MiMo-V2.6-Flash-RL-MXFP4-00002-of-00002.gguf",
-          "sha256": "10b74ff85577de18b336718c19905a50bcbccfee9cae7b9edd446667084f623c",
-          "size_bytes": 167363516512
-        }
-      ]
-    },
-    {
       "id": "ling-3.2-air-q4-k-m",
       "family": "ling-3.2-air",
       "quantisation": "Q4_K_M",
@@ -179,52 +32,6 @@
           "size_bytes": 1147331328
         }
       ]
-    },
-    {
-      "id": "intellect-4-q4-k-m",
-      "family": "intellect-4",
-      "quantisation": "Q4_K_M",
-      "name": "INTELLECT-4 (Q4_K_M)",
-      "file_name": "INTELLECT-4-Q4_K_M-00001-of-00005.gguf",
-      "source_url": "https://huggingface.co/bartowski/INTELLECT-4-GGUF/resolve/d55a07a3a8774bdaff8dd2d4abb2b8876d9e114f/INTELLECT-4-Q4_K_M/INTELLECT-4-Q4_K_M-00001-of-00005.gguf",
-      "sha256": "c2f1f26a128cbc8239ab9ebe90fd99597b8f2bac00ac5e1c494176d2697ad910",
-      "size_bytes": 166353486976,
-      "context_length": 1048576,
-      "min_ram_gb": 256,
-      "draft": true,
-      "files": [
-        {
-          "file_name": "INTELLECT-4-Q4_K_M-00001-of-00005.gguf",
-          "source_url": "https://huggingface.co/bartowski/INTELLECT-4-GGUF/resolve/d55a07a3a8774bdaff8dd2d4abb2b8876d9e114f/INTELLECT-4-Q4_K_M/INTELLECT-4-Q4_K_M-00001-of-00005.gguf",
-          "sha256": "c2f1f26a128cbc8239ab9ebe90fd99597b8f2bac00ac5e1c494176d2697ad910",
-          "size_bytes": 39577131616
-        },
-        {
-          "file_name": "INTELLECT-4-Q4_K_M-00002-of-00005.gguf",
-          "source_url": "https://huggingface.co/bartowski/INTELLECT-4-GGUF/resolve/d55a07a3a8774bdaff8dd2d4abb2b8876d9e114f/INTELLECT-4-Q4_K_M/INTELLECT-4-Q4_K_M-00002-of-00005.gguf",
-          "sha256": "b24d5f1bb74bc3a648d4d0e7955bde1a5b06de110bb8b5699f95452c6bd4982a",
-          "size_bytes": 39141861376
-        },
-        {
-          "file_name": "INTELLECT-4-Q4_K_M-00003-of-00005.gguf",
-          "source_url": "https://huggingface.co/bartowski/INTELLECT-4-GGUF/resolve/d55a07a3a8774bdaff8dd2d4abb2b8876d9e114f/INTELLECT-4-Q4_K_M/INTELLECT-4-Q4_K_M-00003-of-00005.gguf",
-          "sha256": "79d589ed6ae190a6c246d104e4cb1d28753970c5aaf26bed5c9772c670e54b1d",
-          "size_bytes": 39018429344
-        },
-        {
-          "file_name": "INTELLECT-4-Q4_K_M-00004-of-00005.gguf",
-          "source_url": "https://huggingface.co/bartowski/INTELLECT-4-GGUF/resolve/d55a07a3a8774bdaff8dd2d4abb2b8876d9e114f/INTELLECT-4-Q4_K_M/INTELLECT-4-Q4_K_M-00004-of-00005.gguf",
-          "sha256": "66a75afa41af3435e80cb92ccdebf559e917e9698735bb6f63b4ecccd416deb6",
-          "size_bytes": 39020543040
-        },
-        {
-          "file_name": "INTELLECT-4-Q4_K_M-00005-of-00005.gguf",
-          "source_url": "https://huggingface.co/bartowski/INTELLECT-4-GGUF/resolve/d55a07a3a8774bdaff8dd2d4abb2b8876d9e114f/INTELLECT-4-Q4_K_M/INTELLECT-4-Q4_K_M-00005-of-00005.gguf",
-          "sha256": "855799e89e0682e81b289efb88374b3367afcf7e80a2fe148b93cf77860ce08f",
-          "size_bytes": 9595521600
-        }
-      ],
-      "always_reasons": true
     },
     {
       "id": "command-a-plus-05-2026-q4-k-m",
@@ -262,6 +69,90 @@
           "source_url": "https://huggingface.co/bartowski/command-a-plus-05-2026-GGUF/resolve/a26ba921242484b5e1a8ac8519169fe7421c3ab3/command-a-plus-05-2026-Q4_K_M/command-a-plus-05-2026-Q4_K_M-00004-of-00004.gguf",
           "sha256": "b429a070fb15f53e2b6e1417942c507fc03958db6e6a547846277b60ac2012e2",
           "size_bytes": 16142879584
+        }
+      ]
+    },
+    {
+      "id": "qwen3.8-flash-next-q4-k",
+      "family": "qwen3.8-flash-next",
+      "quantisation": "Q4_K",
+      "name": "Qwen3.8 Flash Next (Q4_K)",
+      "file_name": "Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf",
+      "source_url": "https://huggingface.co/unsloth/Qwen3.8-Flash-Next-GGUF/resolve/f5d175de2cf7f720d45d6064019a81fcf056e986/UD-Q4_K_XL/Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf",
+      "sha256": "acc44040f74d0e55fb89c3967056cce5dbda1bcc52e909c3ba6fc72b5e9c0858",
+      "size_bytes": 111334654778,
+      "context_length": 262144,
+      "min_ram_gb": 192,
+      "draft": true,
+      "files": [
+        {
+          "file_name": "Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf",
+          "source_url": "https://huggingface.co/unsloth/Qwen3.8-Flash-Next-GGUF/resolve/f5d175de2cf7f720d45d6064019a81fcf056e986/UD-Q4_K_XL/Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf",
+          "sha256": "acc44040f74d0e55fb89c3967056cce5dbda1bcc52e909c3ba6fc72b5e9c0858",
+          "size_bytes": 10946618
+        },
+        {
+          "file_name": "Qwen3.8-Flash-Next-UD-Q4_K_XL-00002-of-00004.gguf",
+          "source_url": "https://huggingface.co/unsloth/Qwen3.8-Flash-Next-GGUF/resolve/f5d175de2cf7f720d45d6064019a81fcf056e986/UD-Q4_K_XL/Qwen3.8-Flash-Next-UD-Q4_K_XL-00002-of-00004.gguf",
+          "sha256": "45792ae869072d8229384c51c7c73dd959e191505252b41dd71852d9746f5ce4",
+          "size_bytes": 49720539552
+        },
+        {
+          "file_name": "Qwen3.8-Flash-Next-UD-Q4_K_XL-00003-of-00004.gguf",
+          "source_url": "https://huggingface.co/unsloth/Qwen3.8-Flash-Next-GGUF/resolve/f5d175de2cf7f720d45d6064019a81fcf056e986/UD-Q4_K_XL/Qwen3.8-Flash-Next-UD-Q4_K_XL-00003-of-00004.gguf",
+          "sha256": "8c76e79d444b16a663d9c8db54e585ed3b1da13eebd2619c37b0c355da803c82",
+          "size_bytes": 32803030176
+        },
+        {
+          "file_name": "Qwen3.8-Flash-Next-UD-Q4_K_XL-00004-of-00004.gguf",
+          "source_url": "https://huggingface.co/unsloth/Qwen3.8-Flash-Next-GGUF/resolve/f5d175de2cf7f720d45d6064019a81fcf056e986/UD-Q4_K_XL/Qwen3.8-Flash-Next-UD-Q4_K_XL-00004-of-00004.gguf",
+          "sha256": "5de8b5dbf89409acc39468decafd4a4a95b13c29d88a14b0356107897829ec36",
+          "size_bytes": 28800138432
+        }
+      ]
+    },
+    {
+      "id": "hy4.1-flash-q4-k-m",
+      "family": "hy4.1-flash",
+      "quantisation": "Q4_K_M",
+      "name": "Hy4.1 Flash (Q4_K_M)",
+      "file_name": "Hy4.1-flash-Q4_K_M-00001-of-00005.gguf",
+      "source_url": "https://huggingface.co/bartowski/Hy4.1-flash-GGUF/resolve/4f4b40828727616c0a47fd9d5ae2ab2e5484c03b/Hy4.1-flash-Q4_K_M/Hy4.1-flash-Q4_K_M-00001-of-00005.gguf",
+      "sha256": "f53be95b94dcbf5ceb55b8d903e0f0da6b6b99f4260835edff23432affb780d7",
+      "size_bytes": 136305479232,
+      "context_length": 1048576,
+      "min_ram_gb": 192,
+      "draft": true,
+      "files": [
+        {
+          "file_name": "Hy4.1-flash-Q4_K_M-00001-of-00005.gguf",
+          "source_url": "https://huggingface.co/bartowski/Hy4.1-flash-GGUF/resolve/4f4b40828727616c0a47fd9d5ae2ab2e5484c03b/Hy4.1-flash-Q4_K_M/Hy4.1-flash-Q4_K_M-00001-of-00005.gguf",
+          "sha256": "f53be95b94dcbf5ceb55b8d903e0f0da6b6b99f4260835edff23432affb780d7",
+          "size_bytes": 400008288
+        },
+        {
+          "file_name": "Hy4.1-flash-Q4_K_M-00002-of-00005.gguf",
+          "source_url": "https://huggingface.co/bartowski/Hy4.1-flash-GGUF/resolve/4f4b40828727616c0a47fd9d5ae2ab2e5484c03b/Hy4.1-flash-Q4_K_M/Hy4.1-flash-Q4_K_M-00002-of-00005.gguf",
+          "sha256": "2bcfcf2513cb6f2e41f3b828bed2aee1eac6ddaf0b324c82b6d0f6e88e86ca1e",
+          "size_bytes": 43560423648
+        },
+        {
+          "file_name": "Hy4.1-flash-Q4_K_M-00003-of-00005.gguf",
+          "source_url": "https://huggingface.co/bartowski/Hy4.1-flash-GGUF/resolve/4f4b40828727616c0a47fd9d5ae2ab2e5484c03b/Hy4.1-flash-Q4_K_M/Hy4.1-flash-Q4_K_M-00003-of-00005.gguf",
+          "sha256": "acb3db68dbf5419b0ed082d3062f502413a03e7db28202946052935c94e206e7",
+          "size_bytes": 39885896416
+        },
+        {
+          "file_name": "Hy4.1-flash-Q4_K_M-00004-of-00005.gguf",
+          "source_url": "https://huggingface.co/bartowski/Hy4.1-flash-GGUF/resolve/4f4b40828727616c0a47fd9d5ae2ab2e5484c03b/Hy4.1-flash-Q4_K_M/Hy4.1-flash-Q4_K_M-00004-of-00005.gguf",
+          "sha256": "b3b770a3164c86e246f7cd004a0cc33d7db7bfcdb43df7d695ff8d653f9562e2",
+          "size_bytes": 39673492544
+        },
+        {
+          "file_name": "Hy4.1-flash-Q4_K_M-00005-of-00005.gguf",
+          "source_url": "https://huggingface.co/bartowski/Hy4.1-flash-GGUF/resolve/4f4b40828727616c0a47fd9d5ae2ab2e5484c03b/Hy4.1-flash-Q4_K_M/Hy4.1-flash-Q4_K_M-00005-of-00005.gguf",
+          "sha256": "e5aba84c4c328f0ce428b91d46361518202bba2805c91db6efe0a0b1bbc9e4a7",
+          "size_bytes": 12785658336
         }
       ]
     }
