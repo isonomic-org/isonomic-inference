@@ -65,13 +65,34 @@ fn nonzero(width: u32, height: u32) -> Option<(u32, u32)> {
 }
 
 /// A picture's shape at no more pixels than `budget` (the model's usual
-/// width × height), in steps of 16, and never smaller than one step.
+/// width × height), in steps of 16, and never smaller than one step. A
+/// picture so thin that its short side is raised to one step has its long
+/// side cut to keep within the budget.
 pub(crate) fn fit(picture: (u32, u32), budget: (u32, u32)) -> (u32, u32) {
     let (width, height) = (f64::from(picture.0), f64::from(picture.1));
-    let most = f64::from(budget.0) * f64::from(budget.1);
-    let scale = (most / (width * height)).sqrt().min(1.0);
-    let snap = |side: f64| ((side * scale) as u32 / STEP).max(1) * STEP;
-    (snap(width), snap(height))
+    let most = u64::from(budget.0) * u64::from(budget.1);
+    let scale = (most as f64 / (width * height)).sqrt().min(1.0);
+    let (mut w, mut h) = (snap(width * scale), snap(height * scale));
+    if u64::from(w) * u64::from(h) > most {
+        let short = w.min(h);
+        let long = snap((most / u64::from(short)) as f64);
+        if w >= h {
+            w = long;
+        } else {
+            h = long;
+        }
+    }
+    (w, h)
+}
+
+/// The other side of a picture's shape, for one side the caller set.
+pub(crate) fn matching(side: u32, picture_side: u32, picture_other: u32) -> u32 {
+    snap(f64::from(side) * f64::from(picture_other) / f64::from(picture_side))
+}
+
+/// Down to a step, and at least one.
+fn snap(side: f64) -> u32 {
+    ((side as u32) / STEP).max(1) * STEP
 }
 
 #[cfg(test)]
@@ -105,5 +126,10 @@ mod tests {
         assert_eq!(fit((480, 640), (832, 480)), (480, 640));
         assert_eq!(fit((1080, 1920), (832, 480)), (464, 832));
         assert_eq!(fit((3, 2), (1024, 1024)), (16, 16));
+        // Too thin to keep its shape: the long side is cut to the budget.
+        let (w, h) = fit((8, 2_000_000), (1024, 1024));
+        assert_eq!(w, 16);
+        assert!(u64::from(w) * u64::from(h) <= 1024 * 1024, "{h}");
+        assert_eq!(matching(512, 1920, 1080), 288);
     }
 }

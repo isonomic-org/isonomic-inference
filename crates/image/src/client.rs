@@ -194,12 +194,14 @@ impl ImageWorker {
 }
 
 /// Submit a job; its id once taken. A failure says whether the server may
-/// have taken it all the same: unless it answered with a refusal, it may.
+/// have taken it all the same: unless it answered with an error status, it
+/// may.
 async fn submit(socket: &Path, path: &str, json: Vec<u8>) -> Result<String, (ImageError, Settled)> {
     let answer = send(socket, Method::POST, path, Some(json))
         .await
         .map_err(|err| (err, Settled::Busy))?;
-    let taken = answer.status == StatusCode::ACCEPTED;
+    // Any success may mean it was taken, even one not in the server's API.
+    let taken = answer.status.is_success();
     let settled = if taken { Settled::Busy } else { Settled::Idle };
     read::<Submitted>(answer, StatusCode::ACCEPTED)
         .map(|submitted| submitted.id)

@@ -39,7 +39,9 @@ pub const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 /// other machines, other pages) or let it fetch models. With those that
 /// make it print and exit instead of serving. Short forms are listed with
 /// their long ones; the list is checked against the pinned server's option
-/// tables (which have no PhotoMaker options).
+/// tables (which have no PhotoMaker options). That server matches each
+/// option whole and takes its value as the next argument, so a value glued
+/// on (`-t8`, `--threads=8`) is never read as one of these.
 pub const RESERVED_ARGS: &[&str] = &[
     // Listening and access.
     "--listen-ip",

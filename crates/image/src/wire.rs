@@ -8,7 +8,7 @@ use bytes::Bytes;
 use serde::{Deserialize, Serialize};
 
 use crate::config::{Defaults, Family};
-use crate::size::{fit, picture_size};
+use crate::size::{fit, matching, picture_size};
 
 /// The longest video asked for, in frames: ten seconds at 16 a second.
 pub const MAX_VIDEO_FRAMES: u32 = 161;
@@ -149,8 +149,10 @@ impl VideoBody {
     }
 }
 
-/// The size asked for: the request's, else the starting picture's shape
-/// within the model's usual size, else the model's usual size.
+/// The size asked for. Starting from a picture whose size can be read:
+/// both sides as set; one side as set and the other in the picture's
+/// shape; or, with neither, the picture's shape within the model's usual
+/// size. Otherwise each side as set, or the usual one.
 fn size(
     defaults: &Defaults,
     width: Option<u32>,
@@ -158,11 +160,15 @@ fn size(
     image: &Option<Bytes>,
 ) -> (u32, u32) {
     let usual = (defaults.width, defaults.height);
-    let base = image
-        .as_deref()
-        .and_then(picture_size)
-        .map_or(usual, |picture| fit(picture, usual));
-    (width.unwrap_or(base.0), height.unwrap_or(base.1))
+    let Some((pw, ph)) = image.as_deref().and_then(picture_size) else {
+        return (width.unwrap_or(usual.0), height.unwrap_or(usual.1));
+    };
+    match (width, height) {
+        (Some(w), Some(h)) => (w, h),
+        (Some(w), None) => (w, matching(w, pw, ph)),
+        (None, Some(h)) => (matching(h, ph, pw), h),
+        (None, None) => fit((pw, ph), usual),
+    }
 }
 
 fn seed(seed: Option<u32>) -> i64 {
@@ -315,6 +321,12 @@ mod tests {
             (body["width"].clone(), body["height"].clone()),
             (832.into(), 464.into())
         );
+        let narrower = ImageRequest {
+            width: Some(512),
+            ..edit
+        };
+        let body = serde_json::to_value(ImageBody::new(Family::Flux2Klein, &narrower)).unwrap();
+        assert_eq!(body["height"], 288);
     }
 
     #[test]
