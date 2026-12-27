@@ -22,8 +22,8 @@ pub struct SpeechRequest {
 }
 
 /// The longest music asked for, in seconds: ten minutes. Its answer, a
-/// 16-bit 48 kHz stereo WAV file as Base64, then stays well under the
-/// answer cap.
+/// 48 kHz stereo WAV file as Base64, then stays under the answer cap
+/// whether its samples are 16-bit (as the server's API says) or 32-bit.
 pub const MAX_MUSIC_SECS: f32 = 600.0;
 
 /// Music to make.

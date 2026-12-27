@@ -228,7 +228,13 @@ fn owned_args(
             "--port".into(),
             addr.port().to_string().into(),
         ],
-        WorkerAddress::Unix(_) => vec!["--host".into(), addr.to_string().into()],
+        WorkerAddress::Unix(path) => {
+            // Built from the path's own bytes: text would change a name
+            // that is not UTF-8.
+            let mut host = OsString::from("unix:");
+            host.push(path.as_os_str());
+            vec!["--host".into(), host]
+        }
     };
     args.extend([
         "--no-ui".into(),
@@ -303,6 +309,15 @@ mod tests {
             ]
         );
         assert_eq!(strings((cfg.to_spec().args)(&addr)), args[..17]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_socket_path_that_is_not_text_is_passed_as_it_is() {
+        use std::os::unix::ffi::{OsStrExt, OsStringExt};
+        let path = PathBuf::from(OsString::from_vec(b"/run/m\xe9/a.sock".to_vec()));
+        let args = config(Family::Kokoro).server_args(&WorkerAddress::Unix(path));
+        assert_eq!(args[1].as_bytes(), b"unix:/run/m\xe9/a.sock");
     }
 
     #[test]

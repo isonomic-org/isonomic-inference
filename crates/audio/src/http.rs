@@ -15,9 +15,10 @@ use hyper_util::rt::TokioIo;
 #[cfg(unix)]
 use tokio::net::UnixStream;
 
-/// The most an answer may hold: ten minutes of 48 kHz stereo sound as
-/// Base64, with room to spare.
-pub const MAX_ANSWER_BYTES: usize = 256 * 1024 * 1024;
+/// The most an answer may hold. The server's API gives sound as 16-bit
+/// WAV: ten minutes of 48 kHz stereo is about 154 MB as Base64. The cap
+/// leaves room for twice that, so even 32-bit sound of that length fits.
+pub const MAX_ANSWER_BYTES: usize = 512 * 1024 * 1024;
 
 /// An answer's status and body.
 #[derive(Debug)]

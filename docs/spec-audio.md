@@ -40,7 +40,8 @@ lifecycle is the worker's ([spec-worker.md](spec-worker.md)).
 - `AudioWorker::make_music(MusicRequest)`: `POST /v1/tasks/run` with
   `request: {text, task_route: "text2music", lyrics, duration_sec, seed}`;
   the seed is sent as text so a large one keeps every digit. The answer's
-  `audio` is a Base64 WAV file. A length is more than 0 and at most ten
+  `audio` is a Base64 WAV file (16-bit, as the API says; the 512 MiB cap
+  also fits 32-bit). A length is more than 0 and at most ten
   minutes (`MAX_MUSIC_SECS`), so its answer stays under the cap; any other
   is `Refused` without asking the server.
 - Requests take turns, one at a time per worker, as the server runs one
@@ -55,7 +56,7 @@ lifecycle is the worker's ([spec-worker.md](spec-worker.md)).
   caller gives up once it has been sent does the same: the server is
   stopped, and the turn is kept until it is gone, so the next request
   neither waits behind the unwanted job nor reaches a server being stopped. An answer must start as a WAV file does (`RIFF`,
-  `WAVE`) and is at most `MAX_ANSWER_BYTES` (256 MiB).
+  `WAVE`) and is at most `MAX_ANSWER_BYTES` (512 MiB).
 - A 4xx answer of type `invalid_request_error` (an unknown voice, an option
   the model does not take) is `AudioError::Refused`; any other failure is
   `AudioError::Failed`. Speech from a music model, or music from a voice,
