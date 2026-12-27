@@ -8,6 +8,7 @@ use bytes::Bytes;
 use serde::{Deserialize, Serialize};
 
 use crate::config::{Defaults, Family};
+use crate::size::{fit, picture_size};
 
 /// The longest video asked for, in frames: ten seconds at 16 a second.
 pub const MAX_VIDEO_FRAMES: u32 = 161;
@@ -17,7 +18,8 @@ pub const MAX_VIDEO_FRAMES: u32 = 161;
 pub struct ImageRequest {
     pub prompt: String,
     pub negative_prompt: Option<String>,
-    /// Size in pixels; `None` for the model's usual size.
+    /// Size in pixels; `None` for the model's usual size, or, starting from
+    /// a picture, its shape at no more pixels than that.
     pub width: Option<u32>,
     pub height: Option<u32>,
     /// Sampling steps; `None` for the model's usual count.
@@ -93,11 +95,12 @@ pub(crate) struct ImageBody {
 impl ImageBody {
     pub fn new(family: Family, request: &ImageRequest) -> Self {
         let defaults = family.defaults();
+        let (width, height) = size(&defaults, request.width, request.height, &request.image);
         Self {
             prompt: request.prompt.clone(),
             negative_prompt: request.negative_prompt.clone().unwrap_or_default(),
-            width: request.width.unwrap_or(defaults.width),
-            height: request.height.unwrap_or(defaults.height),
+            width,
+            height,
             seed: seed(request.seed),
             batch_count: 1,
             // An edit's picture is a reference the model follows.
@@ -128,11 +131,12 @@ pub(crate) struct VideoBody {
 impl VideoBody {
     pub fn new(family: Family, request: &VideoRequest) -> Self {
         let defaults = family.defaults();
+        let (width, height) = size(&defaults, request.width, request.height, &request.image);
         Self {
             prompt: request.prompt.clone(),
             negative_prompt: request.negative_prompt.clone().unwrap_or_default(),
-            width: request.width.unwrap_or(defaults.width),
-            height: request.height.unwrap_or(defaults.height),
+            width,
+            height,
             seed: seed(request.seed),
             video_frames: request.frames.unwrap_or(33),
             fps: request.fps.unwrap_or(16),
@@ -143,6 +147,22 @@ impl VideoBody {
             preview: "none",
         }
     }
+}
+
+/// The size asked for: the request's, else the starting picture's shape
+/// within the model's usual size, else the model's usual size.
+fn size(
+    defaults: &Defaults,
+    width: Option<u32>,
+    height: Option<u32>,
+    image: &Option<Bytes>,
+) -> (u32, u32) {
+    let usual = (defaults.width, defaults.height);
+    let base = image
+        .as_deref()
+        .and_then(picture_size)
+        .map_or(usual, |picture| fit(picture, usual));
+    (width.unwrap_or(base.0), height.unwrap_or(base.1))
 }
 
 fn seed(seed: Option<u32>) -> i64 {
@@ -270,6 +290,31 @@ mod tests {
             let refusal: Refusal = serde_json::from_str(body).unwrap();
             assert_eq!(refusal.message(), "width must be a multiple of 16");
         }
+    }
+
+    #[test]
+    fn a_job_from_a_picture_keeps_its_shape() {
+        let mut photo = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
+        photo.extend(1920u32.to_be_bytes());
+        photo.extend(1080u32.to_be_bytes());
+        let edit = ImageRequest {
+            image: Some(photo.clone().into()),
+            ..Default::default()
+        };
+        let body = serde_json::to_value(ImageBody::new(Family::Flux2Klein, &edit)).unwrap();
+        assert_eq!(
+            (body["width"].clone(), body["height"].clone()),
+            (1360.into(), 768.into())
+        );
+        let frame = VideoRequest {
+            image: Some(photo.into()),
+            ..Default::default()
+        };
+        let body = serde_json::to_value(VideoBody::new(Family::Wan22, &frame)).unwrap();
+        assert_eq!(
+            (body["width"].clone(), body["height"].clone()),
+            (832.into(), 464.into())
+        );
     }
 
     #[test]

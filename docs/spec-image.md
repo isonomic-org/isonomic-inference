@@ -53,14 +53,18 @@ worker's ([spec-worker.md](spec-worker.md)).
   animated WebP picture); the answer names it (`Video::mime_type`).
 - Each family's own settings are the default: Z-Image 8 steps, FLUX.2
   klein 4, both without text guidance; Wan 20 steps, guidance 6, flow
-  shift 3, at 832 × 480. A request may set the size, steps and seed.
+  shift 3, at 832 × 480. A request may set the size, steps and seed. A job
+  from a picture (an edit, or a video from a first frame) with no size
+  keeps the picture's shape (read from its PNG or JPEG header), at no more
+  pixels than the usual size, in steps of 16.
 - A job is submitted (202, with its id) and asked after
   (`GET /sdcpp/v1/jobs/{id}`, every `poll_interval`, 500 ms by default)
   until it is `completed`, `failed` or `cancelled`. An id that is not
   plain letters, digits, `-` and `_` is not put in a path. A job the
   server may have taken but no one can follow has the server stopped
   (`Settled::Busy`), as it may still be at it: its submission got no
-  answer, or a 202 with no id, or its progress can no longer be read. Only
+  answer, or a 202 with no id, or its progress can no longer be read, or
+  it is in a state other than `queued`, `generating` and the three ends. Only
   a submission answered with a refusal leaves the server running.
 - Jobs take turns (`Turns`, [spec-worker.md](spec-worker.md#clients-of-a-worker-on-a-socket)),
   each of at most `request_timeout` (an hour by default,

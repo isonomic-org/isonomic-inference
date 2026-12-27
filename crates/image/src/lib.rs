@@ -6,6 +6,7 @@
 
 mod client;
 mod config;
+mod size;
 mod wire;
 
 pub use client::{ImageError, ImageWorker, Png, Video, MAX_ANSWER_BYTES};

@@ -84,6 +84,9 @@ async fn answer(request: SocketRequest, seen: Shared) -> (StatusCode, Bytes) {
     if id == "vanish" {
         return (StatusCode::NOT_FOUND, Bytes::new());
     }
+    if id == "odd" {
+        return reply(StatusCode::OK, json!({ "id": id, "status": "paused" }));
+    }
     if first || id == "forever" {
         return reply(StatusCode::OK, json!({ "id": id, "status": "generating" }));
     }
@@ -273,8 +276,9 @@ async fn a_job_past_its_time_limit_has_its_server_stopped() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_job_taken_but_lost_has_its_server_stopped() {
-    // Its progress cannot be read, or its id never came back.
-    for text in ["vanish", "lost"] {
+    // Its progress cannot be read, its id never came back, or it is in a
+    // state not known here.
+    for text in ["vanish", "lost", "odd"] {
         let rig = rig(Family::ZImage, Duration::from_secs(30)).await;
         let pid = rig.worker.supervisor().pid().await.unwrap();
         let err = rig.worker.make_image(&prompt(text)).await.unwrap_err();

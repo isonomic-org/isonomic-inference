@@ -230,7 +230,13 @@ async fn follow(
                     "the job {status}: {message}"
                 ))));
             }
-            _ => clock.sleep(poll_interval).await,
+            "queued" | "generating" => clock.sleep(poll_interval).await,
+            // Not a state it is known to have: it cannot be followed.
+            other => {
+                return Err(ImageError::Failed(format!(
+                    "the job is in a state not known here: {other:?}"
+                )))
+            }
         }
     }
 }
