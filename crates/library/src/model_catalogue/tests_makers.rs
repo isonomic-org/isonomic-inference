@@ -106,6 +106,17 @@ fn a_mark_is_one_or_two_letters_and_a_logo_file_must_exist() {
     assert_eq!(bare.mark(), Mark::Monogram("X"));
     let odd: Maker = serde_json::from_str(r#"{"id":"y","name":"(beta) Foo"}"#).unwrap();
     assert_eq!(odd.mark(), Mark::Monogram("b"));
+    // A logo this build lacks shows the monogram instead.
+    let mut newer = Catalogue::builtin().maker("silero").unwrap().clone();
+    newer.logo = Some(Logo {
+        file: "silero.svg".into(),
+        permission: LogoPermission::Granted,
+        granted_by: Some("someone".into()),
+        source: "somewhere".into(),
+        tile: Tile::Auto,
+        terms: None,
+    });
+    assert_eq!(newer.mark(), Mark::Monogram("Si"));
     let blank: Maker = serde_json::from_str(r#"{"id":"z","name":""}"#).unwrap();
     assert_eq!(blank.mark(), Mark::Monogram("?"));
     let mut files = Files::builtin();

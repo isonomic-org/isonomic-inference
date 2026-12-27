@@ -37,10 +37,10 @@ pub struct Maker {
 
 impl Maker {
     /// What an app shows for this maker: its logo where a public build may
-    /// show it, and otherwise its monogram.
+    /// show it and this build has the file, and otherwise its monogram.
     pub fn mark(&self) -> Mark<'_> {
         match &self.logo {
-            Some(logo) if logo.permission.may_show_publicly() => Mark::Logo(logo),
+            Some(logo) if logo.permission.may_show_publicly() && logo.is_here() => Mark::Logo(logo),
             _ if self.mark.is_empty() => {
                 let first = self.name.char_indices().find(|(_, c)| c.is_alphanumeric());
                 Mark::Monogram(first.map_or("?", |(at, c)| &self.name[at..at + c.len_utf8()]))
@@ -79,6 +79,11 @@ pub struct Logo {
 }
 
 impl Logo {
+    /// Whether this build has the file, in a format an app can draw.
+    pub fn is_here(&self) -> bool {
+        self.media_type().is_some() && super::logo_bytes(&self.file).is_some()
+    }
+
     /// The file's media type, from its ending.
     pub fn media_type(&self) -> Option<&'static str> {
         let (_, ending) = self.file.rsplit_once('.')?;

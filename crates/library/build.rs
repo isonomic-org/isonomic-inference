@@ -13,8 +13,13 @@ fn main() {
     println!("cargo:rerun-if-changed={}", dir.display());
     let mut names: Vec<String> = fs::read_dir(&dir)
         .expect("catalogue/logos exists")
-        .map(|entry| entry.expect("a readable entry").file_name())
-        .map(|name| name.into_string().expect("logo file names are plain"))
+        .map(|entry| entry.expect("a readable entry"))
+        .filter(|entry| entry.file_type().is_ok_and(|t| t.is_file()))
+        .map(|entry| entry.file_name().into_string().expect("plain file names"))
+        .filter(|name| {
+            let ending = name.rsplit_once('.').map(|(_, e)| e);
+            !name.starts_with('.') && matches!(ending, Some("svg" | "png" | "jpg" | "jpeg"))
+        })
         .collect();
     names.sort();
     let mut table = String::from("const LOGOS: &[(&str, &[u8])] = &[\n");
