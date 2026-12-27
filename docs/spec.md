@@ -114,6 +114,11 @@ The lifecycle of one external program that serves one model: its start,
 probes, restarts, unloads, environment and address. Specified in
 [spec-worker.md](spec-worker.md).
 
+### audio
+
+Voice and music: the audio.cpp server on a private socket, for speech and
+music requests. Specified in [spec-audio.md](spec-audio.md).
+
 ### llama
 
 The llama.cpp server as a worker: its command line (`--host`, `--port`,
