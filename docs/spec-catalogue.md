@@ -116,14 +116,15 @@ list that refreshes by itself comes later.
 
 ## The record an engine sends
 
+`Catalogue::records()` is what an engine sends to apps: one record for each
+usable package, so an app built before a kind existed never meets one.
 `Package::record()` gives a `CatalogueRecord`, flat, for apps: `id` (the
 package), `model`, `name`, `kind`, `jobs`, `accepts`, `makes`, `about`,
 `maker` (the whole maker), `family` (`id`, `name`), `links`, `licence` (the
 whole licence), `released`, `parameters`, `languages`, `abilities`,
 `engine`, `quantisation`, `download_bytes` (all its files), `min_ram_gb`,
 `proven` (our engine has loaded it and had an answer: the entry is not a
-draft), `usable` (proven, and its engine is ready: an app offers only
-these) and `published_by` (the Hugging Face account that put the files up,
+draft) and `published_by` (the Hugging Face account that put the files up,
 when it is not the model card's, such as `unsloth`).
 
 ## What is in it

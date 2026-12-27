@@ -210,6 +210,13 @@ impl Catalogue {
         self.packages().filter(Package::usable)
     }
 
+    /// What an engine sends to apps: the record of every usable package,
+    /// in manifest order. A package nothing here can run is never sent, so
+    /// an app built before its kind existed still reads every record.
+    pub fn records(&self) -> Vec<CatalogueRecord> {
+        self.usable().map(|p| p.record()).collect()
+    }
+
     /// The record for the model a manifest entry is a package of.
     pub fn model_of(&self, entry: &ModelEntry) -> Option<&ModelRecord> {
         self.model(entry.family.as_deref()?)

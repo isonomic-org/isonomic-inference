@@ -141,7 +141,8 @@ pub struct Engine {
     pub formats: Vec<ModelFormat>,
     /// True once this repository runs the engine: its models can be used.
     /// Until then they are listed for planning only, and their kind is not
-    /// shown ([`super::Catalogue::kinds`]).
+    /// shown ([`super::Catalogue::kinds`]). Left out, it is not.
+    #[serde(default)]
     pub ready: bool,
 }
 

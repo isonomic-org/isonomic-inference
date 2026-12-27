@@ -92,7 +92,6 @@ fn the_builtin_catalogue_loads_and_gives_every_package_a_full_record() {
         assert!(!record.jobs.is_empty() && !record.accepts.is_empty());
         assert_eq!(record.download_bytes, package.entry.meta.size_bytes);
         assert_eq!(record.proven, !package.entry.draft);
-        assert_eq!(record.usable, record.proven && package.engine.ready);
     }
     // 27 for chat, 6 for search by meaning, 1 for sorting results: the 34
     // local models; three speech packages of two models; and the first
@@ -314,6 +313,19 @@ fn a_package_takes_every_filled_fact_from_its_record() {
     assert_eq!(entry.meta.license.name, "Apache-2.0");
     assert_eq!(entry.meta.license.url, "https://example.invalid/licence");
     assert!(entry.meta.license.commercial_use);
+}
+
+#[test]
+fn apps_are_sent_records_of_usable_packages_only() {
+    let catalogue = Catalogue::builtin();
+    let records = catalogue.records();
+    let usable: Vec<_> = catalogue.usable().map(|p| p.record()).collect();
+    assert_eq!(records, usable);
+    assert!(!records.is_empty());
+    // So an app that knows only the earlier kinds reads every one.
+    assert!(records
+        .iter()
+        .all(|r| r.kind != Kind::Image && r.kind != Kind::Voice));
 }
 
 #[test]
