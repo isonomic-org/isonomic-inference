@@ -148,15 +148,17 @@ fn private_dir(dir: &Path) -> std::io::Result<()> {
     if meta.permissions().mode() & 0o077 != 0 {
         return refuse("others can open it");
     }
-    // A folder above that others may write in, without the sticky bit that
-    // stops them renaming what is not theirs, would let them swap this one.
-    for above in dir
-        .ancestors()
-        .skip(1)
-        .filter(|p| !p.as_os_str().is_empty())
-    {
-        let mode = std::fs::metadata(above)?.permissions().mode();
-        if mode & 0o022 != 0 && mode & 0o1000 == 0 {
+    // Whoever can rename a folder above could swap this one: its owner, and
+    // anyone who may write in it unless the sticky bit stops them renaming
+    // what is not theirs. So every folder above, as it really is (links
+    // resolved, from the root), must be this user's or root's, and closed
+    // to others' writes or sticky.
+    let real = std::fs::canonicalize(dir)?;
+    for above in real.ancestors().skip(1) {
+        let meta = std::fs::metadata(above)?;
+        let mode = meta.permissions().mode();
+        let owner_ok = meta.uid() == me || meta.uid() == 0;
+        if !owner_ok || (mode & 0o022 != 0 && mode & 0o1000 == 0) {
             return refuse("a folder above it can be changed by others");
         }
     }
@@ -230,6 +232,11 @@ mod tests {
             socket_in(&inside, "w").is_err(),
             "a folder others can change is above"
         );
+
+        // A link above that leads into the shared folder is followed.
+        let via = root.path().join("via");
+        std::os::unix::fs::symlink(&shared, &via).unwrap();
+        assert!(socket_in(&via.join("inner2"), "w").is_err());
 
         let deep = real.join("d".repeat(MAX_SOCKET_PATH));
         assert!(socket_in(&deep, "w").is_err());
