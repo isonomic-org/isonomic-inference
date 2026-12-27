@@ -17,7 +17,9 @@ use serde::Serialize;
 use crate::config::{AudioConfig, Family};
 use crate::http::{post_json, Answer};
 use crate::turn::Turn;
-use crate::wire::{ErrorBody, MusicRequest, SpeechBody, SpeechRequest, TaskBody, TaskResult};
+use crate::wire::{
+    ErrorBody, MusicRequest, SpeechBody, SpeechRequest, TaskBody, TaskResult, MAX_MUSIC_SECS,
+};
 
 /// Why a request got no sound.
 #[derive(Debug, thiserror::Error)]
@@ -105,6 +107,15 @@ impl AudioWorker {
     pub async fn make_music(&self, request: &MusicRequest) -> Result<Wav, AudioError> {
         if self.family.speaks() {
             return Err(AudioError::WrongJob("voice"));
+        }
+        if let Some(secs) = request.duration_secs {
+            if !(secs > 0.0 && secs <= MAX_MUSIC_SECS) {
+                return Err(AudioError::Refused {
+                    message: format!(
+                        "music lasts more than 0 and at most {MAX_MUSIC_SECS} seconds, not {secs}"
+                    ),
+                });
+            }
         }
         let answer = self
             .post("/v1/tasks/run", &TaskBody::music(request))

@@ -20,8 +20,8 @@ mod wire;
 
 pub use client::{AudioError, AudioWorker, Wav};
 pub use config::{
-    AudioConfig, Backend, Family, DEFAULT_REQUEST_TIMEOUT, HEALTH_PATH, MODEL_ID, RESERVED_ARGS,
-    WORKER_NAME,
+    AudioConfig, Backend, Family, DEFAULT_REQUEST_TIMEOUT, HEALTH_PATH, MODEL_ID, PROBE_TIMEOUT,
+    RESERVED_ARGS, WORKER_NAME,
 };
 pub use http::MAX_ANSWER_BYTES;
-pub use wire::{MusicRequest, SpeechRequest};
+pub use wire::{MusicRequest, SpeechRequest, MAX_MUSIC_SECS};

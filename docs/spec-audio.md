@@ -14,6 +14,9 @@ lifecycle is the worker's ([spec-worker.md](spec-worker.md)).
 - **One model.** `--task`, `--family` and `--model` name the one model file,
   served under the id `model` (`--model-id`, `MODEL_ID`).
   `--max-loaded-models 1`. Its web pages are off (`--no-ui`).
+- **Health.** `GET /health`, which the server answers on a thread of its
+  own, also during a job. Each probe may take 10 s (`PROBE_TIMEOUT`), not
+  the worker's 2 s, since a job may keep every core busy.
 - **Backend.** Always passed, since the server's own default is CUDA:
   `metal` on macOS, `cpu` elsewhere (`Backend::for_this_machine`).
 - **Owned arguments.** `RESERVED_ARGS` may not be set as extras: where it
@@ -37,7 +40,9 @@ lifecycle is the worker's ([spec-worker.md](spec-worker.md)).
 - `AudioWorker::make_music(MusicRequest)`: `POST /v1/tasks/run` with
   `request: {text, task_route: "text2music", lyrics, duration_sec, seed}`;
   the seed is sent as text so a large one keeps every digit. The answer's
-  `audio` is a Base64 WAV file.
+  `audio` is a Base64 WAV file. A length is more than 0 and at most ten
+  minutes (`MAX_MUSIC_SECS`), so its answer stays under the cap; any other
+  is `Refused` without asking the server.
 - Requests take turns, one at a time per worker, as the server runs one
   job at a time. Each starts the server if needed and keeps the model
   loaded while it waits and until its answer is in. Its own turn lasts at

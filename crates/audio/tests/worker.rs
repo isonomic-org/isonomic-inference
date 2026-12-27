@@ -202,6 +202,25 @@ async fn music_is_a_task_whose_sound_comes_back_in_base64() {
     assert_eq!(&wav.0[..], WAV);
     let (path, body) = last_request(&rig.seen);
     assert_eq!(path, "/v1/tasks/run");
+    // Too long, or no length at all, is turned down before the server.
+    for secs in [0.0, -1.0, 601.0, f32::NAN] {
+        let long = MusicRequest {
+            duration_secs: Some(secs),
+            ..request.clone()
+        };
+        let err = rig.worker.make_music(&long).await.unwrap_err();
+        assert!(matches!(err, AudioError::Refused { .. }), "{secs}: {err}");
+    }
+    assert_eq!(last_request(&rig.seen).0, "/v1/tasks/run");
+    assert_eq!(
+        rig.seen
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(p, _)| p == "/v1/tasks/run")
+            .count(),
+        1
+    );
     assert_eq!(body["request"]["task_route"], "text2music");
     assert_eq!(body["request"]["seed"], "7");
     assert!(matches!(

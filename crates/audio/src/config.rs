@@ -18,6 +18,10 @@ pub const HEALTH_PATH: &str = "/health";
 /// The id the one model is served under; every request names it.
 pub const MODEL_ID: &str = "model";
 
+/// The longest wait for one health answer: longer than the worker's
+/// default, for a server whose job keeps every core busy.
+pub const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
+
 /// The longest wait for one answer by default: making a long piece of music
 /// on the processor can take many minutes.
 pub const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(30 * 60);
@@ -200,6 +204,10 @@ impl AudioConfig {
         spec.extra_args = self.extra_args.clone();
         spec.reserved_args = RESERVED_ARGS.iter().map(|a| a.to_string()).collect();
         spec.idle_unload = self.idle_unload;
+        // The server answers its health path on a thread of its own, also
+        // during a job, but a job may keep every core busy: a longer wait
+        // keeps a slow answer from counting as a hung server.
+        spec.probe_timeout = PROBE_TIMEOUT;
         spec
     }
 }
@@ -318,6 +326,7 @@ mod tests {
         );
         assert_eq!(spec.secret, SecretMode::Disabled);
         assert_eq!(spec.idle_unload, Some(Duration::from_secs(300)));
+        assert_eq!(spec.probe_timeout, PROBE_TIMEOUT);
         assert!(spec.validate().is_ok());
     }
 

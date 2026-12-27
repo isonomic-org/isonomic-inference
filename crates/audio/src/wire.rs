@@ -21,6 +21,11 @@ pub struct SpeechRequest {
     pub speed: Option<f32>,
 }
 
+/// The longest music asked for, in seconds: ten minutes. Its answer, a
+/// 16-bit 48 kHz stereo WAV file as Base64, then stays well under the
+/// answer cap.
+pub const MAX_MUSIC_SECS: f32 = 600.0;
+
 /// Music to make.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct MusicRequest {
@@ -28,7 +33,8 @@ pub struct MusicRequest {
     pub prompt: String,
     /// Words to sing; `None` for music without them.
     pub lyrics: Option<String>,
-    /// Length in seconds; `None` lets the model choose.
+    /// Length in seconds, more than 0 and at most [`MAX_MUSIC_SECS`];
+    /// `None` lets the model choose.
     pub duration_secs: Option<f32>,
     /// The same seed and request make the same music.
     pub seed: Option<u64>,
