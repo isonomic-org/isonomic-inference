@@ -22,6 +22,7 @@ use serde_json::{Map, Value};
 use crate::describe::ModelFormat;
 use crate::download::ModelSpec;
 use crate::manifest_check;
+pub use crate::model_files::pinned_revision;
 use crate::model_files::ModelFile;
 use crate::model_parts::ModelPart;
 
@@ -144,18 +145,6 @@ impl ModelEntry {
     pub fn source_revision(&self) -> Option<&str> {
         pinned_revision(&self.source_url)
     }
-}
-
-/// The 40-character commit hash a `…/resolve/<revision>/<file>` address is
-/// pinned to; `None` for a branch, a tag or no revision at all.
-pub fn pinned_revision(url: &str) -> Option<&str> {
-    let (_, rest) = url.split_once("/resolve/")?;
-    let (revision, file) = rest.split_once('/')?;
-    let is_commit = revision.len() == 40
-        && revision
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
-    (is_commit && !file.is_empty()).then_some(revision)
 }
 
 #[derive(Debug, Deserialize)]

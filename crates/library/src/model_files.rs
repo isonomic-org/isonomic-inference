@@ -143,6 +143,18 @@ pub(crate) fn split_name(stem: &str, part: usize, count: usize) -> String {
     format!("{stem}-{part:05}-of-{count:05}.gguf")
 }
 
+/// The 40-character commit hash a `…/resolve/<revision>/<file>` address is
+/// pinned to; `None` for a branch, a tag or no revision at all.
+pub fn pinned_revision(url: &str) -> Option<&str> {
+    let (_, rest) = url.split_once("/resolve/")?;
+    let (revision, file) = rest.split_once('/')?;
+    let is_commit = revision.len() == 40
+        && revision
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+    (is_commit && !file.is_empty()).then_some(revision)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{split_name, split_part, split_stem};
