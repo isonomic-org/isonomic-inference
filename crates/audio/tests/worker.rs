@@ -46,6 +46,10 @@ async fn answer(
             std::future::pending::<()>().await;
             unreachable!()
         }
+        "/v1/audio/speech" if json["voice"] == "slow" => {
+            tokio::time::sleep(Duration::from_millis(400)).await;
+            (StatusCode::OK, Bytes::from_static(WAV))
+        }
         "/v1/audio/speech" if json["voice"] == "nobody" => (
             StatusCode::BAD_REQUEST,
             Bytes::from_static(
@@ -124,7 +128,7 @@ fn last_request(seen: &Seen) -> (String, serde_json::Value) {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn speech_is_asked_for_over_the_socket_and_comes_back_as_a_wav_file() {
-    let (rig, socket) = rig(Family::Kokoro, Duration::from_millis(300)).await;
+    let (rig, socket) = rig(Family::Kokoro, Duration::from_millis(600)).await;
     let at = |flag: &str| rig.args[rig.args.iter().position(|a| a == flag).unwrap() + 1].clone();
     assert_eq!(at("--family"), "kokoro_tts");
     assert_eq!(at("--backend"), "cpu");
@@ -153,6 +157,16 @@ async fn speech_is_asked_for_over_the_socket_and_comes_back_as_a_wav_file() {
         matches!(&err, AudioError::Refused { message } if message.contains("nobody")),
         "{err}"
     );
+
+    // Requests take turns, and the time limit counts only a request's own
+    // turn: the second of two slow ones waits longer than the limit in all,
+    // and is still answered.
+    let slow = SpeechRequest {
+        voice: Some("slow".into()),
+        ..Default::default()
+    };
+    let (one, two) = tokio::join!(rig.worker.speak(&slow), rig.worker.speak(&slow));
+    assert!(one.is_ok() && two.is_ok(), "{one:?} {two:?}");
 
     // A server that never answers is given up on and stopped, so the next
     // request does not wait behind its job.

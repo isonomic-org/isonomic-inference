@@ -38,12 +38,15 @@ lifecycle is the worker's ([spec-worker.md](spec-worker.md)).
   `request: {text, task_route: "text2music", lyrics, duration_sec, seed}`;
   the seed is sent as text so a large one keeps every digit. The answer's
   `audio` is a Base64 WAV file.
-- Each request starts the server if needed and keeps the model loaded until
-  its answer is in, for at most `request_timeout` (30 minutes by default,
+- Requests take turns, one at a time per worker, as the server runs one
+  job at a time. Each starts the server if needed and keeps the model
+  loaded while it waits and until its answer is in. Its own turn lasts at
+  most `request_timeout` (30 minutes by default,
   `DEFAULT_REQUEST_TIMEOUT`, on the supervisor's clock); a request still
   waiting then fails and the server is stopped, so a hung server neither
   holds the model forever nor makes later requests wait behind its job;
-  the next request starts a fresh one. An answer must start as a WAV file does (`RIFF`,
+  the next request starts a fresh one (unless the server has meanwhile
+  been restarted, and so is not busy with that job). An answer must start as a WAV file does (`RIFF`,
   `WAVE`) and is at most `MAX_ANSWER_BYTES` (256 MiB).
 - A 4xx answer of type `invalid_request_error` (an unknown voice, an option
   the model does not take) is `AudioError::Refused`; any other failure is
