@@ -3,7 +3,7 @@
 
 //! Lifecycle of a model worker process.
 //!
-//! Spec: docs/spec.md. Status and deviations: docs/status.md.
+//! Spec: docs/spec-worker.md. Status and deviations: docs/status.md.
 //!
 //! A worker is an external program that serves one model. This crate starts
 //! it lazily on the first request, probes it until healthy, probes it again
