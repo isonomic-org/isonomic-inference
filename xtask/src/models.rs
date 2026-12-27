@@ -3,16 +3,22 @@
 
 //! `cargo xtask models` and `cargo xtask fetch`.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use isonomic_inference_core::ModelRef;
-use isonomic_model_library::{ensure_model, DownloadProgress, Manifest};
+use isonomic_model_library::{ensure_model, Catalogue, DownloadProgress, Manifest, ModelSpec};
 
 use crate::args::Args;
 
+/// Every package in the catalogue, those of engines that are not ready
+/// too: the tools check and fetch what apps cannot be offered yet.
+pub fn every_package() -> Manifest {
+    Catalogue::builtin().into_manifest()
+}
+
 /// Print the manifest.
 pub fn list() -> Result<(), String> {
-    let manifest = Manifest::builtin();
+    let manifest = every_package();
     let default_chat = &manifest.default_chat().meta.id;
     let default_embed = manifest.default_embeddings().map(|e| &e.meta.id);
     for entry in manifest.entries() {
@@ -51,12 +57,25 @@ pub fn fetch(argv: &[String]) -> Result<(), String> {
     let [id] = args.positional.as_slice() else {
         return Err("usage: cargo xtask fetch <model-id> [--dir <dir>]".to_string());
     };
-    let manifest = Manifest::builtin();
+    let manifest = every_package();
     let entry = manifest
         .get(&ModelRef::new(id.as_str()))
         .ok_or_else(|| format!("no model named {id}; run `cargo xtask models`"))?;
     let dir = PathBuf::from(args.get("dir").unwrap_or("models"));
-    let spec = entry.spec();
+    for spec in entry.specs() {
+        fetch_one(&spec, &dir)?;
+    }
+    if entry.draft {
+        crate::note!(
+            "note: this hash is now confirmed by a real download; \
+             the entry's draft flag in crates/library/models.json can be cleared"
+        );
+    }
+    Ok(())
+}
+
+/// Download one file and verify it.
+fn fetch_one(spec: &ModelSpec, dir: &Path) -> Result<(), String> {
     crate::note!("fetching {} into {}", spec.file_name, dir.display());
 
     let mut last_percent = u64::MAX;
@@ -76,13 +95,7 @@ pub fn fetch(argv: &[String]) -> Result<(), String> {
         DownloadProgress::Cached => crate::note!("already downloaded and verified"),
         DownloadProgress::Done => crate::note!("downloaded and verified"),
     };
-    let path = crate::block_on(ensure_model(&spec, &dir, report)).map_err(|e| e.to_string())?;
+    let path = crate::block_on(ensure_model(spec, dir, report)).map_err(|e| e.to_string())?;
     crate::note!("{}", path.display());
-    if entry.draft {
-        crate::note!(
-            "note: this hash is now confirmed by a real download; \
-             the entry's draft flag in crates/library/models.json can be cleared"
-        );
-    }
     Ok(())
 }

@@ -117,8 +117,11 @@ list that refreshes by itself comes later.
 ## The record an engine sends
 
 `Catalogue::records()` is what an engine sends to apps: one record for each
-package whose engine is ready, each with `proven`, so an app built before a
-kind existed never meets one.
+usable package, so each is of a kind `kinds()` shows. Marking an engine
+ready adds records of its kinds, so apps (the SDK's record) must know those
+kinds before an engine that serves them is marked ready. The `cargo xtask`
+tools (`models`, `fetch`, `check`) work on every package, those of engines
+that are not ready too.
 `Package::record()` gives a `CatalogueRecord`, flat, for apps: `id` (the
 package), `model`, `name`, `kind`, `jobs`, `accepts`, `makes`, `about`,
 `maker` (the whole maker), `family` (`id`, `name`), `links`, `licence` (the

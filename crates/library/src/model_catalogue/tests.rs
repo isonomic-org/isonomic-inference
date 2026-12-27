@@ -316,23 +316,14 @@ fn a_package_takes_every_filled_fact_from_its_record() {
 }
 
 #[test]
-fn apps_are_sent_records_of_ready_engines_only() {
+fn apps_are_sent_records_of_usable_packages_of_shown_kinds() {
     let catalogue = Catalogue::builtin();
     let records = catalogue.records();
-    let manifest = Manifest::builtin();
-    let ids: Vec<&str> = records.iter().map(|r| r.id.as_str()).collect();
-    let listed: Vec<&str> = manifest
-        .entries()
-        .iter()
-        .map(|e| e.meta.id.as_str())
-        .collect();
-    assert_eq!(ids, listed);
-    // Drafts of ready engines are sent, marked.
-    assert!(records.iter().any(|r| !r.proven));
-    // So an app that knows only the earlier kinds reads every one.
-    assert!(records
-        .iter()
-        .all(|r| r.kind != Kind::Image && r.kind != Kind::Voice));
+    let usable: Vec<_> = catalogue.usable().map(|p| p.record()).collect();
+    assert_eq!(records, usable);
+    assert!(records.iter().all(|r| r.proven));
+    let kinds = catalogue.kinds();
+    assert!(records.iter().all(|r| kinds.contains(&r.kind)));
 }
 
 #[test]
