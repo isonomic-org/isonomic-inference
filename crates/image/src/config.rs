@@ -6,7 +6,7 @@
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use isonomic_worker::{HttpProbe, ListenOn, SecretMode, WorkerAddress, WorkerError, WorkerSpec};
@@ -39,7 +39,7 @@ pub const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 /// other machines, other pages) or let it fetch models. With those that
 /// make it print and exit instead of serving. Short forms are listed with
 /// their long ones; the list is checked against the pinned server's option
-/// tables.
+/// tables (which have no PhotoMaker options).
 pub const RESERVED_ARGS: &[&str] = &[
     // Listening and access.
     "--listen-ip",
@@ -263,6 +263,7 @@ impl ImageConfig {
     /// all three files.
     pub fn to_spec(&self) -> WorkerSpec {
         let owned = Owned::of(self);
+        let resolved = Arc::clone(&owned.checked);
         let mut spec = WorkerSpec::new(
             WORKER_NAME,
             self.binary_path.clone(),
@@ -282,34 +283,47 @@ impl ImageConfig {
         spec.start_timeout = START_TIMEOUT;
         let work_dir = self.work_dir.clone();
         spec.preflight = Some(Arc::new(move |_clock| {
-            let made = make_folders(&work_dir).map_err(WorkerError::Io);
+            let made = make_folders(&work_dir)
+                .map(|checked| *resolved.lock().expect("folder lock") = Some(checked))
+                .map_err(WorkerError::Io);
             Box::pin(std::future::ready(made))
         }));
         spec
     }
 }
 
-/// The server's folders, inside `work_dir`.
-const FOLDERS: [&str; 3] = ["models", "scripts", "output"];
+/// The server's folders, inside `work_dir`, and the options that name
+/// them. Every folder it reads is named, so none is left at its default,
+/// the folder it starts in: LoRAs and embeddings named in a prompt are
+/// looked for only in its own empty ones.
+const FOLDERS: [(&str, &str); 6] = [
+    ("--model-dir", "models"),
+    ("--dgl-dir", "scripts"),
+    ("--output-dir", "output"),
+    ("--lora-model-dir", "loras"),
+    ("--embd-dir", "embeddings"),
+    ("--hires-upscalers-dir", "upscalers"),
+];
 
 /// Make the server's folders before each start. Each one, and `work_dir`,
 /// must be a real folder this user owns that no one else can enter; one
 /// left from before with wider permissions, or a link, fails the start.
+/// Returns `work_dir` as checked, with links resolved.
 #[cfg(unix)]
-fn make_folders(work_dir: &Path) -> std::io::Result<()> {
+fn make_folders(work_dir: &Path) -> std::io::Result<PathBuf> {
     let work_dir = isonomic_worker::private_dir(work_dir)?;
-    for name in FOLDERS {
+    for (_, name) in FOLDERS {
         isonomic_worker::private_dir(&work_dir.join(name))?;
     }
-    Ok(())
+    Ok(work_dir)
 }
 
 #[cfg(not(unix))]
-fn make_folders(work_dir: &Path) -> std::io::Result<()> {
-    for name in FOLDERS {
+fn make_folders(work_dir: &Path) -> std::io::Result<PathBuf> {
+    for (_, name) in FOLDERS {
         std::fs::create_dir_all(work_dir.join(name))?;
     }
-    Ok(())
+    Ok(work_dir.to_path_buf())
 }
 
 /// What the owned arguments are made from.
@@ -318,6 +332,8 @@ struct Owned {
     files: ModelFiles,
     family: Family,
     work_dir: PathBuf,
+    /// `work_dir` as the last start's check resolved it.
+    checked: Arc<Mutex<Option<PathBuf>>>,
     threads: Option<u32>,
 }
 
@@ -327,6 +343,7 @@ impl Owned {
             files: config.files.clone(),
             family: config.family,
             work_dir: config.work_dir.clone(),
+            checked: Arc::default(),
             threads: config.threads,
         }
     }
@@ -344,10 +361,10 @@ impl Owned {
             ],
             WorkerAddress::Unix(path) => vec!["--listen-ip".into(), path.clone().into()],
         };
-        // The folders as checked before the start: with links resolved.
-        let work_dir =
-            std::fs::canonicalize(&self.work_dir).unwrap_or_else(|_| self.work_dir.clone());
-        let folder = |name: &str| work_dir.join(name).into_os_string();
+        // The folders as checked before this start, which always runs the
+        // check first; as configured when only the command line is asked for.
+        let checked = self.checked.lock().expect("folder lock").clone();
+        let work_dir = checked.unwrap_or_else(|| self.work_dir.clone());
         args.extend([
             "--diffusion-model".into(),
             self.files.weights.clone().into(),
@@ -355,12 +372,11 @@ impl Owned {
             self.files.text_encoder.clone().into(),
             "--vae".into(),
             self.files.decoder.clone().into(),
-            "--model-dir".into(),
-            folder(FOLDERS[0]),
-            "--dgl-dir".into(),
-            folder(FOLDERS[1]),
-            "--output-dir".into(),
-            folder(FOLDERS[2]),
+        ]);
+        for (flag, name) in FOLDERS {
+            args.extend([flag.into(), work_dir.join(name).into_os_string()]);
+        }
+        args.extend([
             "--no-media-view".into(),
             // Read the model before listening, so a server that answers
             // has its model loaded, and a file it cannot use fails the start.
@@ -422,6 +438,12 @@ mod tests {
                 "/run/me/image/scripts",
                 "--output-dir",
                 "/run/me/image/output",
+                "--lora-model-dir",
+                "/run/me/image/loras",
+                "--embd-dir",
+                "/run/me/image/embeddings",
+                "--hires-upscalers-dir",
+                "/run/me/image/upscalers",
                 "--no-media-view",
                 "--eager-load",
                 "--threads",
@@ -429,7 +451,7 @@ mod tests {
                 "--offload-to-cpu",
             ]
         );
-        assert_eq!(strings((cfg.to_spec().args)(&addr)), args[..18]);
+        assert_eq!(strings((cfg.to_spec().args)(&addr)), args[..24]);
     }
 
     #[test]

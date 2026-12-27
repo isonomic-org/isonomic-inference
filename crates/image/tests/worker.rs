@@ -165,8 +165,17 @@ async fn a_picture_is_submitted_asked_after_and_read_back_as_png() {
     let rig = rig(Family::Flux2Klein, Duration::from_secs(30)).await;
     assert!(rig.socket.to_string_lossy().ends_with(".sock"));
     // Its folders were made, private, before it started.
-    for name in ["models", "scripts", "output"] {
-        let folder = rig.dir.path().join("work").join(name);
+    // Links resolved: on macOS the temporary folder is under one.
+    let work = rig.dir.path().canonicalize().unwrap().join("work");
+    for name in [
+        "models",
+        "scripts",
+        "output",
+        "loras",
+        "embeddings",
+        "upscalers",
+    ] {
+        let folder = work.join(name);
         let named = folder.to_string_lossy().into_owned();
         assert!(rig.args.contains(&named), "{name}");
         let mode = folder.metadata().unwrap().permissions().mode();

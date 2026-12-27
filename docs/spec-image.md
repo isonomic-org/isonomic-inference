@@ -19,12 +19,16 @@ worker's ([spec-worker.md](spec-worker.md)).
   `--eager-load` reads them before the server listens, so an answer means
   a loaded model and a file it cannot use fails the start. A start may
   take 5 minutes (`START_TIMEOUT`).
-- **Folders.** Its model, script and output folders (`--model-dir`,
-  `--dgl-dir`, `--output-dir`) are `models`, `scripts` and `output` in
-  `ImageConfig::work_dir`, made before each start. Each, and `work_dir`,
+- **Folders.** Every folder it reads or writes is named, so none is left
+  at its default, the folder it starts in: models, scripts, output, LoRAs,
+  embeddings and upscalers (`--model-dir`, `--dgl-dir`, `--output-dir`,
+  `--lora-model-dir`, `--embd-dir`, `--hires-upscalers-dir`) are folders
+  of those names in `ImageConfig::work_dir`, made before each start. A
+  LoRA or embedding named in a prompt is looked for only in its own empty
+  folder. Each, and `work_dir`,
   must be a real folder of this user's that no one else can enter, as the
   socket folder must; one with wider permissions, or a link, fails the
-  start.
+  start. The server is given the folders as checked, links resolved.
   Nothing is read from or written to the folder it starts in. Its media
   pages are off (`--no-media-view`).
 - **Health.** `GET /sdcpp/v1/capabilities`. Each probe may take 10 s
@@ -45,8 +49,8 @@ worker's ([spec-worker.md](spec-worker.md)).
 - `ImageWorker::make_video(VideoRequest)`: `POST /sdcpp/v1/vid_gen`, from a
   first frame (`init_image`) when `image` is set. 33 frames at 16 a second
   by default, at most 161 (`MAX_VIDEO_FRAMES`). The format is left to the
-  server, whose build decides which it can write; the answer names it
-  (`Video::mime_type`).
+  server, whose build decides which it can write (WebM, MP4, AVI, or an
+  animated WebP picture); the answer names it (`Video::mime_type`).
 - Each family's own settings are the default: Z-Image 8 steps, FLUX.2
   klein 4, both without text guidance; Wan 20 steps, guidance 6, flow
   shift 3, at 832 × 480. A request may set the size, steps and seed.

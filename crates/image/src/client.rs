@@ -48,7 +48,8 @@ pub enum ImageError {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Png(pub Bytes);
 
-/// A video the server made, in the format its build writes.
+/// A video the server made, in the format its build writes: WebM, MP4 or
+/// AVI, or an animated WebP picture.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Video {
     pub bytes: Bytes,
@@ -71,7 +72,7 @@ impl Png {
 impl Video {
     fn checked(bytes: Bytes, mime_type: Option<String>) -> Result<Self, ImageError> {
         match mime_type {
-            Some(mime_type) if mime_type.starts_with("video/") && !bytes.is_empty() => {
+            Some(mime_type) if is_video(&mime_type) && !bytes.is_empty() => {
                 Ok(Video { bytes, mime_type })
             }
             _ => Err(ImageError::Failed(
@@ -79,6 +80,12 @@ impl Video {
             )),
         }
     }
+}
+
+/// A kind of file the server writes a video as: WebM, MP4 or AVI, or an
+/// animated WebP picture, as its build allows.
+fn is_video(mime_type: &str) -> bool {
+    mime_type.starts_with("video/") || mime_type == "image/webp"
 }
 
 /// The sd-server for one model, started when first asked and restarted
@@ -318,6 +325,7 @@ mod tests {
     fn a_video_needs_its_kind_and_some_bytes() {
         let bytes = Bytes::from_static(b"\x1a\x45\xdf\xa3");
         assert!(Video::checked(bytes.clone(), Some("video/webm".into())).is_ok());
+        assert!(Video::checked(bytes.clone(), Some("image/webp".into())).is_ok());
         assert!(Video::checked(bytes, Some("image/png".into())).is_err());
         assert!(Video::checked(Bytes::new(), Some("video/webm".into())).is_err());
     }
