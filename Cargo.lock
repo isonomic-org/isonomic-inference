@@ -544,6 +544,7 @@ dependencies = [
  "isonomic-inference-core",
  "isonomic-inference-testkit",
  "isonomic-worker",
+ "isonomic-worker-client",
  "serde",
  "serde_json",
  "tempfile",
@@ -703,6 +704,22 @@ dependencies = [
  "isonomic-inference-core",
  "isonomic-inference-testkit",
  "libc",
+ "tempfile",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
+name = "isonomic-worker-client"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "isonomic-inference-core",
+ "isonomic-inference-testkit",
+ "isonomic-worker",
  "tempfile",
  "thiserror",
  "tokio",

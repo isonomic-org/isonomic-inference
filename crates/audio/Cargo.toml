@@ -10,18 +10,17 @@ publish.workspace = true
 [dependencies]
 base64 = "0.22"
 bytes = { workspace = true }
-http-body-util = "0.1"
-hyper = { version = "1", features = ["http1", "client"] }
-hyper-util = { version = "0.1", features = ["tokio"] }
 isonomic-inference-core = { path = "../inference-core" }
 isonomic-worker = { path = "../worker" }
+isonomic-worker-client = { path = "../worker-client" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
-tokio = { workspace = true, features = ["net", "rt", "sync"] }
 
 [dev-dependencies]
+http-body-util = "0.1"
 hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
 isonomic-inference-testkit = { path = "../testkit" }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }

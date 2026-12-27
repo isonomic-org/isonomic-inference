@@ -7,19 +7,20 @@ use std::sync::Arc;
 
 use base64::Engine as _;
 use bytes::Bytes;
-use hyper::StatusCode;
-use std::time::Duration;
-
-use isonomic_inference_core::{timeout, Clock, RamGate, SystemClock};
-use isonomic_worker::{Endpoint, WorkerError, WorkerSupervisor};
+use isonomic_inference_core::{Clock, RamGate, SystemClock};
+use isonomic_worker::{WorkerError, WorkerSupervisor};
+use isonomic_worker_client::{request, Method, StatusCode, TurnError, Turns};
 use serde::Serialize;
 
 use crate::config::{AudioConfig, Family};
-use crate::http::{post_json, Answer};
-use crate::turn::Turn;
 use crate::wire::{
     ErrorBody, MusicRequest, SpeechBody, SpeechRequest, TaskBody, TaskResult, MAX_MUSIC_SECS,
 };
+
+/// The most an answer may hold. The server's API gives sound as 16-bit
+/// WAV: ten minutes of 48 kHz stereo is about 154 MB as Base64. The cap
+/// leaves room for twice that, so even 32-bit sound of that length fits.
+pub const MAX_ANSWER_BYTES: usize = 512 * 1024 * 1024;
 
 /// Why a request got no sound.
 #[derive(Debug, thiserror::Error)]
@@ -59,14 +60,12 @@ impl Wav {
 
 /// The audio.cpp server for one model, started when first asked and
 /// restarted when it crashes.
+///
+/// Requests take turns, as the server runs one job at a time, so a
+/// request's time limit counts only its own job (`Turns`).
 pub struct AudioWorker {
-    supervisor: Arc<WorkerSupervisor>,
+    turns: Turns,
     family: Family,
-    request_timeout: Duration,
-    /// One request at a time: the server runs one job at a time anyway, so
-    /// a request's time limit counts only its own job, and stopping a hung
-    /// server ends no other request's job.
-    one_at_a_time: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl AudioWorker {
@@ -80,16 +79,14 @@ impl AudioWorker {
     pub fn with_clock(config: &AudioConfig, gate: Arc<dyn RamGate>, clock: Arc<dyn Clock>) -> Self {
         let supervisor = Arc::new(WorkerSupervisor::with_clock(config.to_spec(), gate, clock));
         Self {
-            supervisor,
+            turns: Turns::new(supervisor, config.request_timeout),
             family: config.family,
-            request_timeout: config.request_timeout,
-            one_at_a_time: Arc::default(),
         }
     }
 
     /// Its supervisor, for its state and metrics.
     pub fn supervisor(&self) -> &Arc<WorkerSupervisor> {
-        &self.supervisor
+        self.turns.supervisor()
     }
 
     /// Speak `request.text`.
@@ -97,10 +94,10 @@ impl AudioWorker {
         if !self.family.speaks() {
             return Err(AudioError::WrongJob("music"));
         }
-        let answer = self
+        let body = self
             .post("/v1/audio/speech", &SpeechBody::new(request))
             .await?;
-        Wav::checked(answer.body)
+        Wav::checked(body)
     }
 
     /// Make music from `request.prompt`.
@@ -117,10 +114,10 @@ impl AudioWorker {
                 });
             }
         }
-        let answer = self
+        let body = self
             .post("/v1/tasks/run", &TaskBody::music(request))
             .await?;
-        let result: TaskResult = serde_json::from_slice(&answer.body)
+        let result: TaskResult = serde_json::from_slice(&body)
             .map_err(|e| AudioError::Failed(format!("unreadable answer: {e}")))?;
         let audio = result
             .audio
@@ -131,35 +128,16 @@ impl AudioWorker {
         Wav::checked(bytes.into())
     }
 
-    /// Start the server if needed and send one request, keeping the model
-    /// loaded until the answer is in. A 200 answer comes back; any other is
-    /// turned into an error.
-    async fn post(&self, path: &str, body: &impl Serialize) -> Result<Answer, AudioError> {
+    /// Send one request in this caller's turn. A 200 answer's body comes
+    /// back; any other is turned into an error.
+    async fn post(&self, path: &str, body: &impl Serialize) -> Result<Bytes, AudioError> {
         let json = serde_json::to_vec(body).map_err(|e| AudioError::Failed(e.to_string()))?;
-        let activity = self.supervisor.activity();
-        let turn = Arc::clone(&self.one_at_a_time).lock_owned().await;
-        let endpoint = self.supervisor.ensure_running().await?;
-        let socket = socket_of(&endpoint)?.to_path_buf();
-        // From here the server may be busy with this job: a request that is
-        // dropped or runs out of time has the server stopped, so no later
-        // request waits behind a job no one wants.
-        let turn = Turn::new(turn, Arc::clone(&self.supervisor), endpoint);
-        let sent = post_json(&socket, path, json);
-        let Some(answer) =
-            timeout(self.supervisor.clock().as_ref(), self.request_timeout, sent).await
-        else {
-            drop(activity);
-            turn.abandon().await;
-            return Err(AudioError::Failed(format!(
-                "the audio server gave no answer within {:?}; it was stopped",
-                self.request_timeout
-            )));
-        };
-        turn.finish();
-        drop(activity);
-        let answer = answer.map_err(AudioError::Failed)?;
+        let sent = self.turns.take(|socket| async move {
+            request(&socket, Method::POST, path, Some(json), MAX_ANSWER_BYTES).await
+        });
+        let answer = sent.await?.map_err(AudioError::Failed)?;
         if answer.status == StatusCode::OK {
-            return Ok(answer);
+            return Ok(answer.body);
         }
         let error = serde_json::from_slice::<ErrorBody>(&answer.body).ok();
         Err(match error {
@@ -176,11 +154,13 @@ impl AudioWorker {
     }
 }
 
-fn socket_of(endpoint: &Endpoint) -> Result<&std::path::Path, AudioError> {
-    endpoint
-        .addr
-        .socket_path()
-        .ok_or_else(|| AudioError::Failed("the audio server is not on a socket".into()))
+impl From<TurnError> for AudioError {
+    fn from(err: TurnError) -> Self {
+        match err {
+            TurnError::Start(err) => AudioError::Start(err),
+            other => AudioError::Failed(other.to_string()),
+        }
+    }
 }
 
 #[cfg(test)]

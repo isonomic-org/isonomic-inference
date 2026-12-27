@@ -1,7 +1,7 @@
 // Copyright 2026 Anud Inc.
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! One request's turn at the server, and what happens if it is abandoned.
+//! One turn at the server, and what happens if it is abandoned.
 
 use std::sync::Arc;
 
