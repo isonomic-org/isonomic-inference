@@ -66,7 +66,12 @@ fn always_reasons_is_read_and_defaults_to_false() {
         .collect();
     assert_eq!(
         marked,
-        ["deepseek-r1-0528-qwen3-8b-q4-k-m", "gpt-oss-20b-mxfp4"]
+        [
+            "deepseek-r1-0528-qwen3-8b-q4-k-m",
+            "gpt-oss-20b-mxfp4",
+            "gpt-oss-120b-mxfp4",
+            "intellect-4-q4-k-m"
+        ]
     );
     assert!(!catalogue.default_chat().always_reasons);
 

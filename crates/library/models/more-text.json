@@ -64,7 +64,8 @@
       "size_bytes": 63387346208,
       "context_length": 131072,
       "min_ram_gb": 96,
-      "draft": true
+      "draft": true,
+      "always_reasons": true
     },
     {
       "id": "nemotron-3.5-lightning-30b-a3b-q4-0",

@@ -223,7 +223,8 @@
           "sha256": "855799e89e0682e81b289efb88374b3367afcf7e80a2fe148b93cf77860ce08f",
           "size_bytes": 9595521600
         }
-      ]
+      ],
+      "always_reasons": true
     },
     {
       "id": "command-a-plus-05-2026-q4-k-m",
