@@ -1,6 +1,8 @@
 {
   "engines": [
-    {"id": "llama-server", "name": "llama.cpp server", "github": "https://github.com/ggml-org/llama.cpp", "jobs": ["chat", "embeddings", "rerank"], "formats": ["gguf"]},
-    {"id": "transcribe-cpp", "name": "transcribe.cpp", "github": "https://github.com/handy-computer/transcribe.cpp", "jobs": ["transcription", "speech_detection"], "formats": ["gguf"]}
+    {"id": "llama-server", "name": "llama.cpp server", "github": "https://github.com/ggml-org/llama.cpp", "jobs": ["chat", "embeddings", "rerank"], "formats": ["gguf"], "ready": true},
+    {"id": "transcribe-cpp", "name": "transcribe.cpp", "github": "https://github.com/handy-computer/transcribe.cpp", "jobs": ["transcription", "speech_detection"], "formats": ["gguf"], "ready": true},
+    {"id": "sd-server", "name": "stable-diffusion.cpp server", "github": "https://github.com/leejet/stable-diffusion.cpp", "jobs": ["text_to_image", "image_edit", "text_to_video", "image_to_video"], "formats": ["gguf", "safetensors"], "ready": false},
+    {"id": "audio-cpp", "name": "audio.cpp", "github": "https://github.com/0xShug0/audio.cpp", "jobs": ["text_to_speech", "text_to_music", "sound_effects"], "formats": ["gguf", "safetensors"], "ready": false}
   ]
 }

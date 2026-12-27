@@ -42,10 +42,14 @@ const MAKERS: &str = include_str!("../../catalogue/makers.json");
 const FAMILIES: &str = include_str!("../../catalogue/families.json");
 const LICENCES: &str = include_str!("../../catalogue/licences.json");
 const ENGINES: &str = include_str!("../../catalogue/engines.json");
-const MODELS: [&str; 3] = [
+const MODELS: [&str; 7] = [
     include_str!("../../catalogue/models/text.json"),
     include_str!("../../catalogue/models/search.json"),
     include_str!("../../catalogue/models/speech.json"),
+    include_str!("../../catalogue/models/image.json"),
+    include_str!("../../catalogue/models/video.json"),
+    include_str!("../../catalogue/models/voice.json"),
+    include_str!("../../catalogue/models/music.json"),
 ];
 
 /// Why the catalogue was refused.
@@ -177,13 +181,20 @@ impl Catalogue {
         self.records.model(id)
     }
 
-    /// The kinds that have at least one model, in the order an app lists
-    /// them. An app shows these and no others.
+    /// The kinds an app shows, in the order it lists them: those with a
+    /// package that can be used here, proven and run by a ready engine.
+    /// An app shows these and no others.
     pub fn kinds(&self) -> Vec<Kind> {
         Kind::ALL
             .into_iter()
-            .filter(|k| self.models().iter().any(|m| m.kind() == *k))
+            .filter(|k| self.usable().any(|p| p.model.kind() == *k))
             .collect()
+    }
+
+    /// The packages an app may offer: proven, and run by an engine this
+    /// repository runs. The others are listed for planning only.
+    pub fn usable(&self) -> impl Iterator<Item = Package<'_>> {
+        self.packages().filter(Package::usable)
     }
 
     /// The record for the model a manifest entry is a package of.

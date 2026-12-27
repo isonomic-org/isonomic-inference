@@ -1,0 +1,124 @@
+{
+  "models": [
+    {
+      "id": "z-image-turbo-q4-k",
+      "family": "z-image-turbo",
+      "quantisation": "Q4_K",
+      "name": "Z-Image Turbo (Q4_K)",
+      "file_name": "z_image_turbo-Q4_K.gguf",
+      "source_url": "https://huggingface.co/leejet/Z-Image-Turbo-GGUF/resolve/c61c0e422dc8b541b7548cf33a4ef8302b0f8085/z_image_turbo-Q4_K.gguf",
+      "sha256": "14b375ab4f226bc5378f68f37e899ef3c2242b8541e61e2bc1aff40976086fbd",
+      "format": "gguf",
+      "size_bytes": 6696836004,
+      "context_length": null,
+      "min_ram_gb": 16,
+      "draft": true,
+      "parts": [
+        {
+          "role": "weights",
+          "file_name": "z_image_turbo-Q4_K.gguf",
+          "source_url": "https://huggingface.co/leejet/Z-Image-Turbo-GGUF/resolve/c61c0e422dc8b541b7548cf33a4ef8302b0f8085/z_image_turbo-Q4_K.gguf",
+          "sha256": "14b375ab4f226bc5378f68f37e899ef3c2242b8541e61e2bc1aff40976086fbd",
+          "size_bytes": 3864250304,
+          "format": "gguf"
+        },
+        {
+          "role": "text-encoder",
+          "file_name": "Qwen3-4B-Q4_K_M.gguf",
+          "source_url": "https://huggingface.co/unsloth/Qwen3-4B-GGUF/resolve/22c9fc8a8c7700b76a1789366280a6a5a1ad1120/Qwen3-4B-Q4_K_M.gguf",
+          "sha256": "f6f851777709861056efcdad3af01da38b31223a3ba26e61a4f8bf3a2195813a",
+          "size_bytes": 2497281312,
+          "format": "gguf"
+        },
+        {
+          "role": "decoder",
+          "file_name": "ae.safetensors",
+          "source_url": "https://huggingface.co/Comfy-Org/z_image_turbo/resolve/6fc90a3b1b653e935a0d175e260736de25b84df5/split_files/vae/ae.safetensors",
+          "sha256": "afc8e28272cd15db3919bacdb6918ce9c1ed22e96cb12c4d5ed0fba823529e38",
+          "size_bytes": 335304388,
+          "format": "safetensors"
+        }
+      ]
+    },
+    {
+      "id": "flux.2-klein-4b-q4-0",
+      "family": "flux.2-klein-4b",
+      "quantisation": "Q4_0",
+      "name": "FLUX.2 klein 4B (Q4_0)",
+      "file_name": "flux-2-klein-4b-Q4_0.gguf",
+      "source_url": "https://huggingface.co/leejet/FLUX.2-klein-4B-GGUF/resolve/3b1f5a9dc3abb32238b053aeb3d823c30afdacbd/flux-2-klein-4b-Q4_0.gguf",
+      "sha256": "d1023499ef3f2f82ff7c50e6778495195c1b6cc34835741778868428111f9ff4",
+      "format": "gguf",
+      "size_bytes": 5125780750,
+      "context_length": null,
+      "min_ram_gb": 16,
+      "draft": true,
+      "parts": [
+        {
+          "role": "weights",
+          "file_name": "flux-2-klein-4b-Q4_0.gguf",
+          "source_url": "https://huggingface.co/leejet/FLUX.2-klein-4B-GGUF/resolve/3b1f5a9dc3abb32238b053aeb3d823c30afdacbd/flux-2-klein-4b-Q4_0.gguf",
+          "sha256": "d1023499ef3f2f82ff7c50e6778495195c1b6cc34835741778868428111f9ff4",
+          "size_bytes": 2460378560,
+          "format": "gguf"
+        },
+        {
+          "role": "text-encoder",
+          "file_name": "Qwen3-4B-Q4_K_M.gguf",
+          "source_url": "https://huggingface.co/unsloth/Qwen3-4B-GGUF/resolve/22c9fc8a8c7700b76a1789366280a6a5a1ad1120/Qwen3-4B-Q4_K_M.gguf",
+          "sha256": "f6f851777709861056efcdad3af01da38b31223a3ba26e61a4f8bf3a2195813a",
+          "size_bytes": 2497281312,
+          "format": "gguf"
+        },
+        {
+          "role": "decoder",
+          "file_name": "diffusion_pytorch_model.safetensors",
+          "source_url": "https://huggingface.co/black-forest-labs/FLUX.2-klein-4B/resolve/e7b7dc27f91deacad38e78976d1f2b499d76a294/vae/diffusion_pytorch_model.safetensors",
+          "sha256": "ca70d2202afe6415bdbcb8793ba8cd99fd159cfe6192381504d6c4d3036e0f04",
+          "size_bytes": 168120878,
+          "format": "safetensors"
+        }
+      ]
+    },
+    {
+      "id": "wan2.2-ti2v-5b-q4-k-m",
+      "family": "wan2.2-ti2v-5b",
+      "quantisation": "Q4_K_M",
+      "name": "Wan 2.2 5B (Q4_K_M)",
+      "file_name": "Wan2.2-TI2V-5B-Q4_K_M.gguf",
+      "source_url": "https://huggingface.co/QuantStack/Wan2.2-TI2V-5B-GGUF/resolve/57437632ddd08bdcbd1508c866aa22e126ed51d2/Wan2.2-TI2V-5B-Q4_K_M.gguf",
+      "sha256": "95b19697b7f98e65b0a543640e9ca7b4dfec32e2a6e3731e8e10708be52655e2",
+      "format": "gguf",
+      "size_bytes": 8497662272,
+      "context_length": null,
+      "min_ram_gb": 32,
+      "draft": true,
+      "parts": [
+        {
+          "role": "weights",
+          "file_name": "Wan2.2-TI2V-5B-Q4_K_M.gguf",
+          "source_url": "https://huggingface.co/QuantStack/Wan2.2-TI2V-5B-GGUF/resolve/57437632ddd08bdcbd1508c866aa22e126ed51d2/Wan2.2-TI2V-5B-Q4_K_M.gguf",
+          "sha256": "95b19697b7f98e65b0a543640e9ca7b4dfec32e2a6e3731e8e10708be52655e2",
+          "size_bytes": 3433116000,
+          "format": "gguf"
+        },
+        {
+          "role": "text-encoder",
+          "file_name": "umt5-xxl-encoder-Q4_K_M.gguf",
+          "source_url": "https://huggingface.co/city96/umt5-xxl-encoder-gguf/resolve/b535255bee98c2b0a59ea7c0ae2dcd0c6657b3b7/umt5-xxl-encoder-Q4_K_M.gguf",
+          "sha256": "17cf97a5bbbc60a646d6105b832b6f657ce904a8a1ad970e4b59df0c67584a40",
+          "size_bytes": 3655145312,
+          "format": "gguf"
+        },
+        {
+          "role": "decoder",
+          "file_name": "Wan2.2_VAE.safetensors",
+          "source_url": "https://huggingface.co/QuantStack/Wan2.2-TI2V-5B-GGUF/resolve/57437632ddd08bdcbd1508c866aa22e126ed51d2/VAE/Wan2.2_VAE.safetensors",
+          "sha256": "e40321bd36b9709991dae2530eb4ac303dd168276980d3e9bc4b6e2b75fed156",
+          "size_bytes": 1409400960,
+          "format": "safetensors"
+        }
+      ]
+    }
+  ]
+}

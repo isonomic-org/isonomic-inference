@@ -32,9 +32,10 @@ impl fmt::Display for ModelRef {
 
 /// What a model can be asked to do. One running model server serves exactly
 /// one of chat, embeddings and rerank (see docs/spec.md, "One server, one
-/// job"); the speech worker serves the speech ones.
+/// job"); the speech worker serves the speech ones; the picture engine the
+/// picture and video ones; the audio engine voice, music and sound.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "snake_case")]
 pub enum Capability {
     Chat,
     Embeddings,
@@ -44,11 +45,40 @@ pub enum Capability {
     /// server.
     Transcription,
     /// Tells speech from silence, for the speech worker.
-    #[serde(rename = "speech_detection")]
     SpeechDetection,
+    /// Draws a picture from a prompt.
+    TextToImage,
+    /// Changes a picture as a prompt says.
+    ImageEdit,
+    /// Makes a short clip from a prompt.
+    TextToVideo,
+    /// Makes a short clip that starts from a picture.
+    ImageToVideo,
+    /// Reads text aloud.
+    TextToSpeech,
+    /// Makes a song from a description and, if given, lyrics.
+    TextToMusic,
+    /// Makes a sound from a description.
+    SoundEffects,
 }
 
 impl Capability {
+    /// Every capability, in the order they are listed.
+    pub const ALL: [Capability; 12] = [
+        Capability::Chat,
+        Capability::Embeddings,
+        Capability::Rerank,
+        Capability::Transcription,
+        Capability::SpeechDetection,
+        Capability::TextToImage,
+        Capability::ImageEdit,
+        Capability::TextToVideo,
+        Capability::ImageToVideo,
+        Capability::TextToSpeech,
+        Capability::TextToMusic,
+        Capability::SoundEffects,
+    ];
+
     /// Stable string form, as used in [`ModelInfo::capabilities`].
     pub fn as_str(&self) -> &'static str {
         match self {
@@ -57,6 +87,13 @@ impl Capability {
             Capability::Rerank => "rerank",
             Capability::Transcription => "transcription",
             Capability::SpeechDetection => "speech_detection",
+            Capability::TextToImage => "text_to_image",
+            Capability::ImageEdit => "image_edit",
+            Capability::TextToVideo => "text_to_video",
+            Capability::ImageToVideo => "image_to_video",
+            Capability::TextToSpeech => "text_to_speech",
+            Capability::TextToMusic => "text_to_music",
+            Capability::SoundEffects => "sound_effects",
         }
     }
 }

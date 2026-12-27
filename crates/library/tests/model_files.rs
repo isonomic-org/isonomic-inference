@@ -73,7 +73,8 @@ fn a_split_entry_lists_every_file_and_its_first_is_the_one_loaded() {
 #[test]
 fn a_model_of_one_file_reads_as_before() {
     let manifest = Manifest::builtin();
-    for entry in manifest.entries() {
+    let single = manifest.entries().iter().filter(|e| e.parts.is_empty());
+    for entry in single {
         assert!(entry.files.is_empty(), "{}", entry.meta.id);
         assert_eq!(entry.specs(), [entry.spec()]);
         assert_eq!(entry.spec().size_bytes, entry.meta.size_bytes);

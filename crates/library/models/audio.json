@@ -1,0 +1,30 @@
+{
+  "models": [
+    {
+      "id": "kokoro-82m-q8-0",
+      "family": "kokoro-82m",
+      "quantisation": "Q8_0",
+      "name": "Kokoro 82M (Q8_0)",
+      "file_name": "kokoro-82m-q8_0.gguf",
+      "source_url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/b0cc520b36ebcf0434a97184224a670677379895/Kokoro-82M-GGUF/kokoro-82m-q8_0.gguf",
+      "sha256": "9a4ca6176460cdc8c7845b804c0bbe85a4791ee3ffff568a3fdadbb708c63f47",
+      "size_bytes": 189550976,
+      "context_length": null,
+      "min_ram_gb": 8,
+      "draft": true
+    },
+    {
+      "id": "ace-step-1.5-turbo-q8-0",
+      "family": "ace-step-1.5-turbo",
+      "quantisation": "Q8_0",
+      "name": "ACE-Step 1.5 Turbo (Q8_0)",
+      "file_name": "ace-step-1.5-turbo-q8_0.gguf",
+      "source_url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/b0cc520b36ebcf0434a97184224a670677379895/ACE-Step1.5-GGUF/turbo/ace-step-1.5-turbo-q8_0.gguf",
+      "sha256": "1f0015f81c10a1182531e6207c7aeaa060b8cad3470a2f88daa3cb74ed636e63",
+      "size_bytes": 6185468096,
+      "context_length": null,
+      "min_ram_gb": 16,
+      "draft": true
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "models": [
+    {"id": "z-image-turbo", "name": "Z-Image Turbo", "family": "z-image", "maker": "tongyi-mai", "about": "Fast, photo-like pictures from a prompt, in a few steps.", "jobs": ["text_to_image"], "engine": "sd-server", "licence": "apache-2.0", "links": {"model_card": "https://huggingface.co/Tongyi-MAI/Z-Image-Turbo", "website": "https://tongyi-mai.github.io/Z-Image-blog/", "github": "https://github.com/Tongyi-MAI/Z-Image", "paper": "https://arxiv.org/abs/2511.22699"}, "released": "2025-11-25", "languages": ["en", "zh"]},
+    {"id": "flux.2-klein-4b", "name": "FLUX.2 klein 4B", "family": "flux-2", "maker": "black-forest-labs", "about": "Small, quick picture model that also changes a picture you give it.", "jobs": ["text_to_image", "image_edit"], "engine": "sd-server", "licence": "apache-2.0", "links": {"model_card": "https://huggingface.co/black-forest-labs/FLUX.2-klein-4B", "github": "https://github.com/black-forest-labs/flux2"}}
+  ]
+}

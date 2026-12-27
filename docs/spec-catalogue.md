@@ -52,7 +52,7 @@ R is required. A value we do not have is left out, never guessed.
 | --- | --- | --- |
 | `id`, `name`, `family`, `maker` | R | `id` is the packages' `family` |
 | `about` | R | One line of ours, at most 80 characters |
-| `jobs` | R | The capabilities: `chat`, `embeddings`, `rerank`, `transcription`, `speech_detection` |
+| `jobs` | R | The capabilities, from the table below |
 | `engine`, `licence` | R | Ids in their files |
 | `links.model_card` | R | The maker's own page for the weights |
 | `links.website`, `github`, `paper`, `announcement` | | From the model card. A paper is the maker's own, as the card asks to cite it, never a method the model builds on |
@@ -62,13 +62,27 @@ R is required. A value we do not have is left out, never guessed.
 | `abilities` | | `tools`, `reasoning`, `code`, `word-times`; `vision` stays off until reading pictures works |
 | `replaces` | | The record this release follows |
 
-From the jobs follow, in code: the **kind** (`text` for chat, `search` for
-embeddings and rerank, `speech` for transcription and speech detection),
-what it **accepts** and **makes** (`text`, `image`, `audio`, `vectors`,
-`scores`, `segments`), and Hugging Face's task name. A kind exists only once
-an engine here runs it, so kinds that nothing runs yet (vision tools, 3D,
-biology) never reach an app. `Catalogue::kinds()` gives the kinds that have
-a model, in the order an app lists them; an app shows those and no others.
+From the jobs follow, in code (one table, `facts` in `types.rs`): the
+**kind**, what it **accepts** and **makes** (`text`, `image`, `audio`,
+`video`, `vectors`, `scores`, `segments`), and Hugging Face's task name.
+
+| Kind | Jobs | Engine |
+| --- | --- | --- |
+| `text` | `chat` | llama-server |
+| `search` | `embeddings`, `rerank` | llama-server |
+| `speech` | `transcription`, `speech_detection` | transcribe.cpp |
+| `image` | `text_to_image`, `image_edit` | sd-server |
+| `video` | `text_to_video`, `image_to_video` | sd-server |
+| `voice` | `text_to_speech` | audio.cpp |
+| `music` | `text_to_music`, `sound_effects` | audio.cpp |
+
+A kind exists only once an engine is chosen for it, so kinds that nothing
+can run (vision tools, 3D, biology) never reach an app. An engine is
+`ready` once this repository runs it. `Catalogue::usable()` gives the
+packages an app may offer: proven, with a ready engine. `Catalogue::kinds()`
+gives the kinds that have one, in the order an app lists them; an app
+shows those and no others. Until sd-server and audio.cpp are ready, their
+models are in the catalogue for planning only.
 
 A maker has at least one of `website`, `github`, `hugging_face`. A `logo`
 is optional, with a `permission` of `granted`, `open-terms`, `not-asked` or
@@ -111,6 +125,10 @@ when it is not the model card's, such as `unsloth`).
 
 ## What is in it
 
-36 models from 13 makers: 27 for chat, 6 for embeddings and 1 for reranking
-(the 34 local models of before), and two for speech: Cohere Transcribe 2.0
-Nano (two packages) and Silero VAD v6.2.
+41 models from 19 makers: 27 for chat, 6 for embeddings and 1 for reranking
+(the 34 local models of before), two for speech: Cohere Transcribe 2.0
+Nano (two packages) and Silero VAD v6.2; and the first default for each new
+kind, all drafts until their engine has run them: Z-Image Turbo and FLUX.2
+klein 4B (pictures; both read the prompt with the same Qwen3 4B file, kept
+once), Wan 2.2 5B (video), Kokoro 82M (voice) and ACE-Step 1.5 Turbo
+(music).

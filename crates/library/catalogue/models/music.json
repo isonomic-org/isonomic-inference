@@ -1,0 +1,5 @@
+{
+  "models": [
+    {"id": "ace-step-1.5-turbo", "name": "ACE-Step 1.5 Turbo", "family": "ace-step", "maker": "ace-step", "about": "Whole songs from a description and your lyrics, quickly.", "jobs": ["text_to_music"], "engine": "audio-cpp", "licence": "mit", "links": {"model_card": "https://huggingface.co/ACE-Step/Ace-Step1.5", "website": "https://ace-step.github.io/ace-step-v1.5.github.io/", "github": "https://github.com/ace-step/ACE-Step-1.5", "paper": "https://arxiv.org/abs/2602.00744"}}
+  ]
+}

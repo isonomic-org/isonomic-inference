@@ -32,12 +32,14 @@ pub const DEFAULT_MODEL_MAX_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 pub(crate) const BUILTIN: &str = include_str!("../models.json");
 
 /// The other built-in files: `models` lists only, no defaults.
-pub(crate) const BUILTIN_MORE: [&str; 5] = [
+pub(crate) const BUILTIN_MORE: [&str; 7] = [
     include_str!("../models/google.json"),
     include_str!("../models/mistral.json"),
     include_str!("../models/more.json"),
     include_str!("../models/qwen.json"),
     include_str!("../models/speech.json"),
+    include_str!("../models/pictures.json"),
+    include_str!("../models/audio.json"),
 ];
 
 /// One known model.
@@ -378,7 +380,8 @@ mod tests {
             assert!(!entry.meta.license.name.is_empty());
             assert!(entry.meta.license.url.starts_with("https://"));
             assert_eq!(entry.spec().sha256_hex.len(), 64);
-            assert_eq!(entry.spec().size_bytes, entry.meta.size_bytes);
+            let files: u64 = entry.specs().iter().map(|s| s.size_bytes).sum();
+            assert_eq!(files, entry.meta.size_bytes);
         }
     }
 

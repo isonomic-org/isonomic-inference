@@ -94,18 +94,17 @@ fn the_builtin_catalogue_loads_and_gives_every_package_a_full_record() {
         assert_eq!(record.proven, !package.entry.draft);
     }
     // 27 for chat, 6 for search by meaning, 1 for sorting results: the 34
-    // local models; and three speech packages of two models.
+    // local models; three speech packages of two models; and the first
+    // default for each of pictures, video, voice and music.
     let count = |kind| {
         catalogue
             .packages()
             .filter(|p| p.model.kind() == kind)
             .count()
     };
-    assert_eq!(
-        (count(Kind::Text), count(Kind::Search), count(Kind::Speech)),
-        (27, 7, 3)
-    );
-    assert_eq!(catalogue.models().len(), 36);
+    let counts: Vec<usize> = Kind::ALL.into_iter().map(count).collect();
+    assert_eq!(counts, [27, 7, 3, 2, 1, 1, 1]);
+    assert_eq!(catalogue.models().len(), 41);
 }
 
 #[test]
@@ -166,7 +165,9 @@ fn who_published_a_copy_is_read_from_its_address() {
 
 #[test]
 fn vision_stays_off_every_record_until_it_works() {
-    for model in Catalogue::builtin().models() {
+    let catalogue = Catalogue::builtin();
+    let text = catalogue.models().iter().filter(|m| m.kind() == Kind::Text);
+    for model in text {
         assert!(!model.abilities.contains(&Ability::Vision), "{}", model.id);
         assert!(!model.accepts().contains(&Medium::Image), "{}", model.id);
     }
@@ -365,7 +366,13 @@ fn bad_values_are_refused() {
         );
     }
     let mut files = Files::builtin();
-    files.makers["makers"][0] = serde_json::json!({"id": "alibaba", "name": "Alibaba"});
+    let alibaba = files.makers["makers"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|m| m["id"] == "alibaba")
+        .unwrap();
+    *alibaba = serde_json::json!({"id": "alibaba", "name": "Alibaba"});
     assert!(matches!(
         refused(&files),
         CatalogueError::Invalid { thing: "maker", .. }
@@ -444,8 +451,20 @@ fn a_maker_shows_its_first_letter_until_its_logo_may_be_shown() {
 }
 
 #[test]
-fn only_kinds_with_a_model_are_listed() {
-    assert_eq!(Catalogue::builtin().kinds(), Kind::ALL);
+fn only_kinds_that_can_be_used_here_are_listed() {
+    // Pictures, video, voice and music wait for their engines.
+    let shown = [Kind::Text, Kind::Search, Kind::Speech];
+    assert_eq!(Catalogue::builtin().kinds(), shown);
+    let mut files = Files::builtin();
+    for engine in files.engines["engines"].as_array_mut().unwrap() {
+        engine["ready"] = true.into();
+    }
+    // A ready engine is not enough: its models must be proven too.
+    assert_eq!(files.load().unwrap().kinds(), shown);
+    let kokoro = files.package("kokoro-82m-q8-0");
+    kokoro["draft"] = false.into();
+    let with_voice = [Kind::Text, Kind::Search, Kind::Speech, Kind::Voice];
+    assert_eq!(files.load().unwrap().kinds(), with_voice);
     let mut files = Files::builtin();
     files.models[2]["models"] = serde_json::json!([]);
     files.packages[4]["models"] = serde_json::json!([]);

@@ -1,14 +1,17 @@
 {
   "families": [
+    {"id": "ace-step", "name": "ACE-Step", "maker": "ace-step"},
     {"id": "bge", "name": "BGE", "maker": "baai"},
     {"id": "cohere-transcribe", "name": "Cohere Transcribe", "maker": "cohere"},
     {"id": "deepseek-r1", "name": "DeepSeek R1", "maker": "deepseek"},
     {"id": "devstral", "name": "Devstral", "maker": "mistral"},
     {"id": "embeddinggemma", "name": "EmbeddingGemma", "maker": "google"},
+    {"id": "flux-2", "name": "FLUX.2", "maker": "black-forest-labs"},
     {"id": "gemma-4", "name": "Gemma 4", "maker": "google"},
     {"id": "glm-4.7", "name": "GLM-4.7", "maker": "z-ai"},
     {"id": "gpt-oss", "name": "gpt-oss", "maker": "openai"},
     {"id": "granite-4.2", "name": "Granite 4.2", "maker": "ibm"},
+    {"id": "kokoro", "name": "Kokoro", "maker": "hexgrad"},
     {"id": "ministral-3", "name": "Ministral 3", "maker": "mistral"},
     {"id": "mistral-small", "name": "Mistral Small", "maker": "mistral"},
     {"id": "nomic-embed", "name": "Nomic Embed", "maker": "nomic"},
@@ -20,6 +23,8 @@
     {"id": "qwen3.6", "name": "Qwen3.6", "maker": "qwen"},
     {"id": "qwen3.8", "name": "Qwen3.8", "maker": "qwen"},
     {"id": "silero-vad", "name": "Silero VAD", "maker": "silero"},
-    {"id": "smollm", "name": "SmolLM", "maker": "hugging-face"}
+    {"id": "smollm", "name": "SmolLM", "maker": "hugging-face"},
+    {"id": "wan-2.2", "name": "Wan 2.2", "maker": "wan"},
+    {"id": "z-image", "name": "Z-Image", "maker": "tongyi-mai"}
   ]
 }
