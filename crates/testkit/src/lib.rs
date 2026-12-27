@@ -11,6 +11,8 @@
 pub mod fake_server;
 pub mod launches;
 pub mod port;
+#[cfg(unix)]
+pub mod socket_server;
 pub mod standin;
 pub mod wait;
 
@@ -22,5 +24,7 @@ pub use fake_server::{
 pub use launches::Launches;
 pub use launches::COUNTING_STANDIN;
 pub use port::DeadPort;
+#[cfg(unix)]
+pub use socket_server::{serve_on_socket, SocketRequest};
 pub use standin::{process_gone, read_lines, write_model, write_script, RECORDING_STANDIN};
 pub use wait::{advance_while_waiting, pump_until, wait_for_sleepers, wait_until};

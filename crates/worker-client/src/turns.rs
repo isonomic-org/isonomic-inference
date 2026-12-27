@@ -28,6 +28,15 @@ pub enum TurnError {
     TimedOut(Duration),
 }
 
+/// Whether the server is done with a job when the job hands back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Settled {
+    /// Done: the next turn may start.
+    Idle,
+    /// It may still be working on it: it is stopped first.
+    Busy,
+}
+
 /// Turns at one worker's server, which runs one job at a time.
 ///
 /// Each turn keeps the model loaded from when it is asked for until it
@@ -73,6 +82,22 @@ impl Turns {
         F: FnOnce(PathBuf) -> Fut,
         Fut: Future<Output = T>,
     {
+        let job = |socket| {
+            let ran = job(socket);
+            async move { (ran.await, Settled::Idle) }
+        };
+        self.take_settled(job).await
+    }
+
+    /// Like [`take`](Self::take), for a job that can end with the server
+    /// still busy with it, such as one whose progress could no longer be
+    /// read: it says so with [`Settled::Busy`], and the server is stopped
+    /// before the next turn, as for a job that ran out of time.
+    pub async fn take_settled<F, Fut, T>(&self, job: F) -> Result<T, TurnError>
+    where
+        F: FnOnce(PathBuf) -> Fut,
+        Fut: Future<Output = (T, Settled)>,
+    {
         let activity = self.supervisor.activity();
         let held = Arc::clone(&self.lock).lock_owned().await;
         let endpoint = self.supervisor.ensure_running().await?;
@@ -85,8 +110,12 @@ impl Turns {
         let ran = timeout(self.supervisor.clock().as_ref(), self.limit, job(socket)).await;
         drop(activity);
         match ran {
-            Some(output) => {
+            Some((output, Settled::Idle)) => {
                 turn.finish();
+                Ok(output)
+            }
+            Some((output, Settled::Busy)) => {
+                turn.abandon().await;
                 Ok(output)
             }
             None => {

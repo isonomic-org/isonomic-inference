@@ -135,7 +135,7 @@ impl AudioWorker {
         let sent = self.turns.take(|socket| async move {
             request(&socket, Method::POST, path, Some(json), MAX_ANSWER_BYTES).await
         });
-        let answer = sent.await?.map_err(AudioError::Failed)?;
+        let answer = sent.await?.map_err(|e| AudioError::Failed(e.to_string()))?;
         if answer.status == StatusCode::OK {
             return Ok(answer.body);
         }

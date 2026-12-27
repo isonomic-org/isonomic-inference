@@ -18,7 +18,6 @@ thiserror = { workspace = true }
 tokio = { workspace = true, features = ["net", "rt", "sync"] }
 
 [dev-dependencies]
-hyper = { version = "1", features = ["http1", "server"] }
 isonomic-inference-testkit = { path = "../testkit" }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }

@@ -538,9 +538,6 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "bytes",
- "http-body-util",
- "hyper",
- "hyper-util",
  "isonomic-inference-core",
  "isonomic-inference-testkit",
  "isonomic-worker",
@@ -562,6 +559,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "isonomic-image"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "bytes",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "isonomic-inference-core",
+ "isonomic-inference-testkit",
+ "isonomic-worker",
+ "isonomic-worker-client",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
 name = "isonomic-inference-core"
 version = "0.1.0"
 dependencies = [
@@ -575,6 +592,10 @@ dependencies = [
 name = "isonomic-inference-testkit"
 version = "0.1.0"
 dependencies = [
+ "bytes",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
  "isonomic-inference-core",
  "serde_json",
  "tokio",

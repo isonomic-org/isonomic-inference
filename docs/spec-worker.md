@@ -120,7 +120,9 @@ socket shares.
 - **`request`.** One HTTP/1.1 request over the socket, with `Host:
   localhost` and a JSON body when one is given. Nothing is read from the
   environment, so no proxy setting can redirect it. An answer longer than
-  the caller's cap fails. Dropping the request ends its connection.
+  the caller's cap fails. Dropping the request ends its connection. A
+  failure (`RequestError`) says whether the request may have reached the
+  server (`sent`): one that could not connect cannot have started a job.
 - **`Turns`.** A worker's server runs one job at a time, so its requests
   take turns. A turn keeps the model loaded from when it is asked for,
   waits for the turns before it, starts the server if needed, and then has
@@ -131,4 +133,8 @@ socket shares.
   turn starts a fresh one and never reaches one being stopped. Not if the
   server has meanwhile crashed and been started again. One `Turns` per
   supervisor.
+- **A job that ends with the server busy.** `Turns::take_settled` takes a
+  job that says, as it ends, whether the server may still be at it
+  (`Settled::Busy`, such as a job whose progress could no longer be read).
+  That server is stopped before the next turn, as for one out of time.
 
