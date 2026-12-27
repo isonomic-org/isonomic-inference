@@ -1,0 +1,140 @@
+// Copyright 2026 Anud Inc.
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Models made of different files with roles: the catalogue entry, and the
+//! store, which keeps a part two models share once.
+
+mod support;
+
+use isonomic_model_library::{Manifest, ManifestError, ModelFormat, PartRole, StoreUse};
+use support::store::{parts_manifest, sha, Fixture};
+
+const DIFFUSION: &[u8] = &[b'd'; 100];
+const OTHER_DIFFUSION: &[u8] = &[b'o'; 100];
+const ENCODER: &[u8] = &[b'e'; 50];
+const DECODER: &[u8] = &[b'v'; 20];
+
+fn picture_models() -> Fixture {
+    Fixture::of_parts(&[
+        (
+            "one",
+            &[
+                ("weights", "gguf", DIFFUSION),
+                ("text-encoder", "gguf", ENCODER),
+                ("decoder", "safetensors", DECODER),
+            ],
+        ),
+        (
+            "two",
+            &[
+                ("weights", "safetensors", OTHER_DIFFUSION),
+                ("text-encoder", "gguf", ENCODER),
+            ],
+        ),
+    ])
+}
+
+#[test]
+fn an_entry_of_parts_is_read_with_its_roles_formats_and_size() {
+    let f = picture_models();
+    let entry = f.entry("one");
+    assert_eq!(entry.meta.size_bytes, 170);
+    let roles: Vec<PartRole> = entry.parts.iter().map(|p| p.role).collect();
+    assert_eq!(
+        roles,
+        [PartRole::Weights, PartRole::TextEncoder, PartRole::Decoder]
+    );
+    assert_eq!(entry.parts[2].format, ModelFormat::Safetensors);
+    let links = entry.link_names().unwrap();
+    assert_eq!(
+        links,
+        ["weights.gguf", "text-encoder.gguf", "decoder.safetensors"]
+    );
+    assert_eq!(entry.specs().len(), 3);
+    assert_ne!(entry.weights_id().as_str(), sha(DIFFUSION));
+    assert_eq!(f.entry("two").format, ModelFormat::Safetensors);
+}
+
+#[tokio::test]
+async fn each_part_is_found_under_its_role_and_a_shared_part_is_kept_once() {
+    let f = picture_models();
+    let paths = f.ensure("one", &StoreUse::default()).await.unwrap();
+    let names: Vec<_> = paths.iter().map(|p| p.file_name().unwrap()).collect();
+    assert_eq!(
+        names,
+        ["weights.gguf", "text-encoder.gguf", "decoder.safetensors"]
+    );
+    assert_eq!(std::fs::read(&paths[1]).unwrap(), ENCODER);
+    assert_eq!(std::fs::read(&paths[2]).unwrap(), DECODER);
+    // The text encoder both have is fetched once.
+    f.ensure("two", &StoreUse::default()).await.unwrap();
+    assert_eq!(f.source.asked(), 4);
+    assert_eq!(f.blobs().len(), 4);
+    // Removing one keeps the shared encoder for the other.
+    f.store.remove(&f.id("one")).await.unwrap();
+    assert_eq!(f.listed().await, ["two"]);
+    assert_eq!(f.blobs().len(), 2);
+    let left = f.store.paths(&f.id("two")).await.unwrap();
+    assert_eq!(left[0].file_name().unwrap(), "weights.safetensors");
+    assert_eq!(std::fs::read(&left[1]).unwrap(), ENCODER);
+}
+
+/// The JSON of [`picture_models`]' first entry, changed by `edit`.
+fn refused(edit: impl FnOnce(&mut serde_json::Value)) -> String {
+    let manifest = parts_manifest(&[(
+        "one",
+        &[
+            ("weights", "gguf", DIFFUSION),
+            ("text-encoder", "gguf", ENCODER),
+        ],
+    )]);
+    let mut entry = serde_json::to_value(&manifest.entries()[0]).unwrap();
+    edit(&mut entry);
+    let json = serde_json::json!({ "default_chat": "one", "models": [entry] });
+    match Manifest::from_json(&json.to_string()) {
+        Err(ManifestError::Invalid { problem, .. }) => problem,
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+}
+
+/// A change to an entry's JSON.
+type Edit = Box<dyn FnOnce(&mut serde_json::Value)>;
+
+#[test]
+fn a_wrong_list_of_parts_is_refused() {
+    let cases: Vec<(&str, Edit)> = vec![
+        (
+            "leave it out",
+            Box::new(|e| {
+                e["parts"].as_array_mut().unwrap().pop();
+                e["size_bytes"] = 100.into();
+            }),
+        ),
+        (
+            "own weights",
+            Box::new(|e| e["parts"][0]["role"] = "decoder".into()),
+        ),
+        (
+            "two parts are weights",
+            Box::new(|e| e["parts"][1]["role"] = "weights".into()),
+        ),
+        ("add up to", Box::new(|e| e["size_bytes"] = 1.into())),
+        (
+            "does not end as its format does",
+            Box::new(|e| e["parts"][1]["format"] = "safetensors".into()),
+        ),
+        (
+            "entry's own file",
+            Box::new(|e| e["sha256"] = sha(b"x").into()),
+        ),
+        ("not both", Box::new(|e| e["files"] = e["parts"].clone())),
+        (
+            "https",
+            Box::new(|e| e["parts"][1]["source_url"] = "http://example.invalid/x".into()),
+        ),
+    ];
+    for (case, edit) in cases {
+        let problem = refused(edit);
+        assert!(problem.contains(case), "{case}: {problem}");
+    }
+}

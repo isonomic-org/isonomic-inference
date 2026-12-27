@@ -126,15 +126,70 @@ pub struct Fixture {
     pub source: Memory,
 }
 
+/// One part of a model of parts: its role, its format and its bytes.
+pub type Part<'a> = (&'a str, &'a str, &'a [u8]);
+
+/// A manifest of models of parts, each part named `<id>-<role>.<format>`.
+pub fn parts_manifest(models: &[(&str, &[Part])]) -> Manifest {
+    let entries: Vec<serde_json::Value> = models
+        .iter()
+        .map(|(id, parts)| {
+            let parts: Vec<serde_json::Value> = parts
+                .iter()
+                .map(|(role, format, bytes)| {
+                    let name = format!("{id}-{role}.{format}");
+                    serde_json::json!({
+                        "role": role, "format": format, "file_name": name,
+                        "source_url": format!("https://example.invalid/{name}"),
+                        "sha256": sha(bytes), "size_bytes": bytes.len(),
+                    })
+                })
+                .collect();
+            let mut entry = parts[0].clone();
+            let entry_map = entry.as_object_mut().unwrap();
+            entry_map.remove("role");
+            entry_map.remove("size_bytes");
+            entry["id"] = (*id).into();
+            entry["name"] = format!("Model {id}").into();
+            entry["capabilities"] = serde_json::json!(["chat"]);
+            entry["license"] = serde_json::json!({
+                "name": "MIT", "commercial_use": true, "url": "https://example.invalid/l"
+            });
+            let size: u64 = parts
+                .iter()
+                .map(|p| p["size_bytes"].as_u64().unwrap())
+                .sum();
+            entry["size_bytes"] = size.into();
+            entry["parts"] = parts.into();
+            entry
+        })
+        .collect();
+    let json = serde_json::json!({ "default_chat": models[0].0, "models": entries });
+    Manifest::from_json(&json.to_string()).unwrap()
+}
+
 impl Fixture {
     pub fn new(models: &[(&str, &[&[u8]])]) -> Self {
-        let dir = tempfile::tempdir().unwrap();
         let files: Vec<&[u8]> = models.iter().flat_map(|(_, f)| f.iter().copied()).collect();
+        Self::with(manifest(models), &files)
+    }
+
+    /// A store for models of parts.
+    pub fn of_parts(models: &[(&str, &[Part])]) -> Self {
+        let files: Vec<&[u8]> = models
+            .iter()
+            .flat_map(|(_, parts)| parts.iter().map(|p| p.2))
+            .collect();
+        Self::with(parts_manifest(models), &files)
+    }
+
+    fn with(manifest: Manifest, files: &[&[u8]]) -> Self {
+        let dir = tempfile::tempdir().unwrap();
         Self {
             store: ModelStore::new(dir.path().join("models")),
             _dir: dir,
-            manifest: manifest(models),
-            source: Memory::new(&files),
+            manifest,
+            source: Memory::new(files),
         }
     }
 

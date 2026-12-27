@@ -16,19 +16,30 @@ use crate::manifest::ModelEntry;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ModelFormat {
-    /// The only format the model server reads.
+    /// What llama-server, transcribe.cpp and audio.cpp read.
     #[default]
     Gguf,
+    /// Tensors only, no code: what image and video weights mostly come as.
+    Safetensors,
+}
+
+impl ModelFormat {
+    /// The file name ending an engine expects for the format.
+    pub fn extension(self) -> &'static str {
+        match self {
+            Self::Gguf => "gguf",
+            Self::Safetensors => "safetensors",
+        }
+    }
 }
 
 impl ModelEntry {
     /// The id of these weights on every device; see [`weights_id`]. Two
     /// quantisations, or two formats, of one model are two models.
     pub fn weights_id(&self) -> WeightsId {
-        let own = [self.sha256.as_str()];
-        let files: Vec<&str> = self.files.iter().map(|f| f.sha256.as_str()).collect();
-        weights_id(if files.is_empty() { &own } else { &files })
-            .expect("hashes are checked when the manifest is loaded")
+        let specs = self.specs();
+        let files: Vec<&str> = specs.iter().map(|s| s.sha256_hex.as_str()).collect();
+        weights_id(&files).expect("hashes are checked when the manifest is loaded")
     }
 
     /// [`weights_id`](Self::weights_id) as text.

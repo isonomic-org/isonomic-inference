@@ -3,11 +3,13 @@
 
 //! Where the store keeps what.
 //!
-//! `<sha256>.gguf` is a weight file. A model of one file is loaded from
-//! there. The model server finds the other files of a split model by their
-//! names, which must follow its pattern, so a split model also gets a
-//! directory `split/<id>/` with one link per file, named the way the
-//! server expects. The links hold no bytes of their own.
+//! `<sha256>.gguf` is a weight file, whatever its format: the name is the
+//! store's own. A model of one file is loaded from there. The model server
+//! finds the other files of a split model by their names, which must follow
+//! its pattern, so a split model also gets a directory `split/<id>/` with
+//! one link per file, named the way the server expects. A model of parts
+//! gets the same directory, each link named for its part's role and format
+//! (`decoder.safetensors`). The links hold no bytes of their own.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -39,7 +41,7 @@ fn split_dir(dir: &Path, id: &WeightsId) -> PathBuf {
 }
 
 /// The paths to start the model server with, first file first. For a split
-/// model this makes the links that are missing.
+/// model or a model of parts this makes the links that are missing.
 pub(super) async fn paths(
     dir: &Path,
     id: &WeightsId,
@@ -53,7 +55,11 @@ pub(super) async fn paths(
     let count = files.len();
     let mut paths = Vec::with_capacity(count);
     for (i, file) in files.iter().enumerate() {
-        let path = links.join(split_name("model", i + 1, count));
+        let name = match &file.link {
+            Some(name) => name.clone(),
+            None => split_name("model", i + 1, count),
+        };
+        let path = links.join(name);
         link(dir, &blob_name(&file.sha256), &path).await?;
         paths.push(path);
     }

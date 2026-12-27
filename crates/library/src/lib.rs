@@ -20,6 +20,7 @@ mod lock;
 pub mod manifest;
 pub mod model_catalogue;
 pub mod model_files;
+pub mod model_parts;
 mod model_set;
 pub mod options;
 mod part_file;
@@ -42,6 +43,7 @@ pub use isonomic_inference_core::{EmbedKind, EmbedPrefixes, WeightsId};
 pub use manifest::{Manifest, ManifestError, ModelEntry};
 pub use model_catalogue::{Catalogue, CatalogueError, CatalogueRecord, Package};
 pub use model_files::ModelFile;
+pub use model_parts::{ModelPart, PartRole};
 pub use model_set::{ensure_model_files, ensure_model_files_from};
 pub use options::{
     disk_total_bytes, DownloadOptions, FreeSpace, SystemFreeSpace, DEFAULT_PROGRESS_INTERVAL,

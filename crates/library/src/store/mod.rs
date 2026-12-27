@@ -273,15 +273,28 @@ fn record(entry: &ModelEntry, id: WeightsId) -> StoredModel {
         name: entry.meta.name.clone(),
         catalogue_id: Some(entry.meta.id.clone()),
         imported: None,
-        files: entry.specs().iter().map(spec_part).collect(),
+        files: parts(entry),
         pinned: false,
         last_used: 0,
     }
+}
+
+/// The files of a catalogue entry as the index lists them, each with its
+/// link name where the entry is a model of parts.
+fn parts(entry: &ModelEntry) -> Vec<StoredPart> {
+    let mut files: Vec<StoredPart> = entry.specs().iter().map(spec_part).collect();
+    if let Some(links) = entry.link_names() {
+        for (file, link) in files.iter_mut().zip(links) {
+            file.link = Some(link);
+        }
+    }
+    files
 }
 
 fn spec_part(spec: &ModelSpec) -> StoredPart {
     StoredPart {
         sha256: spec.sha256_hex.to_ascii_lowercase(),
         size_bytes: spec.size_bytes,
+        link: None,
     }
 }

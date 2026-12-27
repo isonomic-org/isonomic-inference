@@ -212,8 +212,8 @@ impl Catalogue {
             .map(|e| Package::new(self, e).expect("checked when the catalogue was loaded"))
     }
 
-    /// Every model has a package, and every package's engine reads its
-    /// format. That a package has a record was settled when it was filled.
+    /// Every model has a package, and every package's engine reads the
+    /// format of each of its files. That a package has a record was settled when it was filled.
     fn check_packages(&self) -> Result<(), CatalogueError> {
         for model in self.models() {
             if self.packages_of(&model.id).next().is_none() {
@@ -225,10 +225,18 @@ impl Catalogue {
             }
         }
         for package in self.packages() {
-            if !package.engine.formats.contains(&package.entry.format) {
+            let entry = package.entry;
+            let formats = std::iter::once(entry.format).chain(entry.parts.iter().map(|p| p.format));
+            if !formats
+                .into_iter()
+                .all(|f| package.engine.formats.contains(&f))
+            {
                 return Err(CatalogueError::Package {
                     package: package.entry.meta.id.to_string(),
-                    problem: format!("engine {} cannot read its format", package.engine.id),
+                    problem: format!(
+                        "engine {} cannot read the format of each of its files",
+                        package.engine.id
+                    ),
                 });
             }
         }

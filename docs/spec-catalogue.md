@@ -34,7 +34,7 @@ Maker ──makes──► Family ──has──► Model ──comes as──�
   with no model.
 - A fact has one home. A package file holds only the package's own
   facts: its id, name, `family` (its model record), format, quantisation,
-  file name, source address, SHA-256, split files, size, context, memory,
+  file name, source address, SHA-256, split files or parts, size, context, memory,
   embedding prefixes, `always_reasons` and draft flag. Its capabilities (the model's jobs), licence (name, URL and
   whether commercial use is allowed), publisher (the maker's name), one
   line (`about`) and tags (the model's abilities) are filled in from its
@@ -76,6 +76,13 @@ is optional, with a `permission` of `granted`, `open-terms`, `not-asked` or
 draws the name's first letter. `Maker::mark()` makes that choice, so every
 app follows the same rule: `Mark::Logo` or `Mark::Letter`. No maker has a
 logo yet, so every maker shows its letter until it agrees to its logo.
+
+A package of several different files lists them in `parts`, each with a
+`role` (`weights` first, then `text-encoder`, `decoder`, `voices`), its file,
+address, SHA-256 and size, and a `format` (`gguf` or `safetensors`). Its
+own file is the weights part and its size is all the parts together. Its
+engine must read every part's format. A file two packages share is kept
+once.
 
 A licence has `name` (SPDX), `url`, `commercial` (`yes`, `limits`, `no`),
 and optionally `conditions` and `excluded_regions`. The picked list carries

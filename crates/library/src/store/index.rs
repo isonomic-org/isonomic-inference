@@ -35,6 +35,10 @@ const MAX_INDEX_BYTES: u64 = 16 << 20;
 pub struct StoredPart {
     pub sha256: String,
     pub size_bytes: u64,
+    /// For a model of parts, the name its engine is given this part under
+    /// (`decoder.safetensors`); see [`crate::model_parts`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
 }
 
 /// One model in the store.

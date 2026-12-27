@@ -23,6 +23,7 @@ use crate::describe::{description_problem, ModelFormat};
 use crate::download::ModelSpec;
 use crate::file_name::file_name_problem;
 use crate::model_files::{files_problem, is_sha256_hex, ModelFile};
+use crate::model_parts::{parts_problem, ModelPart};
 
 /// Ceiling for the default chat model: it must fit the smallest hardware
 /// profile's budget (up to 4 GB).
@@ -80,6 +81,10 @@ pub struct ModelEntry {
     /// the size is that of all of them (see [`crate::model_files`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<ModelFile>,
+    /// Every part of a model made of different files, its own weights
+    /// first; empty otherwise. See [`crate::model_parts`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<ModelPart>,
     /// The model these weights are one quantisation of, so a list can group
     /// them (`qwen3.5-4b`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -99,9 +104,10 @@ impl ModelEntry {
     /// for a split model its first file. A split model needs all of
     /// [`specs`](Self::specs).
     pub fn spec(&self) -> ModelSpec {
-        match self.files.first() {
-            Some(first) => first.spec(),
-            None => ModelSpec {
+        match (self.files.first(), self.parts.first()) {
+            (Some(first), _) => first.spec(),
+            (None, Some(first)) => first.spec(),
+            (None, None) => ModelSpec {
                 file_name: self.file_name.clone(),
                 url: self.source_url.clone(),
                 sha256_hex: self.sha256.clone(),
@@ -113,11 +119,20 @@ impl ModelEntry {
     /// Every file of this model, the one the server loads first; one for a
     /// model of one file. For [`crate::ensure_model_files`].
     pub fn specs(&self) -> Vec<ModelSpec> {
-        if self.files.is_empty() {
-            vec![self.spec()]
-        } else {
+        if !self.files.is_empty() {
             self.files.iter().map(ModelFile::spec).collect()
+        } else if !self.parts.is_empty() {
+            self.parts.iter().map(ModelPart::spec).collect()
+        } else {
+            vec![self.spec()]
         }
+    }
+
+    /// Each file's name for the engine, in the order of
+    /// [`specs`](Self::specs), for a model of parts; `None` for the others,
+    /// which the engine is given by their own names.
+    pub fn link_names(&self) -> Option<Vec<String>> {
+        (!self.parts.is_empty()).then(|| self.parts.iter().map(ModelPart::link_name).collect())
     }
 
     /// The revision the source URL is pinned to: the 40-character commit
@@ -357,7 +372,10 @@ fn validate(entry: &ModelEntry) -> Result<(), ManifestError> {
     if let Some(problem) = file_name_problem(&entry.file_name) {
         return Err(invalid(problem));
     }
-    if let Some(problem) = files_problem(entry) {
+    if !entry.files.is_empty() && !entry.parts.is_empty() {
+        return Err(invalid("an entry has files or parts, not both"));
+    }
+    if let Some(problem) = files_problem(entry).or_else(|| parts_problem(entry)) {
         return Err(invalid(&problem));
     }
     if let Some(problem) = description_problem(entry) {
