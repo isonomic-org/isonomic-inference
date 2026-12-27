@@ -7,7 +7,7 @@
 mod support;
 
 use isonomic_model_library::{
-    Manifest, ManifestError, ModelFormat, PartRole, StoreError, StoreUse,
+    Manifest, ManifestError, ModelFormat, PartRole, StoreError, StoreUse, WeightStore,
 };
 use support::store::{parts_manifest, sha, Fixture};
 
@@ -190,4 +190,41 @@ fn a_model_that_is_not_gguf_comes_as_parts_and_ends_as_its_format() {
         "source_url": "https://example.invalid/m", "size_bytes": 100,
     }]});
     assert!(Manifest::from_json(&upper.to_string()).is_ok());
+}
+
+#[test]
+fn two_entries_are_never_one_model_and_one_name_is_one_file() {
+    let manifest = parts_manifest(&[(
+        "one",
+        &[
+            ("weights", "gguf", DIFFUSION),
+            ("text-encoder", "gguf", ENCODER),
+        ],
+    )]);
+    let entry = serde_json::to_value(&manifest.entries()[0]).unwrap();
+    let load = |second: serde_json::Value| {
+        let json = serde_json::json!({ "default_chat": "one", "models": [entry.clone(), second] });
+        match Manifest::from_json(&json.to_string()) {
+            Err(ManifestError::Invalid { problem, .. }) => problem,
+            other => panic!("expected a refusal, got {other:?}"),
+        }
+    };
+    let mut same = entry.clone();
+    same["id"] = "same".into();
+    assert!(load(same).contains("same weights"));
+    let mut clash = entry.clone();
+    clash["id"] = "clash".into();
+    clash["parts"][0]["sha256"] = sha(OTHER_DIFFUSION).into();
+    clash["sha256"] = sha(OTHER_DIFFUSION).into();
+    assert!(load(clash).contains("another file's name"));
+}
+
+#[tokio::test]
+async fn a_shared_part_is_offered_under_any_of_its_names() {
+    let f = picture_models();
+    let dir = tempfile::tempdir().unwrap();
+    // Only the second model's copy of the encoder is here, by its name.
+    std::fs::write(dir.path().join("two-text-encoder.gguf"), ENCODER).unwrap();
+    let store = WeightStore::for_manifest(dir.path(), &f.manifest);
+    assert_eq!(store.held(&[sha(ENCODER)]).await, [sha(ENCODER)]);
 }

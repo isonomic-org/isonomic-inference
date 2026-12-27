@@ -254,6 +254,7 @@ impl Manifest {
             }
             entries.push(entry);
         }
+        same_name_same_file(&entries)?;
         let mut by_ram = Vec::new();
         for (gb, id) in file.default_chat_by_ram {
             let gb = gb.parse::<u32>().map_err(|_| ManifestError::Invalid {
@@ -343,6 +344,36 @@ impl Manifest {
     pub fn default_rerank(&self) -> Option<&ModelEntry> {
         self.default_rerank.as_ref().and_then(|id| self.get(id))
     }
+}
+
+/// Two entries are never the same weights, and a file name, in any case,
+/// names one file: a directory of files under their own names (see
+/// [`crate::ensure_model_files`]) holds one file under each name.
+fn same_name_same_file(entries: &[ModelEntry]) -> Result<(), ManifestError> {
+    let mut ids = HashSet::new();
+    let mut names: BTreeMap<String, String> = BTreeMap::new();
+    for entry in entries {
+        let id = entry.meta.id.to_string();
+        if !ids.insert(entry.weights_id()) {
+            return Err(ManifestError::Invalid {
+                id,
+                problem: "another entry is the same weights".into(),
+            });
+        }
+        for spec in entry.specs() {
+            let hash = spec.sha256_hex.to_ascii_lowercase();
+            let known = names
+                .entry(spec.file_name.to_ascii_lowercase())
+                .or_insert_with(|| hash.clone());
+            if *known != hash {
+                return Err(ManifestError::Invalid {
+                    id,
+                    problem: format!("{:?} is another file's name", spec.file_name),
+                });
+            }
+        }
+    }
+    Ok(())
 }
 
 fn validate(entry: &ModelEntry) -> Result<(), ManifestError> {
