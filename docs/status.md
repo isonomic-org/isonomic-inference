@@ -8,6 +8,57 @@ The spec is [spec.md](spec.md). Entries of 13 and 14 December 2026 are in
 [status-archive-2.md](status-archive-2.md), and earlier ones in
 [status-archive.md](status-archive.md).
 
+## 2026-12-28 · Eight more catalogue models confirmed
+
+Every draft entry that fits a Linux x86_64 machine with 4 Xeon threads at
+2.1 GHz, 16 GB and no GPU was downloaded with `cargo xtask fetch` (each
+file matched its recorded size and SHA-256) and run with `cargo xtask
+smoke` on the tested server build 12387. Embedding and reranking models
+were run with MiniCPM5 2B as the chat model; chat models with BGE Small as
+the embedding model. Speeds are from the second turn, reading and writing
+tokens per second.
+
+| Model | Load | Speed | Result |
+| --- | --- | --- | --- |
+| MiniCPM5 2B | 3.6 s | 93.0 / 15.2 | PASS |
+| Nanbeige4.3 3B | 4.6 s | 27.1 / 4.1 | PASS |
+| Llama 3.1 8B | 9.4 s | 30.0 / 5.7 | PASS |
+| Llama 3.2 3B | 4.4 s | 63.3 / 12.4 | chat ok; after a tool call, no answer from the result (two runs) |
+| LFM3 1.7B | 5.4 s | 255 / 23.0 | FAIL: the second turn read the whole conversation again (two runs) |
+| MiniCPM5 15B | | | FAIL: build 12387 does not know the `minicpm5_moe` architecture |
+
+Embedding models, one vector each: BGE Small EN v1.5 (384), Harrier OSS
+v1 0.6B (1024), Qwen3 Embedding 8B (4096). Reranking: BGE Reranker v2 M3
+scored three passages (-11.03, 0.81, -10.12). All PASS.
+
+- These eight are no longer drafts: MiniCPM5 2B, Nanbeige4.3 3B, Llama 3.1
+  8B, Llama 3.2 3B, BGE Small EN v1.5, Harrier OSS v1 0.6B, Qwen3
+  Embedding 8B and BGE Reranker v2 M3.
+- Llama 3.2 3B made the tool call but then answered with nothing, or with
+  text that ignored the result. Like Phi-4 mini, it loses `tools` and is
+  listed for chat without tools.
+- LFM3 1.7B stays a draft: its template renders earlier turns differently
+  the second time, so the server cannot reuse what it has already read.
+  It needs a catalogue template first.
+- MiniCPM5 15B stays a draft until the tested server build moves to one
+  that loads its architecture.
+- Hashes now confirmed without a run, by streaming each file through
+  SHA-256 and comparing size and hash: Kokoro 82M, ACE-Step 1.5 Turbo,
+  Z-Image Turbo, FLUX.2 klein 4B and Wan 2.2 5B (every part), Qwen4
+  35B-A3B (both parts), Muse Glimmer 1.5 30B, Inkling 2 Mini, Nemotron 3.5
+  Lightning 30B-A3B and LFM2.5 24B-A2B. The five picture, video, voice and
+  music entries stay drafts until their engines (`sd-server`,
+  `audio-cpp`, both not ready) have run them; the chat ones need more
+  memory than this machine has.
+- Still drafts, 35 in all. Need more memory (24 GB or more): the ten
+  listed on 25 December, Qwen4 35B-A3B, Muse Glimmer 1.5 30B,
+  Inkling 2 Mini, Nemotron 3.5 Lightning, LFM2.5 24B, Nemotron 3.5 Super
+  VL 120B, NemoChonk Nano 95B, gpt-oss 120B, Llama 3.3 70B, and the
+  128 GB and 256 GB entries (Ling 3.2 Air, Command A Plus, Qwen3.8 Flash
+  Next, Hy4.1 Flash, Inkling 2 Small, GLM 5.3 Flash, MiMo v2.6 Flash,
+  Intellect 4, MiniMax M3.1 Flash). Need an engine: the five above. Need
+  a fix first: LFM3 1.7B and MiniCPM5 15B.
+
 ## 2026-12-26 · gpt-oss 20B confirmed; it always reasons
 
 - gpt-oss 20B (MXFP4, 12.1 GB) was downloaded with `cargo xtask fetch`

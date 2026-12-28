@@ -103,8 +103,7 @@
       "sha256": "ec2d5801640099e97d8d7e8003ad4d81f336e757811f03a26173dddf386602fd",
       "size_bytes": 1561318368,
       "context_length": 131072,
-      "min_ram_gb": 8,
-      "draft": true
+      "min_ram_gb": 8
     },
     {
       "id": "minicpm5-15b-a2.5b-q4-k-m",
@@ -129,8 +128,7 @@
       "sha256": "13e6af49c47760a4f05cb438ca6d0828ff351f937e9f3fd78ae87a54b23c67d8",
       "size_bytes": 2793675360,
       "context_length": 524288,
-      "min_ram_gb": 8,
-      "draft": true
+      "min_ram_gb": 8
     },
     {
       "id": "nemochonk-nano-95b-a7b-preview-mxfp4",
@@ -183,8 +181,7 @@
       "sha256": "7b064f5842bf9532c91456deda288a1b672397a54fa729aa665952863033557c",
       "size_bytes": 4920739232,
       "context_length": 131072,
-      "min_ram_gb": 16,
-      "draft": true
+      "min_ram_gb": 16
     },
     {
       "id": "llama-3.2-3b-instruct-q4-k-m",
@@ -196,8 +193,7 @@
       "sha256": "6c1a2b41161032677be168d354123594c0e6e67d2b9227c84f296ad037c728ff",
       "size_bytes": 2019377696,
       "context_length": 131072,
-      "min_ram_gb": 8,
-      "draft": true
+      "min_ram_gb": 8
     },
     {
       "id": "llama-3.3-70b-instruct-q4-k-m",

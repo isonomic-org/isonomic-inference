@@ -164,7 +164,8 @@ once), Wan 2.2 5B (video), Kokoro 82M (voice) and ACE-Step 1.5 Turbo
 (music).
 
 From the wider list of popular open models, 15 more for chat, 3 for
-embeddings and 1 for reranking, each a draft with one GGUF package
+embeddings and 1 for reranking, each with one GGUF package and a draft
+until it has been run (eight of them have; see status.md, 28 December)
 (`catalogue/models/text-more.json` and `search-more.json`; packages in
 `models/more-text.json`, `more-text-large.json` for those that need 128 GB
 or more, `more-text-huge.json` for 256 GB or more, and `more-search.json`).
