@@ -151,8 +151,8 @@ Nothing here can be finished inside this repository alone.
    spec: the image worker (F23).
 2. Verification on real hardware (F21): the catalogue entries still
    marked as drafts that need 24 GB or more (status.md, 28 December, lists
-   them all) are to be loaded on a machine with the memory for them; `cargo xtask smoke`, now with
-   a tool call and a rerank, is to run on a Mac (Metal, the macOS probe)
+   them all) are to be loaded on a machine with the memory for them;
+   `cargo xtask smoke`, now with a tool call and a rerank, is to run on a Mac (Metal, the macOS probe)
    and the estimate to be compared with more models; the fuzz targets are to run under the address sanitizer once a
    nightly toolchain is available; the Intel benchmark (#39) is to be run
    again after a restart, with swap empty, to replace its lower bounds;

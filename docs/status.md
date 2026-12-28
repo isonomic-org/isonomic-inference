@@ -10,10 +10,10 @@ The spec is [spec.md](spec.md). Entries of 13 and 14 December 2026 are in
 
 ## 2026-12-28 · Eight more catalogue models confirmed
 
-Every draft entry that fits a Linux x86_64 machine with 4 Xeon threads at
-2.1 GHz, 16 GB and no GPU was downloaded with `cargo xtask fetch` (each
-file matched its recorded size and SHA-256) and run with `cargo xtask
-smoke` on the tested server build 12387. Embedding and reranking models
+Every draft entry for llama-server that fits a Linux x86_64 machine with 4
+Xeon threads at 2.1 GHz, 16 GB and no GPU was downloaded with `cargo xtask
+fetch` (each file matched its recorded size and SHA-256) and run with
+`cargo xtask smoke` on the tested server build 12387. Embedding and reranking models
 were run with MiniCPM5 2B as the chat model; chat models with BGE Small as
 the embedding model. Speeds are from the second turn, reading and writing
 tokens per second.
