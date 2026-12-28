@@ -11,7 +11,6 @@
       "size_bytes": 4676804928,
       "context_length": 40960,
       "min_ram_gb": 16,
-      "draft": true,
       "embed_prefixes": {
         "query": "Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery:"
       }
@@ -27,7 +26,6 @@
       "size_bytes": 36685152,
       "context_length": 512,
       "min_ram_gb": 8,
-      "draft": true,
       "embed_prefixes": {
         "query": "Represent this sentence for searching relevant passages: "
       }
@@ -43,7 +41,6 @@
       "size_bytes": 639448320,
       "context_length": 32768,
       "min_ram_gb": 8,
-      "draft": true,
       "embed_prefixes": {
         "query": "Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery: "
       }
@@ -58,8 +55,7 @@
       "sha256": "a43c7c9b11a4c1517e5bf95151960e1621d1b72f7a493364b01e386cf1aaa1d3",
       "size_bytes": 635676416,
       "context_length": 8194,
-      "min_ram_gb": 8,
-      "draft": true
+      "min_ram_gb": 8
     }
   ]
 }
