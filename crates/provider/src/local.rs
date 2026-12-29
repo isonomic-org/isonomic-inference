@@ -3,8 +3,8 @@
 
 //! `LocalLlama` provider: supervises the llama.cpp server through
 //! `isonomic-llama` (lazy start on the first inference request, idle unload,
-//! memory gate) and forwards OpenAI-compatible requests to it, streaming
-//! tokens back as they arrive.
+//! memory gate) and forwards requests to the local HTTP server. Chat
+//! completion chunks stream back as they arrive.
 
 use std::sync::Arc;
 

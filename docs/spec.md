@@ -160,7 +160,7 @@ So an instance is started for chat, for embeddings or for reranking
 ### provider
 
 - The frozen provider trait: `id`, `models`, `health`, `chat`, `embeddings`,
-  `cost`. One trait, N providers, OpenAI-compatible wire format end to end.
+  `cost`. Providers share one trait and common request and response types.
 - The local provider, `LocalLlama`:
   - streaming chat: the server's event stream is parsed into chunks as it
     arrives, without buffering the full response; a model's reasoning
