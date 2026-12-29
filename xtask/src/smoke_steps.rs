@@ -5,6 +5,9 @@
 //! for the chat model, a second turn that must reuse the first, one tool
 //! call round trip, and one rerank.
 
+mod evidence;
+
+pub(crate) use evidence::require_answer;
 use std::path::Path;
 use std::time::Instant;
 
@@ -117,7 +120,6 @@ pub(crate) async fn second_turn(
         "user",
         format!("{notes}\nWho wrote things down? Answer in one short sentence."),
     )];
-    let mut last = None;
     for follow_up in [Some("What did they write down?"), None] {
         let request = ChatRequest {
             messages: messages.clone(),
@@ -126,20 +128,23 @@ pub(crate) async fn second_turn(
             reasoning: Some(ReasoningChoice::Off),
             ..ChatRequest::default()
         };
+        if follow_up.is_none() {
+            evidence::begin_follow_up(|empty| supervisor.record_reply(empty));
+        }
         let mut stream = provider.chat(request).await.map_err(|e| e.to_string())?;
         let mut text = String::new();
         while let Some(item) = stream.next().await {
             text.push_str(&item.map_err(|e| e.to_string())?.delta);
         }
-        last = supervisor.metrics().last_reply;
         if let Some(question) = follow_up {
+            require_answer(&text, "first turn")?;
             messages.push(ChatMessage::text("assistant", text));
             messages.push(ChatMessage::text("user", question));
+        } else {
+            require_answer(&text, "second turn")?;
         }
     }
-    let Some(reply) = last else {
-        return Err("the server reported no timings".to_string());
-    };
+    let reply = evidence::follow_up_timings(supervisor.metrics().last_reply)?;
     row(
         out,
         "prompt",

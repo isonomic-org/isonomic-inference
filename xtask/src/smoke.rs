@@ -316,6 +316,7 @@ async fn chat(
     let Some(first) = first_token else {
         return Err("the stream ended without a single token".to_string());
     };
+    crate::smoke_steps::require_answer(&text, "greeting")?;
     let generating = done.duration_since(first).as_secs_f64();
     let rate = if tokens > 1 && generating > 0.0 {
         format!("{:.1} (stream chunks)", f64::from(tokens - 1) / generating)

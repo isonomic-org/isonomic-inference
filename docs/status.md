@@ -8,6 +8,11 @@ The spec is [spec.md](spec.md). Entries of 13 and 14 December 2026 are in
 [status-archive-2.md](status-archive-2.md), and earlier ones in
 [status-archive.md](status-archive.md).
 
+## 2026-12-29 · Smoke replies
+
+The greeting and both turns must contain an answer. Only fresh prompt
+counts from the follow-up can demonstrate reuse.
+
 ## 2026-12-28 · Eight more catalogue models confirmed
 
 Every draft entry for llama-server that fits a Linux x86_64 machine with 4
