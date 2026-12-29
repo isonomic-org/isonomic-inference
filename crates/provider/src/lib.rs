@@ -5,9 +5,9 @@
 //!
 //! Spec: docs/spec.md. Status and deviations: docs/status.md.
 //!
-//! One trait, N providers, OpenAI-compatible wire format end to end. This
-//! repo ships the trait and the local provider. The router, remote providers
-//! and the HTTP endpoint belong to the engine's model gateway.
+//! Providers share one trait and common request and response types. The
+//! engine's model gateway supplies routing, remote providers and the HTTP
+//! endpoint.
 
 pub mod local;
 pub mod provider;

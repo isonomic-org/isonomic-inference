@@ -1,8 +1,8 @@
 // Copyright 2026 Anud Inc.
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The frozen `InferenceProvider` trait: one trait, N providers,
-//! OpenAI-compatible wire format end to end.
+//! The frozen `InferenceProvider` trait defines the common interface for
+//! local and remote inference providers.
 //! Do not change the trait surface. Providers plug in behind it.
 
 use std::pin::Pin;
@@ -13,7 +13,7 @@ use isonomic_inference_core::{
     ProviderId,
 };
 
-/// Token stream: the wire format is OpenAI SSE, parsed into `ChatChunk`s.
+/// Chat completion chunks parsed from server-sent events.
 pub type ChatStream = Pin<Box<dyn Stream<Item = Result<ChatChunk, GatewayError>> + Send>>;
 
 /// Typed gateway errors: a caller can render each state directly.

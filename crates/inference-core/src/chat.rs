@@ -3,9 +3,8 @@
 
 //! Chat and embedding request and response types.
 //!
-//! These are the data types the frozen provider trait speaks (see the
-//! `provider` crate). The wire format is OpenAI-compatible end to end. Their
-//! shape is carried over from the earlier build with two additive changes:
+//! The provider trait uses these types for the chat completions and
+//! embeddings wire formats. Two additions extend the chat format:
 //! reasoning on streamed chunks, with a per-request control (Decision 4,
 //! #28), and tools: tools offered on the request, tool calls and tool
 //! results on messages, and tool-call fragments on streamed chunks (see
