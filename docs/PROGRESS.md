@@ -61,7 +61,7 @@ alone.
 | F18 · Models split into several files | #134 | done |
 | F19 · Keep-alive per request and explicit unload | #121 | done |
 | F20 · No worker where there is no guardian | #111 | done |
-| F21 · Verification on real hardware | none | open: needs the test machine and the network (below) |
+| F21 · Verification on real hardware | none | smoke requires visible answers and fresh follow-up timings. Hardware runs remain open (below) |
 | F22 · A start whose port was taken goes on on a new port | #104 | done |
 | F23 · Speech and image workers | none | speech: built and run with real models on Linux ([spec-speech.md](spec-speech.md)); image: open, needs a spec |
 
